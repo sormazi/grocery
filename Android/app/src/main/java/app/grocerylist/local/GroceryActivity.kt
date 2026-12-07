@@ -576,10 +576,10 @@ class GroceryActivity : ComponentActivity() {
         ) {
             requestNotifications()
         } else {
-            val action = if (notifications.areNotificationsEnabled()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            openSettings(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId))
+            val intent = if (notifications.areNotificationsEnabled()) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId)
+            } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            openSettings(intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
     }
 
