@@ -191,6 +191,32 @@ final class Grocery: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func notificationsForTour() {
+        Task {
+            let settings = await notifications.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await notifications.requestAuthorization(options: [.alert, .sound])
+                refreshReminderPermissions()
+            } else { openGrocerySettings() }
+        }
+    }
+
+    func preciseLocationForTour() {
+        if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
+        else { openGrocerySettings() }
+    }
+
+    func backgroundLocationForTour() {
+        if location.authorizationStatus == .authorizedWhenInUse {
+            location.requestAlwaysAuthorization()
+        } else { openGrocerySettings() }
+    }
+
+    func openGrocerySettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url, options: [:])
+    }
+
     func requestBackgroundLocation() {
         if location.authorizationStatus == .authorizedWhenInUse {
             location.requestAlwaysAuthorization()
@@ -494,6 +520,19 @@ struct GroceryApp: App {
     }
 }
 
+private struct TourTargets: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+private extension View {
+    func tourTarget(_ index: Int) -> some View {
+        anchorPreference(key: TourTargets.self, value: .bounds) { [index: $0] }
+    }
+}
+
 @MainActor
 struct GroceryScreen: View {
     @ObservedObject var model: Grocery
@@ -503,8 +542,12 @@ struct GroceryScreen: View {
     @State private var storeName = ""
     @State private var storeAddress = ""
     @AppStorage("walkthroughSeen") private var walkthroughSeen = false
-    @State private var showWalkthrough = false
-    @State private var openStoresAfterWalkthrough = false
+    @SceneStorage("groceryTourStep") private var tourStep = -1
+    @FocusState private var itemFocused: Bool
+    private var spotlight: Bool { (0..<4).contains(tourStep) }
+    private var permissionSheet: Binding<Bool> {
+        Binding(get: { tourStep >= 4 }, set: { if !$0 && tourStep >= 4 { finishWalkthrough() } })
+    }
     @State private var showStores = false
     @State private var editItem: Item?
     @State private var editName = ""
@@ -522,55 +565,70 @@ struct GroceryScreen: View {
             }
             HStack {
                 Text(">")
-                TextField("add an item", text: $draft).submitLabel(.done).onSubmit(add)
+                TextField("add an item", text: $draft).focused($itemFocused).submitLabel(.done).onSubmit(add).tourTarget(0)
                     .accessibilityLabel("Add an item")
                 Button(action: add) { Image(systemName: "plus").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Add item")
+                    .accessibilityLabel("Add item").tourTarget(4)
                 Button(action: model.toggleMic) {
                     Text(model.listening ? "stop" : "mic").frame(width: 50, height: 44)
                 }
                 .disabled(model.transcribing)
+                .tourTarget(1)
                 .accessibilityLabel(model.listening ? "Stop listening" : "Dictate items")
             }
             .padding(.leading, 12)
             .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             if !model.status.isEmpty { Text(model.status).font(.caption).foregroundStyle(.secondary) }
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach($model.data.items) { $item in
-                        HStack(spacing: 0) {
-                            Button { item.done.toggle() } label: {
-                                Text(item.done ? "[x]" : "[ ]")
-                                    .frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel(item.done ? "Uncheck \(item.name)" : "Check \(item.name)")
-                            Button {
-                                editName = item.name
-                                editItem = item
-                            } label: {
-                                Text(item.name).strikethrough(item.done)
-                                    .foregroundStyle(item.done ? Color.secondary : Color.primary)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Edit \(item.name)")
-                            Button {
-                                let id = item.id
-                                model.data.items.removeAll { $0.id == id }
-                            } label: {
-                                Image(systemName: "xmark").foregroundStyle(.secondary).frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel("Delete \(item.name)")
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if spotlight && model.data.items.isEmpty {
+                            Text("[ ] milk · example")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .tourTarget(2)
                         }
-                        Divider()
+                        ForEach($model.data.items) { $item in
+                            HStack(spacing: 0) {
+                                Button { item.done.toggle() } label: {
+                                    Text(item.done ? "[x]" : "[ ]")
+                                        .frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel(item.done ? "Uncheck \(item.name)" : "Check \(item.name)")
+                                .anchorPreference(key: TourTargets.self, value: .bounds) {
+                                    model.data.items.first?.id == item.id ? [2: $0] : [:]
+                                }
+                                Button {
+                                    editName = item.name
+                                    editItem = item
+                                } label: {
+                                    Text(item.name).strikethrough(item.done)
+                                        .foregroundStyle(item.done ? Color.secondary : Color.primary)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("Edit \(item.name)")
+                                Button {
+                                    let id = item.id
+                                    model.data.items.removeAll { $0.id == id }
+                                } label: {
+                                    Image(systemName: "xmark").foregroundStyle(.secondary).frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel("Delete \(item.name)")
+                            }
+                            .id(item.id)
+                            Divider()
+                        }
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: tourStep) { _, step in
+                    if step == 2, let id = model.data.items.first?.id { proxy.scrollTo(id, anchor: .top) }
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
             HStack {
-                Button("stores (\(model.data.stores.count))") { showStores = true }
+                Button("stores (\(model.data.stores.count))") { showStores = true }.tourTarget(3)
                 Button("voice") { voiceAddress = model.voiceURL; voiceToken = model.relayToken; showVoice = true }
-                Button("how to use") { showWalkthrough = true }
+                Button("how to use") { itemFocused = false; tourStep = 0 }
                 Spacer(minLength: 4)
                 if !model.recent.isEmpty { Button("undo add", action: model.undo) }
             }
@@ -581,13 +639,27 @@ struct GroceryScreen: View {
         .font(.system(.body, design: .monospaced))
         .padding(20)
         .background(Color.black.ignoresSafeArea())
+        .allowsHitTesting(!spotlight)
+        .accessibilityHidden(spotlight)
+        .overlayPreferenceValue(TourTargets.self) { targets in
+            if spotlight {
+                GeometryReader { geometry in
+                    let first = targets[tourStep].map { geometry[$0] }
+                    let plus = targets[4].map { geometry[$0] }
+                    let hole = tourStep == 0 ? first.flatMap { rect in plus.map { rect.union($0) } } ?? first : first
+                    spotlightOverlay(hole, size: geometry.size)
+                }
+            }
+        }
         .onAppear {
-            if !walkthroughSeen && model.openListSignal == 0 { showWalkthrough = true }
+            if !walkthroughSeen && tourStep == -1 && model.openListSignal == 0 {
+                if model.data.items.isEmpty && model.data.stores.isEmpty { tourStep = 0 }
+                else { walkthroughSeen = true }
+            }
             model.refreshReminderPermissions()
         }
         .onChange(of: model.openListSignal) { _, _ in
-            openStoresAfterWalkthrough = false
-            showWalkthrough = false
+            finishWalkthrough()
             showStores = false
             showVoice = false
             editItem = nil
@@ -596,36 +668,23 @@ struct GroceryScreen: View {
             if phase == .background { model.finishSpeech(save: false) }
             if phase == .active { model.refreshReminderPermissions() }
         }
-        .sheet(isPresented: $showWalkthrough, onDismiss: finishWalkthrough) {
+        .sheet(isPresented: permissionSheet) {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("> add an item")
-                        Text("Type a grocery and tap +. Tap [ ] when you pick it up.")
-                        Text("Tap mic and say “milk, next, eggs.” Allow Microphone and Speech Recognition when prompted.")
-                        Button(model.listening ? "stop recording" : "try mic", action: model.toggleMic)
-                            .disabled(model.transcribing)
-                        Text("Enter a store name and address or coordinates. Tap Find address, then tap the matching result. Check that the store appears in the list.")
-                        Button("open stores") {
-                            openStoresAfterWalkthrough = true
-                            showWalkthrough = false
-                        }
-                        Text("On arrival, the reminder shows unchecked items. If you save your current location, leave the area and return first.")
-                        reminderSetup
+                        permissionPage
                         if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
+                        tourButtons(last: tourStep == 7)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
                 }
                 .background(Color.black)
-                .navigationTitle("how to use grocery")
+                .navigationTitle(permissionTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .tint(.white)
                 .font(.system(.body, design: .monospaced))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("skip") { showWalkthrough = false } }
-                    ToolbarItem(placement: .confirmationAction) { Button("start shopping") { showWalkthrough = false } }
-                }
+                .onAppear { model.refreshReminderPermissions() }
             }
         }
         .alert("Edit item", isPresented: Binding(get: { editItem != nil }, set: { if !$0 { editItem = nil } })) {
@@ -665,7 +724,7 @@ struct GroceryScreen: View {
                                 Text(store.name)
                                 Spacer()
                                 Button(role: .destructive) { model.removeStore(store) } label: { Image(systemName: "trash") }
-                                    .accessibilityLabel("Remove \(store.name)")
+                                   .accessibilityLabel("Remove \(store.name)")
                             }
                         }
                     }
@@ -724,12 +783,97 @@ struct GroceryScreen: View {
         .font(.footnote.monospaced())
     }
 
+    private var permissionTitle: String {
+        switch tourStep {
+        case 4: "notifications"
+        case 5: "precise location"
+        case 6: "background location"
+        default: "test arrival alert"
+        }
+    }
+
+    @ViewBuilder
+    private var permissionPage: some View {
+        switch tourStep {
+        case 4:
+            Text("Show your unchecked groceries in an arrival notification.")
+            Text(model.alertsEnabled ? "enabled" : "missing")
+            if !model.alertsEnabled {
+                Button("allow notifications", action: model.notificationsForTour)
+                Button("open Grocery settings", action: model.openGrocerySettings)
+            }
+        case 5:
+            Text("Precise location helps Grocery detect when you reach a saved store.")
+            Text(model.preciseEnabled ? "enabled" : "missing")
+            if !model.preciseEnabled {
+                Button("allow precise location", action: model.preciseLocationForTour)
+                Button("open Grocery settings", action: model.openGrocerySettings)
+            }
+        case 6:
+            Text("For reminders with the app closed, choose Always in Location settings.")
+            Text(model.backgroundEnabled ? "enabled" : "missing")
+            if !model.backgroundEnabled {
+                Button("allow background location", action: model.backgroundLocationForTour)
+                Button("open Grocery settings", action: model.openGrocerySettings)
+            }
+        default:
+            Text("Tap the sample notification to open your list.")
+            Button("Test arrival alert", action: model.testArrivalAlert)
+            Text("Optional: add Grocery to the allowed apps in your Focus settings.")
+        }
+    }
+
+    private func spotlightOverlay(_ hole: CGRect?, size: CGSize) -> some View {
+        let hole = hole?.insetBy(dx: -2, dy: -2)
+        let titles = ["add an item", "dictate items", "check off a grocery", "save a store"]
+        let captions = [
+            "Type a grocery and tap + to add it.",
+            "Tap mic to dictate groceries. The phone may ask for microphone and speech permissions.",
+            "Tap [ ] when you pick up an item.",
+            "Save a store by address or coordinates. Grocery can remind you when you arrive."
+        ]
+        return ZStack(alignment: (hole?.midY ?? 0) > size.height / 2 ? .top : .bottom) {
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: size))
+                if let hole { path.addRoundedRect(in: hole, cornerSize: CGSize(width: 6, height: 6)) }
+            }
+            .fill(.black.opacity(0.77), style: FillStyle(eoFill: true))
+            .accessibilityHidden(true)
+            if let hole {
+                RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 2)
+                    .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(tourStep + 1)/4 · \(titles[tourStep])").accessibilityAddTraits(.isHeader)
+                Text(captions[tourStep])
+                tourButtons()
+            }
+            .padding(14)
+            .frame(maxWidth: 420)
+            .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 12))
+            .padding(8)
+        }
+        .foregroundStyle(.white)
+        .font(.system(.body, design: .monospaced))
+    }
+
+    private func tourButtons(last: Bool = false) -> some View {
+        HStack {
+            Button("skip", action: finishWalkthrough)
+            Spacer()
+            if tourStep > 0 { Button("back") { tourStep -= 1 } }
+            Button(last ? "finish" : "next") {
+                if last { finishWalkthrough() } else { tourStep += 1 }
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+    }
+
     private func finishWalkthrough() {
         walkthroughSeen = true
-        if openStoresAfterWalkthrough {
-            openStoresAfterWalkthrough = false
-            showStores = true
-        }
+        tourStep = -1
     }
 
     private func add() {
