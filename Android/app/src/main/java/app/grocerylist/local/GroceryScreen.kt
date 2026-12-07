@@ -450,16 +450,21 @@ private fun StoreFinderPanel(app: GroceryActivity) {
                 if (hint.isNotEmpty()) Text(hint)
             }
         }
+        if (candidate == picked) {
+            Row {
+                TextButton(onClick = { if (app.saveDiscoveryStore(candidate.store)) selected = null }) {
+                    Text("> save store")
+                }
+                TextButton(onClick = { if (app.remindOnce(candidate.store)) selected = null }) {
+                    Text("> remind once")
+                }
+            }
+        }
     }
     if (candidates.isNotEmpty()) {
         Text("Estimates only. Check with the store for stock.")
         TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
             Text("© OpenStreetMap contributors")
-        }
-    }
-    if (picked != null) {
-        TextButton(onClick = { if (app.remindOnce(picked.store)) selected = null }) {
-            Text("> remind once")
         }
     }
 }

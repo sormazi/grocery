@@ -493,8 +493,7 @@ class GroceryActivity : ComponentActivity() {
             }
             return false
         }
-        if (stores.any { it.name.equals(store.name, ignoreCase = true) &&
-                    distanceMeters(it.lat, it.lon, store) < 75 }) {
+        if (stores.any { sameStore(it, store) }) {
             discoveryMessage = "This store is already covered by a saved reminder."
             return false
         }
@@ -502,6 +501,28 @@ class GroceryActivity : ComponentActivity() {
         registerSavedStores()
         return true
     }
+
+    internal fun saveDiscoveryStore(store: Store): Boolean {
+        if (discoveryResults.none { it.store.id == store.id }) return false
+        if (stores.any { sameStore(it, store) }) {
+            discoveryMessage = "This store is already saved."
+            return false
+        }
+        val pending = oneTimeStore
+        val existingFence = pending?.takeIf { sameStore(it, store) }
+        if (stores.size + (if (pending != null && existingFence == null) 1 else 0) >= 100) {
+            discoveryMessage = "Remove a saved store first (100 max)."
+            return false
+        }
+        if (existingFence != null) data.oneTimeStore = null
+        persistStore(existingFence ?: store, inside = false)
+        discoveryMessage = "Saved ${store.name}."
+        return true
+    }
+
+    private fun sameStore(first: Store, second: Store): Boolean =
+        first.name.equals(second.name, ignoreCase = true) &&
+            distanceMeters(first.lat, first.lon, second) < 75
 
     internal fun cancelOneTimeReminder() {
         val store = oneTimeStore ?: return
