@@ -9,8 +9,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,9 +18,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 private val charcoal = Color.Black
 private val ink = Color.White
 private val mono = FontFamily.Monospace
-private val pixel = FontFamily(Font(R.font.press_start))
+internal val pixel = FontFamily(Font(R.font.press_start))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
     bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
@@ -47,7 +47,6 @@ private val typography = Typography(
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
     var draft by rememberSaveable { mutableStateOf("") }
-    var showHelp by rememberSaveable { mutableStateOf(false) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -55,12 +54,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
-            showHelp = false
             showVoice = false
             editId = null
         }
     }
     val focus = LocalFocusManager.current
+    val tourTargets = remember { mutableStateMapOf<TourTarget, Rect>() }
+    val touring = app.onboardingOpen && app.onboardingStep < TOUR_STEPS
+    val rows = if (touring && app.items.isEmpty()) listOf(tourExample) else app.items
+    LaunchedEffect(touring) { if (touring) focus.clearFocus(force = true) }
     val add = {
         if (draft.isNotBlank()) {
             app.add(draft)
@@ -77,8 +79,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
+            if (app.onboardingOpen && !touring) PermissionSetup(app) else Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
+                Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
+                    .then(if (touring) Modifier.clearAndSetSemantics {} else Modifier),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -92,7 +96,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
                     TextField(
                         value = draft, onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f), placeholder = { Text("add an item") }, singleLine = true,
+                        modifier = Modifier.weight(1f).tourTarget(tourTargets, TourTarget.Entry),
+                        placeholder = { Text("add an item") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { add() }),
                         colors = TextFieldDefaults.colors(
@@ -100,16 +105,20 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                         )
                     )
-                    IconButton(onClick = add, modifier = Modifier.semantics { contentDescription = "Add item" }) {
+                    IconButton(onClick = add, modifier = Modifier.tourTarget(tourTargets, TourTarget.Add)
+                        .semantics { contentDescription = "Add item" }) {
                         Text("+", color = ink, fontSize = 22.sp)
                     }
                     TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                        enabled = !app.transcribing, modifier = Modifier.semantics { contentDescription = if (app.recording) "Stop recording" else "Dictate items" }) { Text(if (app.recording) "stop" else "mic") }
+                        enabled = !app.transcribing, modifier = Modifier.tourTarget(tourTargets, TourTarget.Mic).semantics { contentDescription = if (app.recording) "Stop recording" else "Dictate items" }) { Text(if (app.recording) "stop" else "mic") }
                 }
                 if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
                 LazyColumn(Modifier.weight(1f)) {
-                    items(app.items, key = Item::id) { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    items(rows, key = Item::id) { item ->
+                        Row(
+                            if (item.id == rows.first().id) Modifier.tourTarget(tourTargets, TourTarget.Row) else Modifier,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Box(Modifier.size(48.dp).toggleable(
                                 value = item.done, role = Role.Checkbox, onValueChange = { app.toggle(item) }
                             ).semantics {
@@ -136,11 +145,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { showStores = true }) { Text("stores (${app.stores.size})") }
+                    TextButton(onClick = { showStores = true }, Modifier.tourTarget(tourTargets, TourTarget.Stores)) {
+                        Text("stores (${app.stores.size})")
+                    }
                     TextButton(onClick = { showVoice = true }) { Text("voice") }
-                    TextButton(onClick = { showHelp = true }) { Text("how to use") }
+                    TextButton(onClick = app::openOnboarding) { Text("how to use") }
                     if (app.canUndo) TextButton(onClick = app::undo) { Text("undo add") }
                 }
+            }
+            if (touring) TourOverlay(app, tourTargets, exampleRow = rows.firstOrNull() === tourExample)
             }
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
@@ -171,35 +184,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 dismissButton = { TextButton(onClick = { showVoice = false }) { Text("cancel") } })
         }
         if (showStores) StoreDialog(app) { showStores = false }
-        if (!app.walkthroughSeen || showHelp) {
-            val close = { app.finishWalkthrough(); showHelp = false }
-            Walkthrough(app, close) { close(); showStores = true }
-        }
     }
-}
-
-@Composable
-private fun Walkthrough(app: GroceryActivity, close: () -> Unit, stores: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = close, title = { Text("how to use grocery", fontFamily = mono) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("> add an item")
-                Text("Type a grocery and tap +. Tap [ ] when you pick it up.")
-                Text("Tap mic and say “milk, next, eggs.” Allow microphone access if prompted.")
-                TextButton(onClick = app::dictate, enabled = !app.transcribing) {
-                    Text(if (app.recording) "stop recording" else "try mic")
-                }
-                Text("Save a store by address or coordinates. Tap Find address, then Save store. Check that it appears under stores.")
-                TextButton(onClick = stores) { Text("open stores") }
-                Text("On arrival, the reminder shows unchecked items. If you save your current location, leave the area and return first.")
-                ReminderSetup(app)
-                if (app.status.isNotEmpty()) Text(app.status)
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("start shopping") } },
-        dismissButton = { TextButton(onClick = close) { Text("skip") } }
-    )
 }
 
 @Composable

@@ -37,6 +37,11 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
+internal const val TOUR_STEPS = 4
+internal const val ONBOARDING_STEPS = 8
+private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
+private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
+private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
 
 class GroceryActivity : ComponentActivity() {
     private val data by lazy { GroceryData(this) }
@@ -59,6 +64,16 @@ class GroceryActivity : ComponentActivity() {
 
     internal var walkthroughSeen by mutableStateOf(true)
         private set
+    internal var onboardingOpen by mutableStateOf(false)
+        private set
+    internal var onboardingStep by mutableStateOf(0)
+        private set
+    internal var notificationsNeedSettings by mutableStateOf(false)
+        private set
+    internal var preciseNeedsSettings by mutableStateOf(false)
+        private set
+    internal var backgroundNeedsSettings by mutableStateOf(false)
+        private set
     internal var preciseEnabled by mutableStateOf(false)
         private set
     internal var backgroundEnabled by mutableStateOf(false)
@@ -75,7 +90,20 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun finishWalkthrough() {
         walkthroughSeen = true
-        getPreferences(MODE_PRIVATE).edit().putBoolean("walkthroughSeen", true).apply()
+        onboardingOpen = false
+        getPreferences(MODE_PRIVATE).edit().putBoolean("walkthroughSeen", true).remove("onboardingStep").apply()
+    }
+
+    internal fun openOnboarding() {
+        status = ""
+        onboardingStep = 0
+        onboardingOpen = true
+    }
+
+    internal fun showOnboardingStep(step: Int) {
+        onboardingStep = step.coerceIn(0, ONBOARDING_STEPS - 1)
+        status = ""
+        if (!walkthroughSeen) getPreferences(MODE_PRIVATE).edit().putInt("onboardingStep", onboardingStep).apply()
     }
 
     private var addedIds = emptySet<String>()
@@ -89,12 +117,17 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (preciseEnabled) {
             if (name != null) locateStore(name)
-        } else status = "Allow precise location in Android settings for store reminders."
+        } else status = PRECISE_HINT
+    }
+
+    private val backgroundPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refreshReminderPermissions()
+        registerSavedStores()
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refreshReminderPermissions()
-        if (!granted) status = "Allow Grocery notifications in Android settings."
+        if (!granted) status = NOTIFICATIONS_HINT
         if (requestLocationAfterNotifications) {
             requestLocationAfterNotifications = false
             requestPreciseLocation()
@@ -126,11 +159,11 @@ class GroceryActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingName = savedInstanceState?.getString("pendingName")
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
-        walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
-        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
         items = data.items
         stores = data.stores
+        restoreOnboarding(savedInstanceState)
+        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
         setContent { GroceryScreen(this) }
     }
 
@@ -138,6 +171,19 @@ class GroceryActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+    }
+
+    private fun restoreOnboarding(saved: Bundle?) {
+        val prefs = getPreferences(MODE_PRIVATE)
+        walkthroughSeen = prefs.getBoolean("walkthroughSeen", false)
+        // Earlier versions only stored walkthroughSeen; anyone with saved data has already used the app.
+        if (!walkthroughSeen && !prefs.contains("onboardingStep") && (items.isNotEmpty() || stores.isNotEmpty())) {
+            finishWalkthrough()
+        }
+        if (!walkthroughSeen && !prefs.contains("onboardingStep")) prefs.edit().putInt("onboardingStep", 0).apply()
+        onboardingOpen = saved?.getBoolean("onboardingOpen") ?: !walkthroughSeen
+        onboardingStep = (saved?.getInt("onboardingStep") ?: prefs.getInt("onboardingStep", 0))
+            .coerceIn(0, ONBOARDING_STEPS - 1)
     }
 
     private fun openedFromAlert() {
@@ -159,6 +205,8 @@ class GroceryActivity : ComponentActivity() {
         outState.putString("pendingName", pendingName)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
+        outState.putBoolean("onboardingOpen", onboardingOpen)
+        outState.putInt("onboardingStep", onboardingStep)
         super.onSaveInstanceState(outState)
     }
 
@@ -453,6 +501,13 @@ class GroceryActivity : ComponentActivity() {
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
         canSwitchArrivalSound = reminders.canSwitchToPings()
+        if (alertsEnabled && status == NOTIFICATIONS_HINT ||
+            preciseEnabled && (status == PRECISE_HINT || status == PRECISE_SETTINGS_HINT)) status = ""
+        notificationsNeedSettings = !(Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) &&
+            !dataAskedForNotifications())
+        preciseNeedsSettings = !preciseEnabled && getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
+            !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)
+        backgroundNeedsSettings = getPreferences(MODE_PRIVATE).getBoolean("askedBackground", false)
     }
 
     internal fun enableReminders() {
@@ -462,12 +517,24 @@ class GroceryActivity : ComponentActivity() {
         } else requestPreciseLocation()
     }
 
+    internal fun allowPreciseLocation() {
+        if (preciseNeedsSettings) backgroundSettings() else requestPreciseLocation()
+    }
+
+    internal fun allowBackgroundLocation() {
+        if (!allowed(ACCESS_FINE_LOCATION)) return allowPreciseLocation()
+        if (backgroundNeedsSettings) return backgroundSettings()
+        getPreferences(MODE_PRIVATE).edit().putBoolean("askedBackground", true).apply()
+        backgroundNeedsSettings = true
+        backgroundPermission.launch(ACCESS_BACKGROUND_LOCATION)
+    }
+
     private fun requestPreciseLocation() {
         if (allowed(ACCESS_FINE_LOCATION)) return
         if (getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
             !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)
         ) {
-            status = "Enable precise location in Android settings."
+            status = PRECISE_SETTINGS_HINT
             return
         }
         getPreferences(MODE_PRIVATE).edit().putBoolean("askedPrecise", true).apply()
@@ -476,6 +543,7 @@ class GroceryActivity : ComponentActivity() {
 
     private fun requestNotifications() {
         getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+        notificationsNeedSettings = true
         notificationPermission.launch(POST_NOTIFICATIONS)
     }
 
@@ -489,10 +557,10 @@ class GroceryActivity : ComponentActivity() {
         ) {
             requestNotifications()
         } else {
-            val action = if (notifications.areNotificationsEnabled()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            openSettings(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId))
+            val intent = if (notifications.areNotificationsEnabled()) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId)
+            } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            openSettings(intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
     }
 
