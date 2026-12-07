@@ -347,7 +347,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                     }
                     TextButton(onClick = {
                         showFinder = !showFinder
-                        if (showFinder && app.discoveryResults.isEmpty()) app.discoverStores()
+                        if (showFinder) app.discoverStores()
                     }) { Text(if (showFinder) "hide finder" else "find a store", fontFamily = pixel, fontSize = 10.sp) }
                     if (showFinder) StoreFinderPanel(app)
                 }

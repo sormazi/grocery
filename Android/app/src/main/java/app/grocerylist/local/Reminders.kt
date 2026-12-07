@@ -158,11 +158,7 @@ class ArrivalReceiver : BroadcastReceiver() {
         ) {
             data.oneTimeStore = null
             reminders.unregister(oneTime)
-            val overlapping = stores.filter { distanceMeters(it.lat, it.lon, oneTime) < 45 }
-            val alreadyAlerted = overlapping.any { data.inVisit(it.id) }
-            overlapping.filter { saved -> fences.any { it.requestId == saved.id } }
-                .forEach { data.setVisit(it.id, true) }
-            if (!alreadyAlerted) reminders.notify(oneTime, data.items)
+            reminders.notify(oneTime, data.items)
         }
         for (fence in fences) {
             val store = byId[fence.requestId] ?: continue
