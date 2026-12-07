@@ -1,6 +1,20 @@
 package app.grocerylist.local
 
 import kotlinx.coroutines.delay
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,7 +61,16 @@ private val typography = Typography(
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
     var draft by rememberSaveable { mutableStateOf("") }
-    var showHelp by rememberSaveable { mutableStateOf(false) }
+    var tourStep by rememberSaveable { mutableIntStateOf(if (app.walkthroughSeen) -1 else 0) }
+    val tour = tourStep >= 0
+    val spotlight = tourStep in tourTitles.indices
+    val targets = remember { mutableStateMapOf<Int, Rect>() }
+    val listState = rememberLazyListState()
+    val closeTour = { app.finishWalkthrough(); tourStep = -1 }
+    val advanceTour: () -> Unit = { if (tourStep == 7) closeTour() else tourStep += 1 }
+    fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
+    BackHandler(enabled = spotlight) { if (tourStep == 0) closeTour() else tourStep-- }
+    LaunchedEffect(tourStep) { if (tourStep == 2) listState.scrollToItem(0) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -55,7 +78,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
-            showHelp = false
+            tourStep = -1
             showVoice = false
             editId = null
         }
@@ -69,77 +92,94 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
     }
 
-    LaunchedEffect(draft) {
-        if (formattedItems(draft) != null) {
+    LaunchedEffect(draft, tour) {
+        if (!tour && formattedItems(draft) != null) {
             delay(450)
             add()
         }
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("grocery", Modifier.weight(1f), color = ink, fontFamily = pixel, fontSize = 18.sp)
-                    Text("${app.items.count { !it.done }} open", style = MaterialTheme.typography.labelLarge)
-                }
-                Row(
-                    Modifier.background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
-                    verticalAlignment = Alignment.CenterVertically
+            Box {
+                Column(
+                    Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
+                        .then(if (spotlight) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
-                    TextField(
-                        value = draft, onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f), placeholder = { Text("add an item") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { add() }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+                    Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("grocery", Modifier.weight(1f), color = ink, fontFamily = pixel, fontSize = 18.sp)
+                        Text("${app.items.count { !it.done }} open", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Row(
+                        Modifier.background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
+                        TextField(
+                            value = draft, onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f).target(0), placeholder = { Text("add an item") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { add() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+                            )
                         )
-                    )
-                    IconButton(onClick = add, modifier = Modifier.semantics { contentDescription = "Add item" }) {
-                        Text("+", color = ink, fontSize = 22.sp)
-                    }
-                    TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                        enabled = !app.transcribing, modifier = Modifier.semantics { contentDescription = if (app.recording) "Stop recording" else "Dictate items" }) { Text(if (app.recording) "stop" else "mic") }
-                }
-                if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
-                LazyColumn(Modifier.weight(1f)) {
-                    items(app.items, key = Item::id) { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).toggleable(
-                                value = item.done, role = Role.Checkbox, onValueChange = { app.toggle(item) }
-                            ).semantics {
-                                contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
-                            }, contentAlignment = Alignment.Center) {
-                                Text(if (item.done) "[x]" else "[ ]")
-                            }
-                            Box(
-                                Modifier.weight(1f).heightIn(min = 48.dp).clickable {
-                                    editId = item.id
-                                    editName = item.name
-                                },
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(item.name, textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                                    color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                            }
-                            IconButton(onClick = { app.delete(item) },
-                                modifier = Modifier.semantics { contentDescription = "Delete ${item.name}" }) {
-                                Text("×", fontSize = 20.sp)
-                            }
+                        IconButton(onClick = add, modifier = Modifier.target(4).semantics { contentDescription = "Add item" }) {
+                            Text("+", color = ink, fontSize = 22.sp)
                         }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                        TextButton(onClick = { focus.clearFocus(); app.dictate() },
+                            enabled = !app.transcribing, modifier = Modifier.target(1).semantics { contentDescription = if (app.recording) "Stop recording" else "Dictate items" }) { Text(if (app.recording) "stop" else "mic") }
+                    }
+                    if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
+                    LazyColumn(Modifier.weight(1f), state = listState) {
+                        if (spotlight && app.items.isEmpty()) item {
+                            Text("[ ] milk · example", Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .target(2).padding(12.dp))
+                        }
+                        items(app.items, key = Item::id) { item ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(48.dp)
+                                    .then(if (app.items.firstOrNull()?.id == item.id) Modifier.target(2) else Modifier)
+                                    .toggleable(
+                                    value = item.done, role = Role.Checkbox, onValueChange = { app.toggle(item) }
+                                ).semantics {
+                                    contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
+                                }, contentAlignment = Alignment.Center) {
+                                    Text(if (item.done) "[x]" else "[ ]")
+                                }
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 48.dp).clickable {
+                                        editId = item.id
+                                        editName = item.name
+                                    },
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(item.name, textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                                        color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                }
+                                IconButton(onClick = { app.delete(item) },
+                                    modifier = Modifier.semantics { contentDescription = "Delete ${item.name}" }) {
+                                    Text("×", fontSize = 20.sp)
+                                }
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { showStores = true }, modifier = Modifier.target(3)) { Text("stores (${app.stores.size})") }
+                        TextButton(onClick = { showVoice = true }) { Text("voice") }
+                        TextButton(onClick = { focus.clearFocus(force = true); tourStep = 0 }) { Text("how to use") }
+                        if (app.canUndo) TextButton(onClick = app::undo) { Text("undo add") }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { showStores = true }) { Text("stores (${app.stores.size})") }
-                    TextButton(onClick = { showVoice = true }) { Text("voice") }
-                    TextButton(onClick = { showHelp = true }) { Text("how to use") }
-                    if (app.canUndo) TextButton(onClick = app::undo) { Text("undo add") }
+                if (spotlight) {
+                    val target = targets[tourStep]?.let {
+                        if (tourStep == 0) targets[4]?.let { plus ->
+                            Rect(it.left, minOf(it.top, plus.top), plus.right, maxOf(it.bottom, plus.bottom))
+                        } ?: it else it
+                    }
+                    Spotlight(tourStep, target, closeTour, { tourStep-- }, advanceTour)
                 }
             }
         }
@@ -171,35 +211,91 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 dismissButton = { TextButton(onClick = { showVoice = false }) { Text("cancel") } })
         }
         if (showStores) StoreDialog(app) { showStores = false }
-        if (!app.walkthroughSeen || showHelp) {
-            val close = { app.finishWalkthrough(); showHelp = false }
-            Walkthrough(app, close) { close(); showStores = true }
+        if (tourStep >= 4) PermissionTour(app, tourStep, closeTour, { tourStep-- }, advanceTour)
+    }
+}
+
+private val tourTitles = listOf("add an item", "dictate items", "check off a grocery", "save a store")
+private val tourCaptions = listOf(
+    "Type a grocery and tap + to add it.",
+    "Use mic for built-in dictation. Wispr can also insert a formatted list in the item field.",
+    "Tap [ ] when you pick up an item.",
+    "Save a store by address or coordinates. Grocery can remind you when you arrive."
+)
+
+@Composable
+private fun BoxScope.Spotlight(step: Int, target: Rect?, skip: () -> Unit, back: () -> Unit, next: () -> Unit) {
+    var overlayHeight by remember { mutableIntStateOf(0) }
+    val targetLow = (target?.center?.y ?: 0f) > overlayHeight / 2f
+    Canvas(Modifier.matchParentSize().onSizeChanged { overlayHeight = it.height }
+        .pointerInput(Unit) { detectTapGestures {} }) {
+        val shade = Color.Black.copy(alpha = .77f)
+        if (target == null || target.width <= 0 || target.height <= 0) drawRect(shade)
+        else {
+            val left = target.left.coerceIn(0f, size.width)
+            val right = target.right.coerceIn(left, size.width)
+            val top = target.top.coerceIn(0f, size.height)
+            val bottom = target.bottom.coerceIn(top, size.height)
+            drawRect(shade, size = Size(size.width, top))
+            drawRect(shade, Offset(0f, bottom), Size(size.width, size.height - bottom))
+            drawRect(shade, Offset(0f, top), Size(left, bottom - top))
+            drawRect(shade, Offset(right, top), Size(size.width - right, bottom - top))
+            drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(2.dp.toPx()))
+        }
+    }
+    Surface(
+        modifier = Modifier.align(if (targetLow) Alignment.TopCenter else Alignment.BottomCenter)
+            .safeDrawingPadding().padding(16.dp).widthIn(max = 440.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp), color = Color(0xFF161616)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("${step + 1}/4 · ${tourTitles[step]}", Modifier.semantics { heading() })
+            Text(tourCaptions[step])
+            TourButtons(skip, back, next, step > 0)
         }
     }
 }
 
 @Composable
-private fun Walkthrough(app: GroceryActivity, close: () -> Unit, stores: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = close, title = { Text("how to use grocery", fontFamily = mono) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("> add an item")
-                Text("Type a grocery and tap +. Tap [ ] when you pick it up.")
-                Text("Tap mic and say “milk, next, eggs.” Allow microphone access if prompted.")
-                TextButton(onClick = app::dictate, enabled = !app.transcribing) {
-                    Text(if (app.recording) "stop recording" else "try mic")
+private fun TourButtons(skip: () -> Unit, back: () -> Unit, next: () -> Unit, canGoBack: Boolean, last: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = skip) { Text("skip") }
+        if (canGoBack) TextButton(onClick = back) { Text("back") }
+        TextButton(onClick = next) { Text(if (last) "finish" else "next") }
+    }
+}
+
+@Composable
+private fun PermissionTour(app: GroceryActivity, step: Int, skip: () -> Unit, back: () -> Unit, next: () -> Unit) {
+    val title = listOf("notifications", "precise location", "background location", "test arrival alert")[step - 4]
+    AlertDialog(onDismissRequest = skip, title = { Text(title) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (step) {
+                4 -> {
+                    Text("Show your unchecked groceries in an arrival notification.")
+                    Text(if (app.alertsEnabled) "enabled" else "missing")
+                    if (!app.alertsEnabled) TextButton(onClick = app::notificationSettings) { Text("allow notifications") }
                 }
-                Text("Save a store by address or coordinates. Tap Find address, then Save store. Check that it appears under stores.")
-                TextButton(onClick = stores) { Text("open stores") }
-                Text("On arrival, the reminder shows unchecked items. If you save your current location, leave the area and return first.")
-                ReminderSetup(app)
-                if (app.status.isNotEmpty()) Text(app.status)
+                5 -> {
+                    Text("Precise location helps Grocery detect when you reach a saved store.")
+                    Text(if (app.preciseEnabled) "enabled" else "missing")
+                    if (!app.preciseEnabled) TextButton(onClick = app::preciseLocationForTour) { Text("allow precise location") }
+                }
+                6 -> {
+                    Text("For alerts with the app closed, open Settings → Permissions → Location and choose Allow all the time.")
+                    Text(if (app.backgroundEnabled) "enabled" else "missing")
+                    if (!app.backgroundEnabled) TextButton(onClick = app::backgroundSettings) { Text("location settings") }
+                }
+                else -> {
+                    Text("Tap the sample notification to open your list.")
+                    TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
+                    Text("Optional: allow Store arrivals through Priority Do Not Disturb.")
+                    TextButton(onClick = app::prioritySettings) { Text("priority dnd settings") }
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("start shopping") } },
-        dismissButton = { TextButton(onClick = close) { Text("skip") } }
-    )
+            if (app.status.isNotEmpty()) Text(app.status)
+        }
+    }, confirmButton = { TourButtons(skip, back, next, true, last = step == 7) })
 }
 
 @Composable

@@ -38,6 +38,10 @@ import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
 
+private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
+private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
+private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
+
 class GroceryActivity : ComponentActivity() {
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
@@ -89,12 +93,12 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (preciseEnabled) {
             if (name != null) locateStore(name)
-        } else status = "Allow precise location in Android settings for store reminders."
+        } else status = PRECISE_HINT
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refreshReminderPermissions()
-        if (!granted) status = "Allow Grocery notifications in Android settings."
+        if (!granted) status = NOTIFICATIONS_HINT
         if (requestLocationAfterNotifications) {
             requestLocationAfterNotifications = false
             requestPreciseLocation()
@@ -131,6 +135,7 @@ class GroceryActivity : ComponentActivity() {
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
         items = data.items
         stores = data.stores
+        if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
         setContent { GroceryScreen(this) }
     }
 
@@ -453,6 +458,10 @@ class GroceryActivity : ComponentActivity() {
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
         canSwitchArrivalSound = reminders.canSwitchToPings()
+        if ((alertsEnabled && status == NOTIFICATIONS_HINT) ||
+            (preciseEnabled && (status == PRECISE_HINT || status == PRECISE_SETTINGS_HINT))) {
+            status = ""
+        }
     }
 
     internal fun enableReminders() {
@@ -462,12 +471,18 @@ class GroceryActivity : ComponentActivity() {
         } else requestPreciseLocation()
     }
 
+    internal fun preciseLocationForTour() {
+        if (getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
+            !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)) backgroundSettings()
+        else requestPreciseLocation()
+    }
+
     private fun requestPreciseLocation() {
         if (allowed(ACCESS_FINE_LOCATION)) return
         if (getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
             !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)
         ) {
-            status = "Enable precise location in Android settings."
+            status = PRECISE_SETTINGS_HINT
             return
         }
         getPreferences(MODE_PRIVATE).edit().putBoolean("askedPrecise", true).apply()
@@ -491,8 +506,11 @@ class GroceryActivity : ComponentActivity() {
         } else {
             val action = if (notifications.areNotificationsEnabled()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                 else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            openSettings(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId))
+            val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (action == Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS) {
+                intent.putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId)
+            }
+            openSettings(intent)
         }
     }
 
