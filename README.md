@@ -1,6 +1,6 @@
 # Grocery
 
-A personal, local-first grocery checklist. Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
+A no-nonsense grocery checklist. Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
 
 ## First run
 
@@ -14,6 +14,10 @@ Run the included relay with Node.js 22+ on a machine you control. Set `OPENAI_AP
 
 With the relay configured, tap **mic**, say your groceries, then tap **stop**. A clip is capped at 20 seconds. The relay sends the audio and a grocery-list prompt to OpenAI `gpt-transcribe`. Grocery never sends the saved list or store locations through the relay. Try “next” between items if the transcription misses a pause. Typing and store reminders remain available offline.
 
+## Save stores at current location
+
+At a store, open **Stores**, name it, and tap **Save current location**. Under **Location settings → Permissions → Location**, choose **Allow all the time** and **Use precise location**. Enable **Store arrivals** in **Notification settings**. To allow reminders through Priority Do Not Disturb, use **Priority DND settings** to grant Grocery notification policy access. The active DND mode and channel settings control delivery.
+
 ## Save stores in advance
 
 Open **Stores**, enter a name and full street address (include the city), tap **Find address**, and select the matching result. On Android, tap **Save store** to confirm. On iPhone, tapping the result saves it. Repeat for each branch. You can also paste a decimal coordinate pair such as `37.54, -77.43` from Maps. Address lookup uses your device's geocoding service and may require internet access. Coordinate entry works offline. Grant background location and notification permissions once so saved stores can trigger alerts.
@@ -21,10 +25,6 @@ Open **Stores**, enter a name and full street address (include the city), tap **
 ## Android
 
 Requires Android 10+ with Google Play services for geofencing. Install Grocery.apk by opening it on the phone and allowing installs from that source if prompted. Alternatively run `adb install -r Grocery.apk`.
-
-To rebuild, open the Android folder in Android Studio or run `./gradlew :app:assembleRelease` with JDK 17 and Android SDK 35. The release APK is signed with the local Android debug key for personal installs. Updates need the same signing key.
-
-At a store, open **Stores**, name it, and tap **Save current location**. Under **Location settings → Permissions → Location**, choose **Allow all the time** and **Use precise location**. Enable **Store arrivals** in **Notification settings**. To allow reminders through Priority Do Not Disturb, use **Priority DND settings** to grant Grocery notification policy access. The active DND mode and channel settings control delivery.
 
 ## iPhone
 
