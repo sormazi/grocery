@@ -1,0 +1,16 @@
+.DS_Store
+.gradle/
+.kotlin/
+build/
+DerivedData/
+local.properties
+xcuserdata/
+*.xcuserstate
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.jks
+.env
+.env.*
+!.env.example

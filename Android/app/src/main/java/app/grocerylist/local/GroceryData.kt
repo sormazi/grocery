@@ -1,0 +1,54 @@
+package app.grocerylist.local
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal data class Item(val name: String, val done: Boolean = false, val id: String = uuid())
+internal data class Store(val name: String, val lat: Double, val lon: Double, val id: String = uuid())
+private fun uuid() = UUID.randomUUID().toString()
+
+internal class GroceryData(context: Context) {
+    private val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
+
+    var items: List<Item>
+        get() = read("items") { Item(getString("name").lowercase(), optBoolean("done"), getString("id")) }
+        set(value) = write("items", value) {
+            JSONObject().put("id", id).put("name", name).put("done", done)
+        }
+
+    var stores: List<Store>
+        get() = read("stores") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }
+        set(value) = write("stores", value) {
+            JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
+        }
+
+    fun inVisit(id: String) = prefs.getBoolean("visit:$id", false)
+
+    fun setVisit(id: String, inside: Boolean) {
+        val editor = prefs.edit()
+        if (inside) editor.putBoolean("visit:$id", true) else editor.remove("visit:$id")
+        editor.apply()
+    }
+
+    private fun <T> read(key: String, decode: JSONObject.() -> T): List<T> {
+        val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
+        return List(array.length()) { array.getJSONObject(it).decode() }
+    }
+
+    private fun <T> write(key: String, values: List<T>, encode: T.() -> JSONObject) {
+        val array = JSONArray()
+        values.forEach { array.put(it.encode()) }
+        prefs.edit().putString(key, array.toString()).apply()
+    }
+}
+
+internal fun splitItems(text: String, spoken: Boolean): List<String> {
+    val normalized = if (spoken) text.replace(
+        Regex("(^|[,\\s])next(?=[,\\s.!?]|$)", RegexOption.IGNORE_CASE), "$1,"
+    ) else text
+    return normalized.split(',', '\n').map {
+        it.trim().let { name -> if (spoken) name.trimEnd('.', '!', '?').trimEnd() else name }.lowercase()
+    }.filter(String::isNotEmpty)
+}
