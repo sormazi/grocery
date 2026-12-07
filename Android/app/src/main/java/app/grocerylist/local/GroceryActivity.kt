@@ -4,6 +4,7 @@ import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.location.LocationManager
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -107,7 +108,7 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (nearby) {
             if (allowed(ACCESS_FINE_LOCATION) || allowed(ACCESS_COARSE_LOCATION)) locateForDiscovery()
-            else finishDiscovery("Location unavailable. Search a city or ZIP instead.")
+            else finishDiscovery("Allow Grocery to use location while open in Android Settings, or search a city or ZIP.")
         } else if (preciseEnabled) {
             if (name != null) locateStore(name)
         } else status = PRECISE_HINT
@@ -433,11 +434,18 @@ class GroceryActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun locateForDiscovery() {
+        if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
+            finishDiscovery("Turn on Location in Android Settings, or search a city or ZIP.")
+            return
+        }
         discovering = true
+        discoveryMessage = "Getting your location…"
+        val priority = if (allowed(ACCESS_FINE_LOCATION)) Priority.PRIORITY_HIGH_ACCURACY
+            else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         val request = CurrentLocationRequest.Builder()
-            .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
-            .setMaxUpdateAgeMillis(10_000)
-            .setDurationMillis(12_000)
+            .setPriority(priority)
+            .setMaxUpdateAgeMillis(60_000)
+            .setDurationMillis(20_000)
             .build()
         val source = CancellationTokenSource()
         discoveryLocationRequest = source
@@ -446,7 +454,7 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || source.token.isCancellationRequested) return@addOnCompleteListener
                 discoveryLocationRequest = null
                 val location = if (result.isSuccessful) result.result else null
-                if (location == null) finishDiscovery("Location unavailable. Search a city or ZIP instead.")
+                if (location == null) finishDiscovery("Couldn’t get a location fix. Try with Precise location on, or search a city or ZIP.")
                 else loadDiscovery(location.latitude, location.longitude)
             }
     }
@@ -457,6 +465,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun loadDiscovery(lat: Double, lon: Double) {
+        discoveryMessage = "Finding stores…"
         val snapshot = items
         discoveryItemCount = snapshot.count { !it.done }
         Thread {
