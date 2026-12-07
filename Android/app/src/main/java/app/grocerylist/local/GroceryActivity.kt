@@ -37,7 +37,8 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
-internal const val ONBOARDING_STEPS = 4
+internal const val TOUR_STEPS = 4
+internal const val ONBOARDING_STEPS = 8
 private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
 private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
 private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
@@ -67,12 +68,11 @@ class GroceryActivity : ComponentActivity() {
         private set
     internal var onboardingStep by mutableStateOf(0)
         private set
-    internal var practiceItems by mutableStateOf<List<Item>>(emptyList())
-        private set
-    private var practiceDictation = false
     internal var notificationsNeedSettings by mutableStateOf(false)
         private set
     internal var preciseNeedsSettings by mutableStateOf(false)
+        private set
+    internal var backgroundNeedsSettings by mutableStateOf(false)
         private set
     internal var preciseEnabled by mutableStateOf(false)
         private set
@@ -89,49 +89,21 @@ class GroceryActivity : ComponentActivity() {
     private var requestLocationAfterNotifications = false
 
     internal fun finishWalkthrough() {
-        stopPracticeRecording()
         walkthroughSeen = true
         onboardingOpen = false
-        practiceItems = emptyList()
         getPreferences(MODE_PRIVATE).edit().putBoolean("walkthroughSeen", true).remove("onboardingStep").apply()
     }
 
     internal fun openOnboarding() {
-        practiceItems = emptyList()
         status = ""
         onboardingStep = 0
         onboardingOpen = true
     }
 
     internal fun showOnboardingStep(step: Int) {
-        stopPracticeRecording()
         onboardingStep = step.coerceIn(0, ONBOARDING_STEPS - 1)
         status = ""
         if (!walkthroughSeen) getPreferences(MODE_PRIVATE).edit().putInt("onboardingStep", onboardingStep).apply()
-    }
-
-    internal fun addPractice(text: String, spoken: Boolean = false) {
-        if (!onboardingOpen) return
-        val added = splitItems(text, spoken).map { Item(it) }
-        if (added.isEmpty()) return
-        practiceItems = (practiceItems + added).takeLast(20)
-        status = ""
-    }
-
-    internal fun togglePractice(item: Item) {
-        practiceItems = practiceItems.map { if (it.id == item.id) it.copy(done = !it.done) else it }
-    }
-
-    internal fun deletePractice(item: Item) {
-        practiceItems = practiceItems.filterNot { it.id == item.id }
-    }
-
-    private fun stopPracticeRecording() {
-        if (practiceDictation && recording) stopRecording(send = false)
-    }
-
-    private fun addDictated(text: String) {
-        if (practiceDictation) addPractice(text, spoken = true) else add(text, spoken = true)
     }
 
     private var addedIds = emptySet<String>()
@@ -146,6 +118,11 @@ class GroceryActivity : ComponentActivity() {
         if (preciseEnabled) {
             if (name != null) locateStore(name)
         } else status = PRECISE_HINT
+    }
+
+    private val backgroundPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refreshReminderPermissions()
+        registerSavedStores()
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -174,7 +151,7 @@ class GroceryActivity : ComponentActivity() {
 
     private val systemDictation = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (result.resultCode == RESULT_OK && text != null) addDictated(text)
+        if (result.resultCode == RESULT_OK && text != null) add(text, spoken = true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -207,10 +184,6 @@ class GroceryActivity : ComponentActivity() {
         onboardingOpen = saved?.getBoolean("onboardingOpen") ?: !walkthroughSeen
         onboardingStep = (saved?.getInt("onboardingStep") ?: prefs.getInt("onboardingStep", 0))
             .coerceIn(0, ONBOARDING_STEPS - 1)
-        practiceDictation = saved?.getBoolean("practiceDictation") == true
-        val names = saved?.getStringArrayList("practiceNames").orEmpty()
-        val done = saved?.getBooleanArray("practiceDone") ?: BooleanArray(0)
-        practiceItems = names.mapIndexed { index, name -> Item(name, done.getOrElse(index) { false }) }
     }
 
     private fun openedFromAlert() {
@@ -234,9 +207,6 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
         outState.putBoolean("onboardingOpen", onboardingOpen)
         outState.putInt("onboardingStep", onboardingStep)
-        outState.putBoolean("practiceDictation", practiceDictation)
-        outState.putStringArrayList("practiceNames", ArrayList(practiceItems.map(Item::name)))
-        outState.putBooleanArray("practiceDone", practiceItems.map(Item::done).toBooleanArray())
         super.onSaveInstanceState(outState)
     }
 
@@ -294,13 +264,10 @@ class GroceryActivity : ComponentActivity() {
         return true
     }
 
-    internal val usesRelayDictation get() = voiceURL.isNotEmpty() && voiceToken.isNotEmpty()
-
-    internal fun dictate(practice: Boolean = false) {
+    internal fun dictate() {
         if (recording) { stopRecording(send = true); return }
         if (transcribing) return
-        practiceDictation = practice
-        if (!usesRelayDictation) {
+        if (voiceURL.isEmpty() || voiceToken.isEmpty()) {
             try {
                 systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -388,7 +355,7 @@ class GroceryActivity : ComponentActivity() {
                 val text = result.getOrNull()
                 if (text == null) status = "Transcription unavailable. Try again or type an item."
                 else if (splitItems(text, spoken = true).isEmpty()) status = "No groceries heard."
-                else addDictated(text)
+                else add(text, spoken = true)
             }
         }.start()
     }
@@ -473,7 +440,7 @@ class GroceryActivity : ComponentActivity() {
         stores = data.stores
         status = if (allowed(ACCESS_BACKGROUND_LOCATION) && allowed(ACCESS_FINE_LOCATION)) {
             if (inside) "Saved. Reminders begin on your next visit." else "Saved. Reminder added for ${store.name}."
-        } else "Saved. Turn on notifications and background location for reminders."
+        } else "Saved. Enable background location and notifications below."
         registerSavedStores()
     }
 
@@ -540,6 +507,7 @@ class GroceryActivity : ComponentActivity() {
             !dataAskedForNotifications())
         preciseNeedsSettings = !preciseEnabled && getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
             !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)
+        backgroundNeedsSettings = getPreferences(MODE_PRIVATE).getBoolean("askedBackground", false)
     }
 
     internal fun enableReminders() {
@@ -551,6 +519,14 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun allowPreciseLocation() {
         if (preciseNeedsSettings) backgroundSettings() else requestPreciseLocation()
+    }
+
+    internal fun allowBackgroundLocation() {
+        if (!allowed(ACCESS_FINE_LOCATION)) return allowPreciseLocation()
+        if (backgroundNeedsSettings) return backgroundSettings()
+        getPreferences(MODE_PRIVATE).edit().putBoolean("askedBackground", true).apply()
+        backgroundNeedsSettings = true
+        backgroundPermission.launch(ACCESS_BACKGROUND_LOCATION)
     }
 
     private fun requestPreciseLocation() {
