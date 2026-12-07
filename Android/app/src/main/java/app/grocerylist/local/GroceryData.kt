@@ -24,6 +24,20 @@ internal class GroceryData(context: Context) {
             JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
         }
 
+    var oneTimeStore: Store?
+        get() = read("oneTimeStore") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }.firstOrNull()
+        set(value) = write("oneTimeStore", listOfNotNull(value)) {
+            JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
+        }
+
+    fun observeOneTimeStore(change: (Store?) -> Unit): () -> Unit {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "oneTimeStore") change(oneTimeStore)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun inVisit(id: String) = prefs.getBoolean("visit:$id", false)
 
     fun setVisit(id: String, inside: Boolean) {

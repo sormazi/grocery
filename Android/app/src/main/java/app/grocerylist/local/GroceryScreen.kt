@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import java.util.Locale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -321,6 +323,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     var selectedLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var showFinder by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     AlertDialog(
@@ -336,6 +339,17 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                             Text("×", fontSize = 20.sp)
                         }
                     }
+                }
+                item {
+                    app.oneTimeStore?.let { pending ->
+                        Text("once · ${pending.name}")
+                        TextButton(onClick = app::cancelOneTimeReminder) { Text("> cancel reminder") }
+                    }
+                    TextButton(onClick = {
+                        showFinder = !showFinder
+                        if (showFinder && app.discoveryResults.isEmpty()) app.discoverStores()
+                    }) { Text(if (showFinder) "hide finder" else "find a store", fontFamily = pixel, fontSize = 10.sp) }
+                    if (showFinder) StoreFinderPanel(app)
                 }
                 item {
                     OutlinedTextField(name, { name = it }, label = { Text("Store name") }, singleLine = true)
@@ -380,9 +394,6 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                         ) { Text("Save store") }
                     }
                     if (app.status.isNotEmpty()) Text(app.status)
-                    if (app.canSwitchArrivalSound) {
-                        TextButton(onClick = app::useArrivalPings) { Text("Use three-ping sound") }
-                    }
                     TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
                     TextButton(onClick = app::notificationSettings) { Text("Arrival sound settings") }
                     ReminderSetup(app)
@@ -392,4 +403,63 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = close) { Text("Done") } }
     )
+}
+
+
+@Composable
+private fun StoreFinderPanel(app: GroceryActivity) {
+    var area by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val uriHandler = LocalUriHandler.current
+    OutlinedTextField(area, { area = it }, label = { Text("city or ZIP") }, singleLine = true,
+        enabled = !app.discovering)
+    Row {
+        TextButton(onClick = {
+            keyboard?.hide()
+            focus.clearFocus()
+            selected = null
+            app.discoverStores()
+        }, enabled = !app.discovering) { Text("> near me") }
+        TextButton(onClick = {
+            keyboard?.hide()
+            focus.clearFocus()
+            selected = null
+            app.discoverStores(area)
+        }, enabled = !app.discovering && area.isNotBlank()) { Text("> search area") }
+    }
+    if (app.discoveryMessage.isNotEmpty()) Text(app.discoveryMessage)
+    val candidates = app.discoveryResults
+    val best = candidates.maxByOrNull(NearbyStore::matches)
+    val nearest = candidates.firstOrNull { it.matches > 0 }
+    val picked = candidates.firstOrNull { it.store.id == selected }
+    for (candidate in candidates) {
+        val distance = String.format(Locale.US, "%.1f mi", candidate.meters / 1609.344)
+        val hint = when {
+            candidate == nearest && candidate == best -> "closest · best match"
+            candidate == nearest -> "closest useful"
+            candidate == best -> "best match"
+            else -> ""
+        }
+        TextButton(onClick = { selected = candidate.store.id }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Text("${if (candidate == picked) "[x]" else "[ ]"} ${candidate.store.name}")
+                Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}")
+                if (candidate.address.isNotEmpty()) Text(candidate.address)
+                if (hint.isNotEmpty()) Text(hint)
+            }
+        }
+    }
+    if (candidates.isNotEmpty()) {
+        Text("Estimates only. Check with the store for stock.")
+        TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
+            Text("© OpenStreetMap contributors")
+        }
+    }
+    if (picked != null) {
+        TextButton(onClick = { if (app.remindOnce(picked.store)) selected = null }) {
+            Text("> remind once")
+        }
+    }
 }
