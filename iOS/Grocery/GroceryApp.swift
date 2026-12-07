@@ -164,6 +164,7 @@ final class Grocery: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var preciseEnabled = false
     @Published var backgroundEnabled = false
     @Published var alertsEnabled = false
+    @Published var openListSignal = 0
 
     func refreshReminderPermissions() {
         readLocationPermissions()
@@ -280,16 +281,29 @@ final class Grocery: NSObject, ObservableObject, CLLocationManagerDelegate {
         data.visits.insert(store.id)
         let names = data.items.filter { !$0.done }.map(\.name)
         guard !names.isEmpty else { return }
+        postArrival(id: store.id, title: "\(store.name) · \(names.count) open", names: names)
+    }
+
+    func testArrivalAlert() {
+        postArrival(id: "arrival-test", title: "Test arrival alert · 2 open", names: ["milk", "eggs"], test: true)
+    }
+
+    private func postArrival(id: String, title: String, names: [String], test: Bool = false) {
         let content = UNMutableNotificationContent()
-        content.title = "\(store.name) · \(names.count) open"
+        content.title = title
         let preview = names.prefix(5).map { String($0.prefix(70)) }.joined(separator: " · ")
         content.body = names.count > 5 ? "\(preview) · +\(names.count - 5) more" : preview
-        content.sound = .default
+        content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: "arrival_ping.wav"))
         Task {
             let settings = await notifications.notificationSettings()
+            guard settings.authorizationStatus != .denied && settings.authorizationStatus != .notDetermined else {
+                if test { status = "Allow Grocery notifications in Settings to test." }
+                return
+            }
             content.interruptionLevel = settings.timeSensitiveSetting == .enabled ? .timeSensitive : .active
             do {
-                try await notifications.add(UNNotificationRequest(identifier: store.id, content: content, trigger: nil))
+                try await notifications.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+                if test { status = "Test alert sent. Tap it to open the list." }
             } catch {
                 status = "Could not post a store reminder. Check notification settings."
             }
@@ -461,6 +475,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        await MainActor.run { grocery.openListSignal += 1 }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
     }
@@ -563,8 +582,15 @@ struct GroceryScreen: View {
         .padding(20)
         .background(Color.black.ignoresSafeArea())
         .onAppear {
-            if !walkthroughSeen { showWalkthrough = true }
+            if !walkthroughSeen && model.openListSignal == 0 { showWalkthrough = true }
             model.refreshReminderPermissions()
+        }
+        .onChange(of: model.openListSignal) { _, _ in
+            openStoresAfterWalkthrough = false
+            showWalkthrough = false
+            showStores = false
+            showVoice = false
+            editItem = nil
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.finishSpeech(save: false) }
@@ -662,6 +688,7 @@ struct GroceryScreen: View {
                             }
                             .disabled(storeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
+                        Button("Test arrival alert", action: model.testArrivalAlert)
                         reminderSetup
                         if !model.status.isEmpty { Text(model.status).font(.footnote) }
                     }

@@ -65,6 +65,12 @@ class GroceryActivity : ComponentActivity() {
         private set
     internal var alertsEnabled by mutableStateOf(false)
         private set
+    internal var canSwitchArrivalSound by mutableStateOf(false)
+        private set
+    internal var openListSignal by mutableStateOf(0)
+        private set
+    private var priorityRequestPending = false
+
     private var requestLocationAfterNotifications = false
 
     internal fun finishWalkthrough() {
@@ -121,20 +127,37 @@ class GroceryActivity : ComponentActivity() {
         pendingName = savedInstanceState?.getString("pendingName")
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
+        priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
         items = data.items
         stores = data.stores
         setContent { GroceryScreen(this) }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+    }
+
+    private fun openedFromAlert() {
+        finishWalkthrough()
+        openListSignal++
+    }
+
     override fun onResume() {
         super.onResume()
-        reminders.channel()
+        if (priorityRequestPending) {
+            priorityRequestPending = false
+            reminders.allowPriority()
+        }
         refreshReminderPermissions()
         registerSavedStores()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pendingName", pendingName)
+        outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
         super.onSaveInstanceState(outState)
     }
@@ -428,7 +451,8 @@ class GroceryActivity : ComponentActivity() {
         preciseEnabled = allowed(ACCESS_FINE_LOCATION)
         backgroundEnabled = allowed(ACCESS_BACKGROUND_LOCATION)
         alertsEnabled = notifications.areNotificationsEnabled() &&
-            notifications.getNotificationChannel(ARRIVALS)?.importance != NotificationManager.IMPORTANCE_NONE
+            reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
+        canSwitchArrivalSound = reminders.canSwitchToPings()
     }
 
     internal fun enableReminders() {
@@ -468,7 +492,7 @@ class GroceryActivity : ComponentActivity() {
             val action = if (notifications.areNotificationsEnabled()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                 else Settings.ACTION_APP_NOTIFICATION_SETTINGS
             openSettings(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, ARRIVALS))
+                .putExtra(Settings.EXTRA_CHANNEL_ID, reminders.channelId))
         }
     }
 
@@ -476,7 +500,20 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun prioritySettings() {
         if (notifications.isNotificationPolicyAccessGranted) notificationSettings()
-        else openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        else {
+            priorityRequestPending = true
+            openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+    }
+
+    internal fun useArrivalPings() {
+        if (reminders.switchToPings()) status = "Three-ping alerts enabled."
+        refreshReminderPermissions()
+    }
+
+    internal fun testArrivalAlert() {
+        status = if (reminders.testAlert()) "Test alert sent. Tap it to open the list."
+            else "Enable Store arrivals in notification settings to test."
     }
 
     private fun openSettings(intent: Intent) {

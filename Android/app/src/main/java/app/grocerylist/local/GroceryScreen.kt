@@ -1,5 +1,7 @@
 package app.grocerylist.local
 
+import kotlinx.coroutines.delay
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -50,6 +52,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(app.openListSignal) {
+        if (app.openListSignal > 0) {
+            showStores = false
+            showHelp = false
+            showVoice = false
+            editId = null
+        }
+    }
     val focus = LocalFocusManager.current
     val add = {
         if (draft.isNotBlank()) {
@@ -59,6 +69,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
     }
 
+    LaunchedEffect(draft) {
+        if (formattedItems(draft) != null) {
+            delay(450)
+            add()
+        }
+    }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
             Column(
@@ -268,6 +284,11 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                         ) { Text("Save store") }
                     }
                     if (app.status.isNotEmpty()) Text(app.status)
+                    if (app.canSwitchArrivalSound) {
+                        TextButton(onClick = app::useArrivalPings) { Text("Use three-ping sound") }
+                    }
+                    TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
+                    TextButton(onClick = app::notificationSettings) { Text("Arrival sound settings") }
                     ReminderSetup(app)
                 }
 

@@ -44,7 +44,16 @@ internal class GroceryData(context: Context) {
     }
 }
 
+private val listMarker = Regex("""^(?:[-•*]|[0-9]+[.)])\s+""")
+
+internal fun formattedItems(text: String): List<String>? {
+    val lines = text.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+    if (lines.size < 2 || lines.any { !listMarker.containsMatchIn(it) }) return null
+    return lines.map { it.replaceFirst(listMarker, "").trim().lowercase() }
+}
+
 internal fun splitItems(text: String, spoken: Boolean): List<String> {
+    if (!spoken) formattedItems(text)?.let { return it }
     val normalized = if (spoken) text.replace(
         Regex("(^|[,\\s])next(?=[,\\s.!?]|$)", RegexOption.IGNORE_CASE), "$1,"
     ) else text

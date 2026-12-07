@@ -37,4 +37,6 @@ Grocery uses Time Sensitive delivery when iOS enables it. With a signing team th
 
 ## Arrival behavior
 
+Use **Test arrival alert** in Stores to check how the notification appears and sounds on your phone. It uses sample items and does not affect the next visit. On Android, fresh installations use three pings and two vibration pulses by default. Android upgrades keep the existing notification channel. When it uses the default sound at normal or higher importance, **Use three-ping sound** in Stores switches to a channel that carries over the existing importance, vibration and Priority DND choices. Use **Arrival sound settings** for the active channel. Phone sound, vibration, notification and Focus settings still apply.
+
 Reminders use a 150-meter radius around the saved location. When saving your current location, leave the area and then return to test. Set an unchecked item first. Arrival alerts can be delayed, and your lock-screen preview settings control whether item names are shown. Tap the notice to open the list.

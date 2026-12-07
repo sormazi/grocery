@@ -13,13 +13,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import android.net.Uri
+import android.media.AudioAttributes
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.tasks.Task
 
-internal const val ARRIVALS = "store-arrivals"
+private const val ARRIVALS = "store-arrivals"
+private const val PING_ARRIVALS = "store-arrivals-pings"
+internal const val OPEN_ARRIVAL_LIST = "app.grocerylist.local.OPEN_ARRIVAL_LIST"
 internal fun Context.allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
 internal class Reminders(private val context: Context) {
@@ -30,11 +35,55 @@ internal class Reminders(private val context: Context) {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
     )
 
-    fun channel() {
-        val channel = NotificationChannel(ARRIVALS, "Store arrivals", NotificationManager.IMPORTANCE_HIGH)
+    private val sound = Uri.parse(
+        "android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(R.raw.arrival_ping)}"
+    )
+    private val preferences = context.getSharedPreferences("arrival-alerts", Context.MODE_PRIVATE)
+
+    val channelId: String
+        get() = if (preferences.getBoolean("usePings", false)) PING_ARRIVALS else ARRIVALS
+
+    fun channel(): NotificationChannel {
+        manager.getNotificationChannel(channelId)?.let { return it }
+        return createPingChannel(channelId, NotificationManager.IMPORTANCE_HIGH,
+            manager.isNotificationPolicyAccessGranted)
+    }
+
+    // Android freezes channel sound and vibration after creation. Keep the old channel
+    // active on upgrades until the user chooses the new sound.
+    fun canSwitchToPings(): Boolean {
+        val current = channel()
+        return current.id == ARRIVALS && current.sound == Settings.System.DEFAULT_NOTIFICATION_URI &&
+            current.importance >= NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    fun switchToPings(): Boolean {
+        if (!canSwitchToPings()) return false
+        val previous = channel()
+        createPingChannel(PING_ARRIVALS, previous.importance,
+            previous.canBypassDnd() && manager.isNotificationPolicyAccessGranted, previous.shouldVibrate())
+        preferences.edit().putBoolean("usePings", true).apply()
+        return true
+    }
+
+    fun allowPriority() {
+        if (!manager.isNotificationPolicyAccessGranted) return
+        val current = channel()
+        current.setBypassDnd(true)
+        manager.createNotificationChannel(current)
+    }
+
+    private fun createPingChannel(
+        id: String, importance: Int, bypass: Boolean, vibrate: Boolean = true
+    ): NotificationChannel {
+        val channel = NotificationChannel(id, "Store arrivals", importance)
         channel.description = "Your grocery list when you arrive near a saved store"
-        channel.setBypassDnd(manager.isNotificationPolicyAccessGranted)
+        channel.setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+        channel.vibrationPattern = longArrayOf(0, 130, 100, 180)
+        channel.enableVibration(vibrate)
+        channel.setBypassDnd(bypass)
         manager.createNotificationChannel(channel)
+        return manager.getNotificationChannel(id) ?: channel
     }
 
     @SuppressLint("MissingPermission")
@@ -61,28 +110,40 @@ internal class Reminders(private val context: Context) {
         manager.cancel(store.id, 1)
     }
 
-    @SuppressLint("MissingPermission")
     fun notify(store: Store, items: List<Item>) {
         val names = items.filterNot(Item::done).map(Item::name)
-        if (names.isEmpty() || Build.VERSION.SDK_INT >= 33 && !context.allowed(POST_NOTIFICATIONS)) return
-        channel()
+        if (names.isEmpty()) return
+        post(store.id, 1, "${store.name} · ${names.size} open", names)
+    }
+
+    fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))
+
+    @SuppressLint("MissingPermission")
+    private fun post(tag: String, id: Int, title: String, names: List<String>): Boolean {
+        if (!manager.areNotificationsEnabled() ||
+            Build.VERSION.SDK_INT >= 33 && !context.allowed(POST_NOTIFICATIONS)
+        ) return false
+        val current = channel()
+        if (current.importance == NotificationManager.IMPORTANCE_NONE) return false
         val openList = PendingIntent.getActivity(
-            context, 0, Intent(context, GroceryActivity::class.java)
+            context, 0, Intent(context, GroceryActivity::class.java).setAction(OPEN_ARRIVAL_LIST)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val preview = names.take(5).joinToString("\n") { it.take(70) }
         val body = if (names.size > 5) "$preview\n+${names.size - 5} more" else preview
-        val notification = Notification.Builder(context, ARRIVALS)
+        val notification = Notification.Builder(context, current.id)
             .setSmallIcon(R.drawable.ic_grocery)
-            .setContentTitle("${store.name} · ${names.size} open")
+            .setContentTitle(title)
             .setContentText(names.take(3).joinToString(" · ") { it.take(35) })
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(openList)
             .setAutoCancel(true)
             .build()
-        manager.notify(store.id, 1, notification)
+        manager.notify(tag, id, notification)
+        return true
     }
+
 }
 
 class ArrivalReceiver : BroadcastReceiver() {

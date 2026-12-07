@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        DE1CA0A323E744309ABC0011 /* arrival_ping.wav in Resources */ = {isa = PBXBuildFile; fileRef = DE1CA0A323E744309ABC0012 /* arrival_ping.wav */; };
 		5414A9012C1FE418065CC51A /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 974D6C85B18A7CFDBC814984 /* OFL.txt */; };
 		5E0513776509B4496C50865A /* GroceryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */; };
 		97E1A11505242486E6C2B8CF /* PressStart2P-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E9B7A6158920677384D7D520 /* PressStart2P-Regular.ttf */; };
@@ -14,6 +15,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        DE1CA0A323E744309ABC0012 /* arrival_ping.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = arrival_ping.wav; sourceTree = "<group>"; };
 		18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroceryApp.swift; sourceTree = "<group>"; };
 		41B108B555577240351C9304 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		974D6C85B18A7CFDBC814984 /* OFL.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = OFL.txt; sourceTree = "<group>"; };
@@ -73,6 +75,7 @@
 				18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */,
 				E9B7A6158920677384D7D520 /* PressStart2P-Regular.ttf */,
 				974D6C85B18A7CFDBC814984 /* OFL.txt */,
+                DE1CA0A323E744309ABC0012 /* arrival_ping.wav */,
 				41B108B555577240351C9304 /* Info.plist */,
 			);
 			name = Grocery;
@@ -140,6 +143,7 @@
 			files = (
 				97E1A11505242486E6C2B8CF /* PressStart2P-Regular.ttf in Resources */,
 				5414A9012C1FE418065CC51A /* OFL.txt in Resources */,
+                DE1CA0A323E744309ABC0011 /* arrival_ping.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -218,12 +222,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Grocery/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.grocerylist.local;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -299,12 +303,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Grocery/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = app.grocerylist.local;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
