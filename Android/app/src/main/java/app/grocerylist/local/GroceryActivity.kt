@@ -38,6 +38,9 @@ import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
 internal const val ONBOARDING_STEPS = 4
+private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
+private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
+private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
 
 class GroceryActivity : ComponentActivity() {
     private val data by lazy { GroceryData(this) }
@@ -142,12 +145,12 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (preciseEnabled) {
             if (name != null) locateStore(name)
-        } else status = "Allow precise location in Android settings for store reminders."
+        } else status = PRECISE_HINT
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refreshReminderPermissions()
-        if (!granted) status = "Allow Grocery notifications in Android settings."
+        if (!granted) status = NOTIFICATIONS_HINT
         if (requestLocationAfterNotifications) {
             requestLocationAfterNotifications = false
             requestPreciseLocation()
@@ -531,6 +534,8 @@ class GroceryActivity : ComponentActivity() {
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
         canSwitchArrivalSound = reminders.canSwitchToPings()
+        if (alertsEnabled && status == NOTIFICATIONS_HINT ||
+            preciseEnabled && (status == PRECISE_HINT || status == PRECISE_SETTINGS_HINT)) status = ""
         notificationsNeedSettings = !(Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) &&
             !dataAskedForNotifications())
         preciseNeedsSettings = !preciseEnabled && getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
@@ -553,7 +558,7 @@ class GroceryActivity : ComponentActivity() {
         if (getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
             !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)
         ) {
-            status = "Enable precise location in Android settings."
+            status = PRECISE_SETTINGS_HINT
             return
         }
         getPreferences(MODE_PRIVATE).edit().putBoolean("askedPrecise", true).apply()
