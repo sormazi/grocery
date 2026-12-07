@@ -8,9 +8,7 @@ The walkthrough opens once and is always available under **how to use**. Choose 
 
 ## Voice setup
 Recommended: Use WisprFlow, if the device supports it.
-With no relay configured, the mic uses your phone’s speech recognizer. Say “milk, next, eggs” when you need an explicit separator. The phone’s speech provider may use its own network service. The relay below is optional.
-
-Run the included relay with Node.js 22+ on a machine you control. Set `OPENAI_API_KEY` and a random `GROCERY_RELAY_TOKEN` of at least 32 characters in the server environment, then run `node relay/server.mjs` from this directory. The relay listens on localhost port 8787 by default. Expose only its `/transcribe` route through an HTTPS reverse proxy with a certificate trusted by your phone. Configure the proxy to send a Content-Length header upstream. The app requires the full HTTPS URL and the relay token under **voice**. Keep the OpenAI key on the server.
+With no relay configured, the mic uses your phone’s speech recognizer. Say “milk, next, eggs” when you need an explicit separator. The phone’s speech provider may use its own network service. 
 
 With the relay configured, tap **mic**, say your groceries, then tap **stop**. A clip is capped at 20 seconds. The relay sends the audio and a grocery-list prompt to OpenAI `gpt-transcribe`. Grocery never sends the saved list or store locations through the relay. Try “next” between items if the transcription misses a pause. Typing and store reminders remain available offline.
 
