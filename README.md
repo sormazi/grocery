@@ -1,9 +1,9 @@
 # Grocery
 
-A no-nonsense grocery checklist. Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
+A no-nonsense grocery checklist. 
 
 ## First run
-
+Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
 The walkthrough opens once and is always available under **how to use**. Choose **skip** to start typing. To set up store reminders, use **enable reminders** for notification and foreground permissions, then enable background location using the separate action or OS settings. The walkthrough and the Stores panel both show permission status. Android’s built-in voice provider handles its own microphone permission.
 
 ## Voice setup
