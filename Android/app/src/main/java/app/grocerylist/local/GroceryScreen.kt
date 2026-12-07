@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 private val charcoal = Color.Black
 private val ink = Color.White
 private val mono = FontFamily.Monospace
-private val pixel = FontFamily(Font(R.font.press_start))
+internal val pixel = FontFamily(Font(R.font.press_start))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
     bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
@@ -47,15 +47,14 @@ private val typography = Typography(
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
     var draft by rememberSaveable { mutableStateOf("") }
-    var showHelp by rememberSaveable { mutableStateOf(false) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showStores by rememberSaveable { mutableStateOf(false) }
+    var setupStoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
-            showHelp = false
             showVoice = false
             editId = null
         }
@@ -77,7 +76,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            Column(
+            if (app.onboardingOpen) Onboarding(
+                app, setupStoreId, { setupStoreId = null; app.finishWalkthrough() }
+            ) { showStores = true } else Column(
                 Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -138,7 +139,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { showStores = true }) { Text("stores (${app.stores.size})") }
                     TextButton(onClick = { showVoice = true }) { Text("voice") }
-                    TextButton(onClick = { showHelp = true }) { Text("how to use") }
+                    TextButton(onClick = { setupStoreId = null; app.openOnboarding() }) { Text("how to use") }
                     if (app.canUndo) TextButton(onClick = app::undo) { Text("undo add") }
                 }
             }
@@ -170,36 +171,13 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 confirmButton = { TextButton(onClick = { if (app.configureVoice(url, token)) showVoice = false }) { Text("save") } },
                 dismissButton = { TextButton(onClick = { showVoice = false }) { Text("cancel") } })
         }
-        if (showStores) StoreDialog(app) { showStores = false }
-        if (!app.walkthroughSeen || showHelp) {
-            val close = { app.finishWalkthrough(); showHelp = false }
-            Walkthrough(app, close) { close(); showStores = true }
+        if (showStores) {
+            if (app.onboardingOpen) StoreDialog(app, setup = true, selectedId = setupStoreId,
+                select = { id -> setupStoreId = id.takeUnless { it == setupStoreId } },
+                next = { showStores = false; app.showOnboardingStep(2) }) { showStores = false }
+            else StoreDialog(app) { showStores = false }
         }
     }
-}
-
-@Composable
-private fun Walkthrough(app: GroceryActivity, close: () -> Unit, stores: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = close, title = { Text("how to use grocery", fontFamily = mono) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("> add an item")
-                Text("Type a grocery and tap +. Tap [ ] when you pick it up.")
-                Text("Tap mic and say “milk, next, eggs.” Allow microphone access if prompted.")
-                TextButton(onClick = app::dictate, enabled = !app.transcribing) {
-                    Text(if (app.recording) "stop recording" else "try mic")
-                }
-                Text("Save a store by address or coordinates. Tap Find address, then Save store. Check that it appears under stores.")
-                TextButton(onClick = stores) { Text("open stores") }
-                Text("On arrival, the reminder shows unchecked items. If you save your current location, leave the area and return first.")
-                ReminderSetup(app)
-                if (app.status.isNotEmpty()) Text(app.status)
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("start shopping") } },
-        dismissButton = { TextButton(onClick = close) { Text("skip") } }
-    )
 }
 
 @Composable
@@ -221,20 +199,40 @@ private fun ReminderSetup(app: GroceryActivity) {
 }
 
 @Composable
-private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
+private fun StoreDialog(
+    app: GroceryActivity,
+    setup: Boolean = false,
+    selectedId: String? = null,
+    select: (String) -> Unit = {},
+    next: () -> Unit = {},
+    close: () -> Unit
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     var selectedLabel by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val startCount = rememberSaveable { app.stores.size }
     AlertDialog(
         onDismissRequest = close, title = { Text("stores (${app.stores.size})") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (setup) item {
+                    Text(
+                        if (app.stores.isEmpty()) "setup 2/4 · Save a store below, or skip this step."
+                        else "setup 2/4 · Tap a saved store, save a new one, or skip this step.",
+                        Modifier.padding(bottom = 8.dp)
+                    )
+                }
                 if (app.stores.isEmpty()) item { Text("no saved stores") }
                 items(app.stores, key = Store::id) { store ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(store.name, Modifier.weight(1f))
+                        if (setup) Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp).toggleable(
+                                value = store.id == selectedId, role = Role.Checkbox, onValueChange = { select(store.id) }
+                            ), contentAlignment = Alignment.CenterStart
+                        ) { Text(if (store.id == selectedId) "[x] ${store.name}" else "[ ] ${store.name}") }
+                        else Text(store.name, Modifier.weight(1f))
                         IconButton(onClick = { app.removeStore(store) },
                             modifier = Modifier.semantics { contentDescription = "Remove ${store.name}" }) {
                             Text("×", fontSize = 20.sp)
@@ -284,6 +282,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                         ) { Text("Save store") }
                     }
                     if (app.status.isNotEmpty()) Text(app.status)
+                    if (setup) return@item
                     if (app.canSwitchArrivalSound) {
                         TextButton(onClick = app::useArrivalPings) { Text("Use three-ping sound") }
                     }
@@ -294,6 +293,12 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
 
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } }
+        confirmButton = {
+            if (setup) TextButton(onClick = next) {
+                Text(if (app.stores.any { it.id == selectedId } || app.stores.size > startCount) "next" else "skip step")
+            }
+            else TextButton(onClick = close) { Text("Done") }
+        },
+        dismissButton = if (setup) ({ TextButton(onClick = close) { Text("back") } }) else null
     )
 }

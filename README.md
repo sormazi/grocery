@@ -4,7 +4,8 @@ A no-nonsense grocery checklist that pings you whenever you arrive at the store.
 
 ## First run
 Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
-The walkthrough opens once and is always available under **how to use**. Choose **skip** to start typing. To set up store reminders, use **enable reminders** for notification and foreground permissions, then enable background location using the separate action or OS settings. The walkthrough and the Stores panel both show permission status. Android’s built-in voice provider handles its own microphone permission.
+On Android, a four-step setup opens on first launch: try the list with practice items that stay out of your real list (the mic demo is optional), save a store in **Stores** or skip, review notification, precise location, and background location status with a short explanation before each request, then send a test arrival alert. Choose **skip** at any step, and reopen setup under **how to use**. Updating from an earlier version keeps your list, stores, and permissions and does not show setup again. Android’s built-in voice provider handles its own microphone permission; Grocery asks for microphone access only when a voice relay is configured.
+On iPhone, the walkthrough opens once and is always available under **how to use**. Choose **skip** to start typing. To set up store reminders, use **enable reminders**. The walkthrough and the Stores panel both show permission status.
 
 ## Voice setup
 Recommended: Use WisprFlow, if the device supports it.
