@@ -86,6 +86,7 @@ class GroceryActivity : ComponentActivity() {
     private var requestLocationAfterNotifications = false
 
     internal fun finishWalkthrough() {
+        stopPracticeRecording()
         walkthroughSeen = true
         onboardingOpen = false
         practiceItems = emptyList()
@@ -100,6 +101,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun showOnboardingStep(step: Int) {
+        stopPracticeRecording()
         onboardingStep = step.coerceIn(0, ONBOARDING_STEPS - 1)
         status = ""
         if (!walkthroughSeen) getPreferences(MODE_PRIVATE).edit().putInt("onboardingStep", onboardingStep).apply()
@@ -119,6 +121,10 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun deletePractice(item: Item) {
         practiceItems = practiceItems.filterNot { it.id == item.id }
+    }
+
+    private fun stopPracticeRecording() {
+        if (practiceDictation && recording) stopRecording(send = false)
     }
 
     private fun addDictated(text: String) {
