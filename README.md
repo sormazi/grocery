@@ -1,6 +1,6 @@
 # Grocery
 
-A no-nonsense grocery checklist. 
+A no-nonsense grocery checklist that pings you whenever you arrive at the store.
 
 ## First run
 Tap a checkbox to mark an item done, tap its name to edit, or tap × to delete. Undo add removes the last batch. The list and saved stores stay on the device.
@@ -34,9 +34,5 @@ Requires Android 10+ with Google Play services for geofencing. Install Grocery.a
 4. To save a store you are currently visiting, open **Stores**, name it, and tap **Save current location**. Tap **Enable reminders**, allow notifications, and choose **Always** and **Precise Location** in Grocery's settings.
 
 Grocery uses Time Sensitive delivery when iOS enables it. With a signing team that supports it, add **Time Sensitive Notifications** under **Signing & Capabilities** and allow Time Sensitive alerts in your chosen Focus. The project leaves that capability off for free Personal Team signing. For a Personal Team build, add Grocery to **Settings → Focus → [your Focus] → Apps → Allow Notifications From**.
-
-## Arrival behavior
-
-Use **Test arrival alert** in Stores to check how the notification appears and sounds on your phone. It uses sample items and does not affect the next visit. On Android, fresh installations use three pings and two vibration pulses by default. Android upgrades keep the existing notification channel. When it uses the default sound at normal or higher importance, **Use three-ping sound** in Stores switches to a channel that carries over the existing importance, vibration and Priority DND choices. Use **Arrival sound settings** for the active channel. Phone sound, vibration, notification and Focus settings still apply.
 
 Reminders use a 150-meter radius around the saved location. When saving your current location, leave the area and then return to test. Set an unchecked item first. Arrival alerts can be delayed, and your lock-screen preview settings control whether item names are shown. Tap the notice to open the list.
