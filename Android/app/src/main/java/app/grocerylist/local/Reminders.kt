@@ -13,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import android.net.Uri
 import android.media.AudioAttributes
 import com.google.android.gms.location.Geofence
@@ -24,6 +23,7 @@ import com.google.android.gms.tasks.Task
 
 private const val ARRIVALS = "store-arrivals"
 private const val PING_ARRIVALS = "store-arrivals-pings"
+private const val ALARM_ARRIVALS = "store-arrivals-alarm"
 internal const val OPEN_ARRIVAL_LIST = "app.grocerylist.local.OPEN_ARRIVAL_LIST"
 internal fun Context.allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -40,30 +40,20 @@ internal class Reminders(private val context: Context) {
     )
     private val preferences = context.getSharedPreferences("arrival-alerts", Context.MODE_PRIVATE)
 
+    // Channel settings belong to the user. Keep existing channels (including an
+    // explicit choice of normal sound), and use alarm audio for new installations.
     val channelId: String
-        get() = if (preferences.getBoolean("usePings", false)) PING_ARRIVALS else ARRIVALS
+        get() = when {
+            preferences.getBoolean("alarmMode", false) -> ALARM_ARRIVALS
+            preferences.getBoolean("usePings", false) -> PING_ARRIVALS
+            manager.getNotificationChannel(ARRIVALS) != null -> ARRIVALS
+            else -> ALARM_ARRIVALS
+        }
 
     fun channel(): NotificationChannel {
         manager.getNotificationChannel(channelId)?.let { return it }
         return createPingChannel(channelId, NotificationManager.IMPORTANCE_HIGH,
             manager.isNotificationPolicyAccessGranted)
-    }
-
-    // Android freezes channel sound and vibration after creation. Keep the old channel
-    // active on upgrades until the user chooses the new sound.
-    fun canSwitchToPings(): Boolean {
-        val current = channel()
-        return current.id == ARRIVALS && current.sound == Settings.System.DEFAULT_NOTIFICATION_URI &&
-            current.importance >= NotificationManager.IMPORTANCE_DEFAULT
-    }
-
-    fun switchToPings(): Boolean {
-        if (!canSwitchToPings()) return false
-        val previous = channel()
-        createPingChannel(PING_ARRIVALS, previous.importance,
-            previous.canBypassDnd() && manager.isNotificationPolicyAccessGranted, previous.shouldVibrate())
-        preferences.edit().putBoolean("usePings", true).apply()
-        return true
     }
 
     fun allowPriority() {
@@ -74,13 +64,15 @@ internal class Reminders(private val context: Context) {
     }
 
     private fun createPingChannel(
-        id: String, importance: Int, bypass: Boolean, vibrate: Boolean = true
+        id: String, importance: Int, bypass: Boolean
     ): NotificationChannel {
-        val channel = NotificationChannel(id, "Store arrivals", importance)
+        val alarm = id == ALARM_ARRIVALS
+        val channel = NotificationChannel(id, if (alarm) "Store arrival alarms" else "Store arrivals", importance)
         channel.description = "Your grocery list when you arrive near a saved store"
-        channel.setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+        val usage = if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION
+        channel.setSound(sound, AudioAttributes.Builder().setUsage(usage).build())
         channel.vibrationPattern = longArrayOf(0, 130, 100, 180)
-        channel.enableVibration(vibrate)
+        channel.enableVibration(true)
         channel.setBypassDnd(bypass)
         manager.createNotificationChannel(channel)
         return manager.getNotificationChannel(id) ?: channel
@@ -105,8 +97,12 @@ internal class Reminders(private val context: Context) {
         return geofences.addGeofences(request, receiver)
     }
 
-    fun remove(store: Store) {
+    fun unregister(store: Store) {
         geofences.removeGeofences(listOf(store.id))
+    }
+
+    fun remove(store: Store) {
+        unregister(store)
         manager.cancel(store.id, 1)
     }
 
@@ -133,6 +129,7 @@ internal class Reminders(private val context: Context) {
         val preview = names.take(5).joinToString("\n") { it.take(70) }
         val body = if (names.size > 5) "$preview\n+${names.size - 5} more" else preview
         val notification = Notification.Builder(context, current.id)
+            .apply { if (current.id == ALARM_ARRIVALS) setCategory(Notification.CATEGORY_ALARM) }
             .setSmallIcon(R.drawable.ic_grocery)
             .setContentTitle(title)
             .setContentText(names.take(3).joinToString(" · ") { it.take(35) })
@@ -151,14 +148,25 @@ class ArrivalReceiver : BroadcastReceiver() {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) return
         val data = GroceryData(context)
-        val byId = data.stores.associateBy(Store::id)
-        for (fence in event.triggeringGeofences.orEmpty()) {
+        val stores = data.stores
+        val byId = stores.associateBy(Store::id)
+        val reminders = Reminders(context)
+        val oneTime = data.oneTimeStore
+        val fences = event.triggeringGeofences.orEmpty()
+        if (oneTime != null && event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_ENTER &&
+            fences.any { it.requestId == oneTime.id }
+        ) {
+            data.oneTimeStore = null
+            reminders.unregister(oneTime)
+            reminders.notify(oneTime, data.items)
+        }
+        for (fence in fences) {
             val store = byId[fence.requestId] ?: continue
             when (event.geofenceTransition) {
                 Geofence.GEOFENCE_TRANSITION_EXIT -> data.setVisit(store.id, false)
                 Geofence.GEOFENCE_TRANSITION_ENTER -> if (!data.inVisit(store.id)) {
                     data.setVisit(store.id, true)
-                    Reminders(context).notify(store, data.items)
+                    reminders.notify(store, data.items)
                 }
             }
         }
@@ -168,7 +176,8 @@ class ArrivalReceiver : BroadcastReceiver() {
 class RestoreReminders : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val task = Reminders(context).register(GroceryData(context).stores) ?: return
+        val data = GroceryData(context)
+        val task = Reminders(context).register(data.stores + listOfNotNull(data.oneTimeStore)) ?: return
         val pending = goAsync()
         task.addOnCompleteListener { pending.finish() }
     }

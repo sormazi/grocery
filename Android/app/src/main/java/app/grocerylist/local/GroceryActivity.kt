@@ -4,6 +4,7 @@ import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.location.LocationManager
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -15,21 +16,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.Manifest.permission.RECORD_AUDIO
 import android.speech.RecognizerIntent
-import android.media.MediaRecorder
-import android.os.Handler
-import android.os.Looper
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
-import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
@@ -69,8 +63,19 @@ class GroceryActivity : ComponentActivity() {
         private set
     internal var alertsEnabled by mutableStateOf(false)
         private set
-    internal var canSwitchArrivalSound by mutableStateOf(false)
+    internal var oneTimeStore by mutableStateOf<Store?>(null)
         private set
+    internal var discoveryResults by mutableStateOf<List<NearbyStore>>(emptyList())
+        private set
+    internal var discovering by mutableStateOf(false)
+        private set
+    internal var discoveryMessage by mutableStateOf("")
+        private set
+    internal var discoveryItemCount by mutableIntStateOf(0)
+        private set
+    private var pendingNearby = false
+    private var stopObservingOneTimeStore: (() -> Unit)? = null
+    private var discoveryLocationRequest: CancellationTokenSource? = null
     internal var openListSignal by mutableStateOf(0)
         private set
     private var priorityRequestPending = false
@@ -89,9 +94,14 @@ class GroceryActivity : ComponentActivity() {
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val name = pendingName
+        val nearby = pendingNearby
         pendingName = null
+        pendingNearby = false
         refreshReminderPermissions()
-        if (preciseEnabled) {
+        if (nearby) {
+            if (allowed(ACCESS_FINE_LOCATION) || allowed(ACCESS_COARSE_LOCATION)) locateForDiscovery()
+            else finishDiscovery("Allow Grocery to use location while open in Android Settings, or search a city or ZIP.")
+        } else if (preciseEnabled) {
             if (name != null) locateStore(name)
         } else status = PRECISE_HINT
     }
@@ -105,21 +115,6 @@ class GroceryActivity : ComponentActivity() {
         }
     }
 
-    private val voice by lazy { getSharedPreferences("voice", MODE_PRIVATE) }
-    internal val voiceURL get() = voice.getString("url", "").orEmpty()
-    internal val voiceToken get() = voice.getString("token", "").orEmpty()
-    internal var recording by mutableStateOf(false)
-        private set
-    internal var transcribing by mutableStateOf(false)
-        private set
-    private var recorder: MediaRecorder? = null
-    private var recordingFile: File? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val recordingLimit = Runnable { stopRecording(send = true) }
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else status = "Allow microphone access to dictate."
-    }
-
     private val systemDictation = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (result.resultCode == RESULT_OK && text != null) add(text, spoken = true)
@@ -129,12 +124,15 @@ class GroceryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingName = savedInstanceState?.getString("pendingName")
+        pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
         items = data.items
         stores = data.stores
+        oneTimeStore = data.oneTimeStore
+        stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
         if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
         setContent { GroceryScreen(this) }
     }
@@ -162,18 +160,20 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pendingName", pendingName)
+        outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
-        stopRecording(send = false)
         super.onStop()
     }
 
     override fun onDestroy() {
         locationRequest?.cancel()
+        discoveryLocationRequest?.cancel()
+        stopObservingOneTimeStore?.invoke()
         super.onDestroy()
     }
 
@@ -206,121 +206,22 @@ class GroceryActivity : ComponentActivity() {
         canUndo = value.any { it.id in addedIds }
     }
 
-    internal fun configureVoice(url: String, token: String): Boolean {
-        val clean = url.trim()
-        if (clean.isNotEmpty() && runCatching {
-                val uri = URI(clean)
-                uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
-                    uri.userInfo == null && uri.fragment == null && uri.query == null
-            }.getOrDefault(false).not()) {
-            status = "Enter an HTTPS transcription URL."
-            return false
-        }
-        voice.edit().putString("url", clean).putString("token", token.trim()).apply()
-        status = ""
-        return true
-    }
-
     internal fun dictate() {
-        if (recording) { stopRecording(send = true); return }
-        if (transcribing) return
-        if (voiceURL.isEmpty() || voiceToken.isEmpty()) {
-            try {
-                systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say groceries. Use ‘next’ between items."))
-                status = ""
-            } catch (_: ActivityNotFoundException) {
-                status = "Phone dictation is unavailable. Type an item or set up voice."
-            }
-            return
-        }
-        if (allowed(RECORD_AUDIO)) startRecording() else microphone.launch(RECORD_AUDIO)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun startRecording() {
-        if (isFinishing || isDestroyed || recording || transcribing) return
         try {
-            val file = File.createTempFile("grocery-", ".m4a", cacheDir)
-            recordingFile = file
-            val active = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
-            recorder = active
-            active.setAudioSource(MediaRecorder.AudioSource.MIC)
-            active.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            active.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            active.setAudioSamplingRate(16_000)
-            active.setAudioChannels(1)
-            active.setAudioEncodingBitRate(32_000)
-            active.setOutputFile(file.absolutePath)
-            active.prepare()
-            active.start()
-            recording = true
-            status = "recording…"
-            handler.postDelayed(recordingLimit, 20_000)
-        } catch (_: Exception) {
-            recorder?.release()
-            recorder = null
-            recordingFile?.delete()
-            recordingFile = null
-            status = "Could not start the microphone."
+            systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say groceries. Use ‘next’ between items."))
+            status = ""
+        } catch (_: ActivityNotFoundException) {
+            status = "Phone dictation is unavailable. Type an item."
         }
-    }
-
-    private fun stopRecording(send: Boolean) {
-        val active = recorder ?: return
-        handler.removeCallbacks(recordingLimit)
-        val stopped = runCatching { active.stop() }.isSuccess
-        active.release()
-        recorder = null
-        recording = false
-        val file = recordingFile
-        recordingFile = null
-        status = ""
-        if (file == null) return
-        if (!send || !stopped) {
-            file.delete()
-            if (send) status = "Recording too short. Try again or type an item."
-            return
-        }
-        val url = voiceURL
-        val token = voiceToken
-        transcribing = true
-        status = "transcribing…"
-        Thread {
-            val result = runCatching {
-                val connection = URI(url).toURL().openConnection() as HttpURLConnection
-                try {
-                    connection.instanceFollowRedirects = false
-                    connection.requestMethod = "POST"
-                    connection.connectTimeout = 10_000
-                    connection.readTimeout = 25_000
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "audio/mp4")
-                    connection.setRequestProperty("Authorization", "Bearer $token")
-                    connection.setFixedLengthStreamingMode(file.length())
-                    connection.outputStream.use { output -> file.inputStream().use { it.copyTo(output) } }
-                    check(connection.responseCode == 200)
-                    connection.inputStream.bufferedReader().use { JSONObject(it.readText()).getString("text") }
-                } finally { connection.disconnect() }
-            }
-            file.delete()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                transcribing = false
-                val text = result.getOrNull()
-                if (text == null) status = "Transcription unavailable. Try again or type an item."
-                else if (splitItems(text, spoken = true).isEmpty()) status = "No groceries heard."
-                else add(text, spoken = true)
-            }
-        }.start()
     }
 
     internal fun saveStore(name: String) {
         val clean = name.trim()
         if (clean.isEmpty() || saving || pendingName != null) return
-        if (stores.size >= 100) {
+        if (stores.size + (if (oneTimeStore == null) 0 else 1) >= 100) {
             status = "Remove a saved store first (100 max)."
             return
         }
@@ -353,19 +254,19 @@ class GroceryActivity : ComponentActivity() {
         }
         saving = true
         status = "Looking up the address…"
-        val geocoder = Geocoder(applicationContext)
-        if (Build.VERSION.SDK_INT >= 33) {
-            geocoder.getFromLocationName(clean, 5, object : Geocoder.GeocodeListener {
-                override fun onGeocode(addresses: List<Address>) = finishLookup(addresses)
-                override fun onError(errorMessage: String?) = finishLookup(emptyList())
-            })
-        } else lookupLegacy(geocoder, clean)
+        lookupAddress(clean, 5, ::finishLookup)
     }
 
     @Suppress("DEPRECATION")
-    private fun lookupLegacy(geocoder: Geocoder, query: String) {
-        Thread {
-            finishLookup(runCatching { geocoder.getFromLocationName(query, 5).orEmpty() }.getOrDefault(emptyList()))
+    private fun lookupAddress(query: String, limit: Int, receive: (List<Address>) -> Unit) {
+        val geocoder = Geocoder(applicationContext)
+        if (Build.VERSION.SDK_INT >= 33) {
+            geocoder.getFromLocationName(query, limit, object : Geocoder.GeocodeListener {
+                override fun onGeocode(addresses: List<Address>) = receive(addresses)
+                override fun onError(errorMessage: String?) = receive(emptyList())
+            })
+        } else Thread {
+            receive(runCatching { geocoder.getFromLocationName(query, limit).orEmpty() }.getOrDefault(emptyList()))
         }.start()
     }
 
@@ -379,10 +280,138 @@ class GroceryActivity : ComponentActivity() {
         status = if (matches.isEmpty()) "No address found. Add the city or paste coordinates." else ""
     }
 
+    internal fun discoverStores(area: String = "") {
+        if (discovering) return
+        discoveryResults = emptyList()
+        if (items.none { !it.done }) {
+            discoveryMessage = "Add an unchecked item before looking for a store."
+            return
+        }
+        discovering = true
+        discoveryMessage = "Finding stores…"
+        if (area.isBlank()) {
+            if (allowed(ACCESS_FINE_LOCATION) || allowed(ACCESS_COARSE_LOCATION)) locateForDiscovery()
+            else {
+                pendingNearby = true
+                locationPermission.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
+            }
+        } else if (!Geocoder.isPresent()) {
+            finishDiscovery("City or ZIP lookup unavailable. Add a store by coordinates below.")
+        } else {
+            lookupAddress(area.trim(), 1) { addresses ->
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    val center = addresses.firstOrNull { it.hasLatitude() && it.hasLongitude() }
+                    if (center == null) finishDiscovery("No area found. Try a city and state or a ZIP code.")
+                    else loadDiscovery(center.latitude, center.longitude)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun locateForDiscovery() {
+        if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
+            finishDiscovery("Turn on Location in Android Settings, or search a city or ZIP.")
+            return
+        }
+        discovering = true
+        discoveryMessage = "Getting your location…"
+        val priority = if (allowed(ACCESS_FINE_LOCATION)) Priority.PRIORITY_HIGH_ACCURACY
+            else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        val request = CurrentLocationRequest.Builder()
+            .setPriority(priority)
+            .setMaxUpdateAgeMillis(60_000)
+            .setDurationMillis(20_000)
+            .build()
+        val source = CancellationTokenSource()
+        discoveryLocationRequest = source
+        LocationServices.getFusedLocationProviderClient(this).getCurrentLocation(request, source.token)
+            .addOnCompleteListener { result ->
+                if (isDestroyed || source.token.isCancellationRequested) return@addOnCompleteListener
+                discoveryLocationRequest = null
+                val location = if (result.isSuccessful) result.result else null
+                if (location == null) finishDiscovery("Couldn’t get a location fix. Try with Precise location on, or search a city or ZIP.")
+                else loadDiscovery(location.latitude, location.longitude)
+            }
+    }
+
+    private fun finishDiscovery(message: String) {
+        discovering = false
+        discoveryMessage = message
+    }
+
+    private fun loadDiscovery(lat: Double, lon: Double) {
+        discoveryMessage = "Finding stores…"
+        val snapshot = items
+        discoveryItemCount = snapshot.count { !it.done }
+        Thread {
+            val result = runCatching { findNearbyStores(lat, lon, snapshot) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                discoveryResults = result.getOrDefault(emptyList())
+                finishDiscovery(when {
+                    result.isFailure -> "Store lookup unavailable. Try again or add a store below."
+                    discoveryResults.isEmpty() -> "No mapped stores found near that area."
+                    else -> ""
+                })
+            }
+        }.start()
+    }
+
+    internal fun remindOnce(store: Store): Boolean {
+        if (oneTimeStore != null || stores.size >= 100 || !alertsEnabled ||
+            !allowed(ACCESS_FINE_LOCATION) || !allowed(ACCESS_BACKGROUND_LOCATION)
+        ) {
+            discoveryMessage = when {
+                oneTimeStore != null -> "Cancel the current one-time reminder first."
+                stores.size >= 100 -> "Remove a saved store first (100 max)."
+                else -> "Enable notifications and precise/background location below."
+            }
+            return false
+        }
+        if (stores.any { sameStore(it, store) }) {
+            discoveryMessage = "This store is already covered by a saved reminder."
+            return false
+        }
+        data.oneTimeStore = store
+        registerSavedStores()
+        return true
+    }
+
+    internal fun saveDiscoveryStore(store: Store): Boolean {
+        if (discoveryResults.none { it.store.id == store.id }) return false
+        if (stores.any { sameStore(it, store) }) {
+            discoveryMessage = "This store is already saved."
+            return false
+        }
+        val pending = oneTimeStore
+        val existingFence = pending?.takeIf { sameStore(it, store) }
+        if (stores.size + (if (pending != null && existingFence == null) 1 else 0) >= 100) {
+            discoveryMessage = "Remove a saved store first (100 max)."
+            return false
+        }
+        if (existingFence != null) data.oneTimeStore = null
+        persistStore(existingFence ?: store, inside = false)
+        discoveryMessage = "Saved ${store.name}."
+        return true
+    }
+
+    private fun sameStore(first: Store, second: Store): Boolean =
+        first.name.equals(second.name, ignoreCase = true) &&
+            distanceMeters(first.lat, first.lon, second) < 75
+
+    internal fun cancelOneTimeReminder() {
+        val store = oneTimeStore ?: return
+        data.oneTimeStore = null
+        registered -= store.id
+        reminders.unregister(store)
+    }
+
     internal fun saveMatch(name: String, match: StoreMatch): Boolean {
         val clean = name.trim()
         if (clean.isEmpty() || saving || match !in matches) return false
-        if (stores.size >= 100) {
+        if (stores.size + (if (oneTimeStore == null) 0 else 1) >= 100) {
             status = "Remove a saved store first (100 max)."
             return false
         }
@@ -434,11 +463,18 @@ class GroceryActivity : ComponentActivity() {
             registered = emptySet()
             return
         }
-        val missing = stores.filterNot { it.id in registered }
+        val missing = (stores + listOfNotNull(oneTimeStore)).filterNot { it.id in registered }
         val task = reminders.register(missing) ?: return
         val ids = missing.map(Store::id).toSet()
         registered += ids
-        task.addOnFailureListener {
+        task.addOnSuccessListener {
+            for (store in missing) {
+                if (stores.none { it.id == store.id } && data.oneTimeStore?.id != store.id) {
+                    registered -= store.id
+                    reminders.unregister(store)
+                }
+            }
+        }.addOnFailureListener {
             registered -= ids
             status = "Could not arm store reminders. Check Location and Google Play services."
         }
@@ -457,7 +493,6 @@ class GroceryActivity : ComponentActivity() {
         backgroundEnabled = allowed(ACCESS_BACKGROUND_LOCATION)
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
-        canSwitchArrivalSound = reminders.canSwitchToPings()
         if ((alertsEnabled && status == NOTIFICATIONS_HINT) ||
             (preciseEnabled && (status == PRECISE_HINT || status == PRECISE_SETTINGS_HINT))) {
             status = ""
@@ -522,11 +557,6 @@ class GroceryActivity : ComponentActivity() {
             priorityRequestPending = true
             openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
-    }
-
-    internal fun useArrivalPings() {
-        if (reminders.switchToPings()) status = "Three-ping alerts enabled."
-        refreshReminderPermissions()
     }
 
     internal fun testArrivalAlert() {

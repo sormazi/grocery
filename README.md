@@ -8,13 +8,17 @@ The first-run tour highlights controls on the real shopping list. Choose **skip*
 
 ## Voice setup
 Recommended: Use WisprFlow, if the device supports it.
-With no relay configured, the mic uses your phone’s speech recognizer. Say “milk, next, eggs” when you need an explicit separator. The phone’s speech provider may use its own network service. 
+On Android, the mic uses your phone’s speech recognizer. Say “milk, next, eggs” when you need an explicit separator. The phone’s speech provider may use its own network service.
 
-With the relay configured, tap **mic**, say your groceries, then tap **stop**. A clip is capped at 20 seconds. The relay sends the audio and a grocery-list prompt to OpenAI `gpt-transcribe`. Grocery never sends the saved list or store locations through the relay. Try “next” between items if the transcription misses a pause. Typing and store reminders remain available offline.
+On iOS, with the relay configured, tap **mic**, say your groceries, then tap **stop**. A clip is capped at 20 seconds. The relay sends the audio and a grocery-list prompt to OpenAI `gpt-transcribe`. Grocery never sends the saved list or store locations through the relay. Try “next” between items if the transcription misses a pause. Typing and store reminders remain available offline.
 
 ## Save stores at current location
 
 At a store, open **Stores**, name it, and tap **Save current location**. Under **Location settings → Permissions → Location**, choose **Allow all the time** and **Use precise location**. Enable **Store arrivals** in **Notification settings**. To allow reminders through Priority Do Not Disturb, use **Priority DND settings** to grant Grocery notification policy access. The active DND mode and channel settings control delivery.
+
+On Android, **find a store** searches nearby on demand. Use a city or ZIP if needed. The lookup sends an approximate search center to the Photon geocoding service, which uses OpenStreetMap data. Grocery matches items to store categories locally, so the results are estimates. Select a result and tap **save store** to add it to your saved stores. Tap **remind once** to get your current unchecked list on arrival. The reminder clears on arrival or cancellation.
+
+New Android installs use the alarm-volume store arrival channel with three pings and two vibration pulses. Upgrades keep the existing channel and its system settings. Use **Test arrival alert** in Stores to check delivery.
 
 ## Save stores in advance
 
