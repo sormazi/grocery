@@ -16,15 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.Manifest.permission.RECORD_AUDIO
 import android.speech.RecognizerIntent
-import android.media.MediaRecorder
-import android.os.Handler
-import android.os.Looper
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
-import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -123,21 +115,6 @@ class GroceryActivity : ComponentActivity() {
         }
     }
 
-    private val voice by lazy { getSharedPreferences("voice", MODE_PRIVATE) }
-    internal val voiceURL get() = voice.getString("url", "").orEmpty()
-    internal val voiceToken get() = voice.getString("token", "").orEmpty()
-    internal var recording by mutableStateOf(false)
-        private set
-    internal var transcribing by mutableStateOf(false)
-        private set
-    private var recorder: MediaRecorder? = null
-    private var recordingFile: File? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val recordingLimit = Runnable { stopRecording(send = true) }
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else status = "Allow microphone access to dictate."
-    }
-
     private val systemDictation = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (result.resultCode == RESULT_OK && text != null) add(text, spoken = true)
@@ -190,7 +167,6 @@ class GroceryActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        stopRecording(send = false)
         super.onStop()
     }
 
@@ -230,115 +206,16 @@ class GroceryActivity : ComponentActivity() {
         canUndo = value.any { it.id in addedIds }
     }
 
-    internal fun configureVoice(url: String, token: String): Boolean {
-        val clean = url.trim()
-        if (clean.isNotEmpty() && runCatching {
-                val uri = URI(clean)
-                uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
-                    uri.userInfo == null && uri.fragment == null && uri.query == null
-            }.getOrDefault(false).not()) {
-            status = "Enter an HTTPS transcription URL."
-            return false
-        }
-        voice.edit().putString("url", clean).putString("token", token.trim()).apply()
-        status = ""
-        return true
-    }
-
     internal fun dictate() {
-        if (recording) { stopRecording(send = true); return }
-        if (transcribing) return
-        if (voiceURL.isEmpty() || voiceToken.isEmpty()) {
-            try {
-                systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say groceries. Use ‘next’ between items."))
-                status = ""
-            } catch (_: ActivityNotFoundException) {
-                status = "Phone dictation is unavailable. Type an item or set up voice."
-            }
-            return
-        }
-        if (allowed(RECORD_AUDIO)) startRecording() else microphone.launch(RECORD_AUDIO)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun startRecording() {
-        if (isFinishing || isDestroyed || recording || transcribing) return
         try {
-            val file = File.createTempFile("grocery-", ".m4a", cacheDir)
-            recordingFile = file
-            val active = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
-            recorder = active
-            active.setAudioSource(MediaRecorder.AudioSource.MIC)
-            active.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            active.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            active.setAudioSamplingRate(16_000)
-            active.setAudioChannels(1)
-            active.setAudioEncodingBitRate(32_000)
-            active.setOutputFile(file.absolutePath)
-            active.prepare()
-            active.start()
-            recording = true
-            status = "recording…"
-            handler.postDelayed(recordingLimit, 20_000)
-        } catch (_: Exception) {
-            recorder?.release()
-            recorder = null
-            recordingFile?.delete()
-            recordingFile = null
-            status = "Could not start the microphone."
+            systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say groceries. Use ‘next’ between items."))
+            status = ""
+        } catch (_: ActivityNotFoundException) {
+            status = "Phone dictation is unavailable. Type an item."
         }
-    }
-
-    private fun stopRecording(send: Boolean) {
-        val active = recorder ?: return
-        handler.removeCallbacks(recordingLimit)
-        val stopped = runCatching { active.stop() }.isSuccess
-        active.release()
-        recorder = null
-        recording = false
-        val file = recordingFile
-        recordingFile = null
-        status = ""
-        if (file == null) return
-        if (!send || !stopped) {
-            file.delete()
-            if (send) status = "Recording too short. Try again or type an item."
-            return
-        }
-        val url = voiceURL
-        val token = voiceToken
-        transcribing = true
-        status = "transcribing…"
-        Thread {
-            val result = runCatching {
-                val connection = URI(url).toURL().openConnection() as HttpURLConnection
-                try {
-                    connection.instanceFollowRedirects = false
-                    connection.requestMethod = "POST"
-                    connection.connectTimeout = 10_000
-                    connection.readTimeout = 25_000
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "audio/mp4")
-                    connection.setRequestProperty("Authorization", "Bearer $token")
-                    connection.setFixedLengthStreamingMode(file.length())
-                    connection.outputStream.use { output -> file.inputStream().use { it.copyTo(output) } }
-                    check(connection.responseCode == 200)
-                    connection.inputStream.bufferedReader().use { JSONObject(it.readText()).getString("text") }
-                } finally { connection.disconnect() }
-            }
-            file.delete()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                transcribing = false
-                val text = result.getOrNull()
-                if (text == null) status = "Transcription unavailable. Try again or type an item."
-                else if (splitItems(text, spoken = true).isEmpty()) status = "No groceries heard."
-                else add(text, spoken = true)
-            }
-        }.start()
     }
 
     internal fun saveStore(name: String) {

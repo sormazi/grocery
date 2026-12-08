@@ -20,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -73,7 +72,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
     fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
     BackHandler(enabled = spotlight) { if (tourStep == 0) closeTour() else tourStep-- }
     LaunchedEffect(tourStep) { if (tourStep == 2) listState.scrollToItem(0) }
-    var showVoice by rememberSaveable { mutableStateOf(false) }
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
@@ -81,7 +79,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (app.openListSignal > 0) {
             showStores = false
             tourStep = -1
-            showVoice = false
             editId = null
         }
     }
@@ -131,7 +128,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             Text("+", color = ink, fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                            enabled = !app.transcribing, modifier = Modifier.target(1).semantics { contentDescription = if (app.recording) "Stop recording" else "Dictate items" }) { Text(if (app.recording) "stop" else "mic") }
+                            modifier = Modifier.target(1).semantics { contentDescription = "Dictate items" }) { Text("mic") }
                     }
                     if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
                     LazyColumn(Modifier.weight(1f), state = listState) {
@@ -170,7 +167,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { showStores = true }, modifier = Modifier.target(3)) { Text("stores (${app.stores.size})") }
-                        TextButton(onClick = { showVoice = true }) { Text("voice") }
                         TextButton(onClick = { focus.clearFocus(force = true); tourStep = 0 }) { Text("how to use") }
                         if (app.canUndo) TextButton(onClick = app::undo) { Text("undo add") }
                     }
@@ -196,21 +192,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 },
                 dismissButton = { TextButton(onClick = { editId = null }) { Text("Cancel") } }
             )
-        }
-        if (showVoice) {
-            var url by remember { mutableStateOf(app.voiceURL) }
-            var token by remember { mutableStateOf(app.voiceToken) }
-            AlertDialog(onDismissRequest = { showVoice = false }, title = { Text("voice setup") },
-                text = {
-                    Column {
-                        Text("Short clips go to OpenAI through your transcription relay.")
-                        OutlinedTextField(url, { url = it }, label = { Text("HTTPS relay URL") }, singleLine = true)
-                        OutlinedTextField(token, { token = it }, label = { Text("Relay token") },
-                            singleLine = true, visualTransformation = PasswordVisualTransformation())
-                    }
-                },
-                confirmButton = { TextButton(onClick = { if (app.configureVoice(url, token)) showVoice = false }) { Text("save") } },
-                dismissButton = { TextButton(onClick = { showVoice = false }) { Text("cancel") } })
         }
         if (showStores) StoreDialog(app) { showStores = false }
         if (tourStep >= 4) PermissionTour(app, tourStep, closeTour, { tourStep-- }, advanceTour)
