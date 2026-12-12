@@ -128,13 +128,21 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             Text("+", color = ink, fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                            modifier = Modifier.target(1).semantics { contentDescription = "Dictate items" }) { Text("mic") }
+                            enabled = !app.sending, modifier = Modifier.target(1).semantics {
+                                contentDescription = if (app.currentVoice == null) "Dictate items" else "Stop recording"
+                            }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
                     if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
                     LazyColumn(Modifier.weight(1f), state = listState) {
                         if (spotlight && app.items.isEmpty()) item {
                             Text("[ ] milk · example", Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .target(2).padding(12.dp))
+                        }
+                        if (!spotlight && app.review.isNotEmpty()) item {
+                            Choices("> review", app.review, app::reviewItem)
+                        }
+                        if (!spotlight && app.suggestions.isNotEmpty()) item {
+                            Choices("> running low?", app.suggestions, app::suggest)
                         }
                         items(app.items, key = Item::id) { item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +192,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
         app.items.firstOrNull { it.id == editId }?.let { item ->
             AlertDialog(
                 onDismissRequest = { editId = null }, title = { Text("Edit item") },
-                text = { OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("Item") }) },
+                text = {
+                    Column {
+                        OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("Item") })
+                        if (app.memoryEnabled && item.done && editName == item.name) {
+                            TextButton(onClick = { app.purchase(item); editId = null }) { Text("> confirm purchase") }
+                        }
+                    }
+                },
                 confirmButton = {
                     TextButton(onClick = { app.edit(item, editName); editId = null }, enabled = editName.isNotBlank()) {
                         Text("Save")
@@ -378,6 +393,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                     TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
                     TextButton(onClick = app::notificationSettings) { Text("Arrival sound settings") }
                     ReminderSetup(app)
+                    MemoryControls(app)
                 }
 
             }
@@ -448,4 +464,32 @@ private fun StoreFinderPanel(app: GroceryActivity) {
             Text("© OpenStreetMap contributors")
         }
     }
+}
+
+@Composable
+private fun Choices(title: String, names: List<String>, choose: (String, Boolean) -> Unit) {
+    Column {
+        Text(title)
+        names.forEach { name ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f))
+                TextButton(onClick = { choose(name, true) }) { Text("[+]") }
+                TextButton(onClick = { choose(name, false) }) { Text("dismiss") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryControls(app: GroceryActivity) {
+    var erase by remember { mutableStateOf(false) }
+    Text("household memory")
+    Text("save list activity on this phone to predict restocks. tap a checked item to confirm a purchase.")
+    TextButton(onClick = { app.memory(!app.memoryEnabled) }) {
+        Text(if (app.memoryEnabled) "[x] remember list activity" else "[ ] remember list activity")
+    }
+    TextButton(onClick = {
+        if (erase) app.memory(false, erase = true)
+        erase = !erase
+    }) { Text(if (erase) "confirm erase and disable" else "erase history") }
 }
