@@ -1,5 +1,6 @@
 package app.grocerylist.local
 
+import android.database.sqlite.SQLiteDatabase
 import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -129,13 +130,21 @@ class GroceryActivity : ComponentActivity() {
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
-        items = data.items
+
         memoryEnabled = getPreferences(MODE_PRIVATE).getBoolean("memory", false)
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
-        if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
-        setContent { GroceryScreen(this) }
+        Memory.queue.execute {
+            val initial = data.items
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                items = initial
+                if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
+                setContent { GroceryScreen(this) }
+                refreshMemory()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,7 +165,7 @@ class GroceryActivity : ComponentActivity() {
             reminders.allowPriority()
         }
         refreshReminderPermissions()
-        refreshMemory()
+        if (!inventoryBusy) refreshMemory()
         registerSavedStores()
     }
 
@@ -186,47 +195,84 @@ class GroceryActivity : ComponentActivity() {
         private set
     private var revision = 0
 
+    internal var stock by mutableStateOf(emptyList<Stock>())
+        private set
+    private var trip by mutableStateOf<Trip?>(null)
+    internal val undoTrip get() = trip != null
+    internal var inventoryBusy by mutableStateOf(true)
+        private set
+
     internal fun memory(enable: Boolean, erase: Boolean = false) {
         memoryEnabled = enable
         getPreferences(MODE_PRIVATE).edit().putBoolean("memory", enable).apply()
         suggestions = emptyList()
-        if (erase) Memory.queue.execute { applicationContext.deleteDatabase("memory.db") }
-        refreshMemory()
+        trip = null
+        refreshMemory { if (erase) delete("events", null, null) }
     }
 
-    private fun refreshMemory(changes: List<Change> = emptyList()) {
+    private fun refreshMemory(write: SQLiteDatabase.() -> Unit = {}) {
         val request = ++revision
-        if (!memoryEnabled) return
-        val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()
-        val now = System.currentTimeMillis()
+        val enabled = memoryEnabled
+        val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
             val result = runCatching {
-                Memory(applicationContext).use {
-                    it.record(changes, now)
-                    it.suggestions(open, now)
+                Memory(applicationContext).use { memory ->
+                    val db = memory.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.write()
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                    db.inventory() to if (enabled) memory.suggestions(open, System.currentTimeMillis()) else emptyList()
                 }
             }
+            val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
             runOnUiThread {
-                if (!isDestroyed && revision == request) {
-                    suggestions = result.getOrDefault(emptyList())
-                    if (result.isFailure) status = "memory unavailable"
+                if (isDestroyed) return@runOnUiThread
+                if (result.isFailure) {
+                    status = "storage error · check list"
+                    if (revision == request && restored != null) {
+                        items = restored
+                        canUndo = items.any { it.id in addedIds }
+                    }
+                    trip = null
+                }
+                if (request == revision) {
+                    inventoryBusy = false
+                    result.onSuccess { (home, due) -> stock = home; suggestions = due }
                 }
             }
         }
+    }
+
+    internal fun confirmPurchases() {
+        if (inventoryBusy || items.none(Item::done)) return
+        val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
+        val enabled = memoryEnabled
+        trip = batch
+        inventoryBusy = true
+        items = items.filterNot(Item::done)
+        canUndo = false
+        refreshMemory { confirm(batch, enabled) }
+    }
+
+    internal fun correctStock(old: Stock, new: Stock?) {
+        if (inventoryBusy || old !in stock) return
+        val enabled = memoryEnabled
+        inventoryBusy = true
+        trip = null
+        refreshMemory { correct(old, new, enabled) }
+    }
+
+    internal fun restock(name: String) {
+        if (items.none { normalized(it.name) == name }) addNames(listOf(name), "home")
     }
 
     internal fun suggest(name: String, accept: Boolean) {
         if (name !in suggestions || !memoryEnabled) return
         suggestions = suggestions - name
         if (accept) addNames(listOf(name), "suggestion")
-        else refreshMemory(listOf(Change(Item(name), "dismiss", "suggestion")))
-    }
-
-    internal fun purchase(item: Item) {
-        if (memoryEnabled && item.done && item in items) {
-            refreshMemory(listOf(Change(item, "purchase", "manual")))
-            status = "purchase confirmed"
-        }
+        else update(items, listOf(Change(Item(name), "dismiss", "suggestion")))
     }
 
     internal fun add(text: String, spoken: Boolean = false) {
@@ -244,11 +290,20 @@ class GroceryActivity : ComponentActivity() {
         val changes = added.map { Change(it, "add", source) }.toMutableList()
         if (source == "suggestion") changes.add(Change(added.first(), "accept", source))
         addedIds = added.map(Item::id).toSet()
-        update(items + added, changes)
+        update(added + items, changes)
         status = ""
     }
 
     internal fun undo() {
+        trip?.let { batch ->
+            if (inventoryBusy) return
+            inventoryBusy = true
+            trip = null
+            items = batch.before
+            canUndo = items.any { it.id in addedIds }
+            refreshMemory { revert(batch) }
+            return
+        }
         val removed = items.filter { it.id in addedIds }
         update(items - removed.toSet(), removed.map { Change(it, "undo", "manual") })
         addedIds = emptySet()
@@ -273,10 +328,15 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun update(value: List<Item>, changes: List<Change>) {
-        data.items = value
+        trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
-        refreshMemory(changes)
+        val enabled = memoryEnabled
+        val time = System.currentTimeMillis()
+        refreshMemory {
+            saveList(value)
+            if (enabled) recordChanges(changes, time)
+        }
     }
 
     internal var review by mutableStateOf(emptyList<String>())

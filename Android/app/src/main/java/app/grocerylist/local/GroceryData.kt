@@ -12,11 +12,10 @@ private fun uuid() = UUID.randomUUID().toString()
 internal class GroceryData(context: Context) {
     private val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
 
-    var items: List<Item>
-        get() = read("items") { Item(getString("name").lowercase(), optBoolean("done"), getString("id")) }
-        set(value) = write("items", value) {
-            JSONObject().put("id", id).put("name", name).put("done", done)
-        }
+    private val app = context.applicationContext
+    val items: List<Item> get() = Memory(app).use { it.readableDatabase.listItems() }
+
+    fun legacyItems() = read("items") { Item(getString("name").lowercase(), optBoolean("done"), getString("id")) }
 
     var stores: List<Store>
         get() = read("stores") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }
