@@ -12,17 +12,30 @@ private fun uuid() = UUID.randomUUID().toString()
 internal class GroceryData(context: Context) {
     private val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
 
-    var items: List<Item>
-        get() = read("items") { Item(getString("name").lowercase(), optBoolean("done"), getString("id")) }
-        set(value) = write("items", value) {
-            JSONObject().put("id", id).put("name", name).put("done", done)
-        }
+    private val app = context.applicationContext
+    val items: List<Item> get() = Memory(app).use { it.readableDatabase.listItems() }
+
+    fun legacyItems() = read("items") { Item(getString("name").lowercase(), optBoolean("done"), getString("id")) }
 
     var stores: List<Store>
         get() = read("stores") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }
         set(value) = write("stores", value) {
             JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
         }
+
+    var oneTimeStore: Store?
+        get() = read("oneTimeStore") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }.firstOrNull()
+        set(value) = write("oneTimeStore", listOfNotNull(value)) {
+            JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
+        }
+
+    fun observeOneTimeStore(change: (Store?) -> Unit): () -> Unit {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "oneTimeStore") change(oneTimeStore)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     fun inVisit(id: String) = prefs.getBoolean("visit:$id", false)
 
