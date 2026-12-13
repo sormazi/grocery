@@ -191,7 +191,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal var historyNotice by mutableStateOf(false)
         private set
-    internal var suggestions by mutableStateOf(emptyList<String>())
+    internal var suggestions by mutableStateOf(emptyList<Nudge>())
         private set
     private var revision = 0
 
@@ -208,6 +208,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun eraseHistory() {
+        impressions.clear()
         suggestions = emptyList()
         trip = null
         refreshMemory { delete("events", null, null) }
@@ -225,7 +226,7 @@ class GroceryActivity : ComponentActivity() {
                         db.write()
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
-                    db.inventory() to memory.suggestions(open, System.currentTimeMillis())
+                    db.inventory() to memory.suggestions(open, System.currentTimeMillis(), started)
                 }
             }
             val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
@@ -268,11 +269,22 @@ class GroceryActivity : ComponentActivity() {
         if (items.none { normalized(it.name) == name }) addNames(listOf(name), "home")
     }
 
-    internal fun suggest(name: String, accept: Boolean) {
-        if (name !in suggestions) return
-        suggestions = suggestions - name
-        if (accept) addNames(listOf(name), "suggestion")
-        else update(items, listOf(Change(Item(name), "dismiss", "suggestion")))
+    private val impressions = mutableSetOf<String>()
+    private val started = System.currentTimeMillis()
+    internal fun feedback(rows: List<Nudge>, action: String) {
+        val names = rows.filter { it in suggestions }.map { it.name }.distinct()
+            .filter { action != "shown" || impressions.add(it) }
+            .filter { name -> items.none { normalized(it.name) == name } }
+        if (names.isEmpty()) return
+        if (action != "shown") suggestions = suggestions.filterNot { it.name in names }
+        if (action == "accept") addNames(names, "suggestion")
+        else {
+            val changes = names.map { Change(Item(it), action, "suggestion") }
+            Memory.queue.execute {
+                runCatching { Memory(applicationContext).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
+                    .onFailure { runOnUiThread { status = "feedback unavailable" } }
+            }
+        }
     }
 
     internal fun add(text: String, spoken: Boolean = false) {
@@ -288,7 +300,7 @@ class GroceryActivity : ComponentActivity() {
         val added = names.map { Item(it) }
         if (added.isEmpty()) return
         val changes = added.map { Change(it, "add", source) }.toMutableList()
-        if (source == "suggestion") changes.add(Change(added.first(), "accept", source))
+        if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
         addedIds = added.map(Item::id).toSet()
         update(added + items, changes)
         status = ""
@@ -340,7 +352,6 @@ class GroceryActivity : ComponentActivity() {
 
     internal var review by mutableStateOf(emptyList<String>())
         private set
-    internal var enrollment by mutableStateOf<String?>(null)
     internal var currentVoice by mutableStateOf<Voice?>(null)
         private set
     internal var sending by mutableStateOf(false)
@@ -376,9 +387,7 @@ class GroceryActivity : ComponentActivity() {
                 currentVoice = null
                 sending = false
                 if (session.cancelled) return@runOnUiThread
-                if (session.enrollment != null) {
-                    enrollment = session.enrollment
-                } else if (result == null) {
+                if (result == null) {
                     if (hasWindowFocus()) nativeDictation() else status = "voice unavailable · try again"
                 } else {
                     val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()

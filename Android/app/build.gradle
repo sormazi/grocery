@@ -10,8 +10,8 @@ android {
         applicationId 'app.grocerylist.local'
         minSdk 29
         targetSdk 35
-        versionCode 20
-        versionName '1.13.1'
+        versionCode 21
+        versionName '1.14'
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
         buildConfigField 'String', 'VOICE_URL', groovy.json.JsonOutput.toJson(voiceUrl)

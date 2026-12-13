@@ -14,6 +14,7 @@ export async function infer(audio, key, metrics = {}) {
     body: JSON.stringify({
       contents: [{ parts: [{ text: instructions }, { inlineData: { mimeType: 'audio/wav', data: audio.toString('base64') } }] }],
       generationConfig: {
+        maxOutputTokens: 1024,
         responseMimeType: 'application/json',
         responseJsonSchema: { type: 'object', properties: { clear: list, review: list }, required: ['clear', 'review'] }
       }

@@ -7,7 +7,6 @@ import android.media.MediaRecorder
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.util.Log
 import org.json.JSONObject
 import java.net.URL
 import java.nio.ByteBuffer
@@ -20,25 +19,28 @@ import javax.net.ssl.HttpsURLConnection
 internal data class Inference(val clear: List<String>, val review: List<String>)
 
 internal class Voice {
-    var enrollment: String? = null
-        private set
     @Volatile var stopped = false
     @Volatile var cancelled = false
 
     fun infer(): Inference {
         val audio = capture()
         check(!cancelled)
-        val alias = "grocery-voice"
+        return send(audio, false)
+    }
+
+    private fun send(audio: ByteArray, retry: Boolean): Inference {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val legacy = "grocery-voice"
+        val fresh = "grocery-attested"
+        val alias = if (retry || keys.containsAlias(fresh) || !keys.containsAlias(legacy)) fresh else legacy
         if (!keys.containsAlias(alias)) {
             KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {
                 initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                    .setDigests(KeyProperties.DIGEST_SHA256).build())
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setAttestationChallenge(java.security.SecureRandom().generateSeed(32)).build())
                 generateKeyPair()
             }
         }
-        val publicKey = keys.getCertificate(alias).publicKey.encoded
-        Log.i("GroceryEnrollment", Base64.encodeToString(publicKey, Base64.NO_WRAP))
         val timestamp = System.currentTimeMillis().toString()
         val signature = Signature.getInstance("SHA256withECDSA").run {
             initSign(keys.getKey(alias, null) as java.security.PrivateKey)
@@ -56,11 +58,16 @@ internal class Voice {
             connection.setRequestProperty("Content-Type", "audio/wav")
             connection.setRequestProperty("X-Time", timestamp)
             connection.setRequestProperty("X-Signature", signature)
+            if (alias == fresh) {
+                connection.setRequestProperty("X-Attestation", keys.getCertificateChain(alias).joinToString(",") {
+                    Base64.encodeToString(it.encoded, Base64.NO_WRAP)
+                })
+            }
             connection.setFixedLengthStreamingMode(audio.size)
             connection.outputStream.use { it.write(audio) }
-            if (connection.responseCode in listOf(401, 403)) {
-                enrollment = Base64.encodeToString(publicKey, Base64.NO_WRAP)
-                error("device registration required")
+            if (connection.responseCode == 401 && alias == legacy && !cancelled) {
+                connection.disconnect()
+                return send(audio, true)
             }
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             fun names(key: String): List<String> {
