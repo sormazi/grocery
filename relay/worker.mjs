@@ -21,11 +21,19 @@ export default {
     for (const [id, expires] of seen) if (expires < Date.now()) seen.delete(id);
     if (seen.has(time)) return fail(409);
     seen.set(time, Number(time) + 60000);
+    const start = performance.now();
+    const metrics = {
+      event: 'grocery_inference', model: 'gemini-3.1-flash-lite', status: 200,
+      input: null, audioTokens: null, output: null, thinking: null, total: null, estimatedUsd: null
+    };
     try {
-      return Response.json(await infer(audio, env.GEMINI_API_KEY), { headers: { 'cache-control': 'no-store' } });
+      return Response.json(await infer(audio, env.GEMINI_API_KEY, metrics), { headers: { 'cache-control': 'no-store' } });
     } catch (error) {
-      return fail(error.status === 429 ? 429 : 502);
-
+      metrics.status = error.status === 429 ? 429 : 502;
+      return fail(metrics.status);
+    } finally {
+      metrics.latencyMs = Math.round(performance.now() - start);
+      console.log(metrics);
     }
   }
 };
