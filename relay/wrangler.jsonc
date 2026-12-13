@@ -3,6 +3,9 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name":"QUOTA", "class_name":"VoiceQuota" }] },
+  "migrations": [{ "tag":"v1", "new_sqlite_classes":["VoiceQuota"] }],
+  "vars": { "DAILY_CENTS":"100", "REVOKED":"", "APK_SIGNER":"961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659" },
   "workers_dev": true,
   "preview_urls": false,
   "observability": {

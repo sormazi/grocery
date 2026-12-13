@@ -12,7 +12,6 @@ internal data class Change(val item: Item, val action: String, val source: Strin
 internal class Memory(private val context: Context) : SQLiteOpenHelper(context, "memory.db", null, 2) {
     companion object {
         val queue = Executors.newSingleThreadExecutor()
-        private const val DAY = 86400000L
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -36,28 +35,52 @@ internal class Memory(private val context: Context) : SQLiteOpenHelper(context, 
         if (prefs.contains("items")) prefs.edit().remove("items").apply()
     }
 
-    fun suggestions(open: Set<String>, now: Long): List<String> {
-        val dates = mutableMapOf<String, MutableList<Long>>()
-        val suppressed = open.toMutableSet()
+    fun suggestions(open: Set<String>, now: Long, started: Long): List<Nudge> {
+        val history = mutableMapOf<String, Pattern>()
         readableDatabase.rawQuery("""SELECT s.name,e.action,e.at_ms FROM events e JOIN stock s ON e.stock_id=s.id
             WHERE e.action='purchase'
-            UNION ALL SELECT name,action,at_ms FROM events WHERE action IN ('dismiss','undo')
+            UNION ALL SELECT name,action,at_ms FROM events WHERE action IN ('dismiss','undo','accept','shown')
             ORDER BY at_ms""", null).use { rows ->
             while (rows.moveToNext()) {
                 val name = rows.getString(0)
+                if (name in open) continue
+                val pattern = history.getOrPut(name) { Pattern() }
                 val time = rows.getLong(2)
-                if (rows.getString(1) == "purchase") dates.getOrPut(name) { mutableListOf() }.add(time)
-                else if (now - time < 7 * DAY) suppressed.add(name)
+                when (rows.getString(1)) {
+                    "purchase" -> pattern.dates.add(time)
+                    "shown" -> pattern.shown = time
+                    "accept" -> pattern.accepted = time
+                    else -> pattern.rejected = time
+                }
             }
         }
-        return dates.mapNotNull { (name, times) ->
-            if (name in suppressed) return@mapNotNull null
-            val gaps = times.zipWithNext { a, b -> b - a }.filter { it >= DAY }.sorted()
-            if (gaps.size < 3) return@mapNotNull null
-            val median = (gaps[(gaps.size - 1) / 2] + gaps[gaps.size / 2]) / 2
-            val due = times.last() + median
-            if (due > now) null else name to due
-        }.sortedBy { it.second }.take(3).map { it.first }
+        return history.mapNotNull { (name, pattern) -> if (pattern.shown < started && now - pattern.shown < DAY_MS) null else pattern.predict(name, now) }
+            .sortedByDescending { it.score }.take(3)
+    }
+}
+
+internal data class Nudge(val name: String, val days: Int, val score: Double)
+private const val DAY_MS = 86400000L
+
+internal class Pattern {
+    val dates = mutableListOf<Long>()
+    var shown = 0L
+    var accepted = 0L
+    var rejected = 0L
+
+    fun predict(name: String, now: Long): Nudge? {
+        if (dates.size < 4 || now - rejected < 7 * DAY_MS) return null
+        val gaps = dates.takeLast(9).zipWithNext { a,b -> (b-a).toDouble()/DAY_MS }.filter { it >= 1 }.sorted()
+        if (gaps.size < 3) return null
+        val typical = (gaps[(gaps.size-1)/2] + gaps[gaps.size/2])/2
+        val age = (now - dates.last()).toDouble()/DAY_MS
+        val early = rejected > accepted && now - rejected < 90 * DAY_MS
+        val learned = accepted > rejected && dates.last() >= accepted && accepted > 0
+        if (age < typical * (if (early) 1.2 else 1.0) || age > typical * 2.5) return null
+        val variation = gaps.map { kotlin.math.abs(it - typical) / typical }.average()
+        val score = .77 + .03 * (gaps.size-3) - variation * .65 -
+            (age/typical - 1) * .12 + (if (early) -.08 else if (learned) .05 else 0.0)
+        return if (score >= .60) Nudge(name, Math.round(typical).toInt(), score) else null
     }
 }
 
