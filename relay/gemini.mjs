@@ -9,7 +9,7 @@ export async function infer(audio, key) {
   const list = { type: 'array', items: { type: 'string' }, maxItems: 50 };
   const start = performance.now();
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(20000),
     headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: instructions }, { inlineData: { mimeType: 'audio/wav', data: audio.toString('base64') } }] }],
@@ -19,7 +19,11 @@ export async function infer(audio, key) {
       }
     })
   });
-  if (!response.ok) throw Error('Inference failed');
+  if (!response.ok) {
+    const error = new Error('Inference failed');
+    error.status = response.status;
+    throw error;
+  }
   const { candidates, usageMetadata } = await response.json();
   const result = JSON.parse(candidates[0].content.parts.at(-1).text);
   for (const field of ['clear', 'review']) {

@@ -23,8 +23,9 @@ export default {
     seen.set(time, Number(time) + 60000);
     try {
       return Response.json(await infer(audio, env.GEMINI_API_KEY), { headers: { 'cache-control': 'no-store' } });
-    } catch {
-      return fail(502);
+    } catch (error) {
+      return fail(error.status === 429 ? 429 : 502);
+
     }
   }
 };
