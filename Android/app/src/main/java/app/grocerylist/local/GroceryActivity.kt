@@ -131,7 +131,7 @@ class GroceryActivity : ComponentActivity() {
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
 
-        memoryEnabled = getPreferences(MODE_PRIVATE).getBoolean("memory", false)
+        historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
@@ -189,7 +189,7 @@ class GroceryActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    internal var memoryEnabled by mutableStateOf(false)
+    internal var historyNotice by mutableStateOf(false)
         private set
     internal var suggestions by mutableStateOf(emptyList<String>())
         private set
@@ -202,17 +202,19 @@ class GroceryActivity : ComponentActivity() {
     internal var inventoryBusy by mutableStateOf(true)
         private set
 
-    internal fun memory(enable: Boolean, erase: Boolean = false) {
-        memoryEnabled = enable
-        getPreferences(MODE_PRIVATE).edit().putBoolean("memory", enable).apply()
+    internal fun acknowledgeHistory() {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("historyNoticeSeen", true).apply()
+        historyNotice = false
+    }
+
+    internal fun eraseHistory() {
         suggestions = emptyList()
         trip = null
-        refreshMemory { if (erase) delete("events", null, null) }
+        refreshMemory { delete("events", null, null) }
     }
 
     private fun refreshMemory(write: SQLiteDatabase.() -> Unit = {}) {
         val request = ++revision
-        val enabled = memoryEnabled
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
             val result = runCatching {
@@ -223,7 +225,7 @@ class GroceryActivity : ComponentActivity() {
                         db.write()
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
-                    db.inventory() to if (enabled) memory.suggestions(open, System.currentTimeMillis()) else emptyList()
+                    db.inventory() to memory.suggestions(open, System.currentTimeMillis())
                 }
             }
             val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
@@ -248,20 +250,18 @@ class GroceryActivity : ComponentActivity() {
     internal fun confirmPurchases() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
-        val enabled = memoryEnabled
         trip = batch
         inventoryBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
-        refreshMemory { confirm(batch, enabled) }
+        refreshMemory { confirm(batch) }
     }
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
-        val enabled = memoryEnabled
         inventoryBusy = true
         trip = null
-        refreshMemory { correct(old, new, enabled) }
+        refreshMemory { correct(old, new) }
     }
 
     internal fun restock(name: String) {
@@ -269,7 +269,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun suggest(name: String, accept: Boolean) {
-        if (name !in suggestions || !memoryEnabled) return
+        if (name !in suggestions) return
         suggestions = suggestions - name
         if (accept) addNames(listOf(name), "suggestion")
         else update(items, listOf(Change(Item(name), "dismiss", "suggestion")))
@@ -331,11 +331,10 @@ class GroceryActivity : ComponentActivity() {
         trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
-        val enabled = memoryEnabled
         val time = System.currentTimeMillis()
         refreshMemory {
             saveList(value)
-            if (enabled) recordChanges(changes, time)
+            recordChanges(changes, time)
         }
     }
 

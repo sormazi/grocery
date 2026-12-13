@@ -69,7 +69,7 @@ private fun SQLiteDatabase.event(s: Stock, action: String, previous: String?, va
         VALUES(?,?,?,'manual',?,?,?,?,?)""", arrayOf<Any?>(item,s.name,action,now,previous,trip,s.id,value))
 }
 
-internal fun SQLiteDatabase.confirm(trip: Trip, remember: Boolean) {
+internal fun SQLiteDatabase.confirm(trip: Trip) {
     check(listItems() == trip.before)
     val now = System.currentTimeMillis()
     val old = trip.stock.associateBy { it.name }
@@ -82,7 +82,7 @@ internal fun SQLiteDatabase.confirm(trip: Trip, remember: Boolean) {
             ORDER BY id DESC LIMIT 1""", arrayOf(item.id)).use { it.moveToFirst() && it.getString(0)=="purchase" }
         if (confirmed) continue
         putStock(stock)
-        if (remember) event(stock,"purchase",prior?.level,"have",item.id,trip.id,now)
+        event(stock,"purchase",prior?.level,"have",item.id,trip.id,now)
     }
     saveList(trip.before.filterNot(Item::done))
 }
@@ -98,15 +98,14 @@ internal fun SQLiteDatabase.revert(trip: Trip) {
     saveList(trip.before)
 }
 
-internal fun SQLiteDatabase.correct(old: Stock, new: Stock?, remember: Boolean) {
+internal fun SQLiteDatabase.correct(old: Stock, new: Stock?) {
     if (new == null) {
         delete("stock","id=?",arrayOf(old.id))
-        if (remember) event(old,"remove",old.level,null)
+        event(old,"remove",old.level,null)
         return
     }
     require(new.name.isNotBlank() && new.room in rooms && new.level in levels)
     execSQL("UPDATE stock SET name=?,room=?,level=? WHERE id=?", arrayOf(new.name,new.room,new.level,old.id))
-    if (!remember) return
     if (old.name != new.name) event(new,"rename",old.name,new.name)
     if (old.room != new.room) event(new,"category",old.room,new.room)
     if (old.level != new.level) event(new,"status",old.level,new.level)

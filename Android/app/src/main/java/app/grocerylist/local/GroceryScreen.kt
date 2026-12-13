@@ -138,6 +138,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 contentDescription = if (app.currentVoice == null) "Dictate items" else "Stop recording"
                             }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
+                    if (!tour && app.historyNotice) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("grocery now saves list and purchase history on this phone to predict restocks. erase it in stores.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = app::acknowledgeHistory) { Text("ok") }
+                        }
+                    }
                     if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
                     LazyColumn(Modifier.weight(1f), state = listState) {
                         if (spotlight && active.isEmpty()) item {
@@ -521,14 +527,11 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
 private fun MemoryControls(app: GroceryActivity) {
     var erase by remember { mutableStateOf(false) }
     Text("household memory")
-    Text("save list activity on this phone to predict restocks. erase history keeps current home items.")
-    TextButton(onClick = { app.memory(!app.memoryEnabled) }) {
-        Text(if (app.memoryEnabled) "[x] remember list activity" else "[ ] remember list activity")
-    }
+    Text("history stays on this phone. erasing keeps your list and home items. new activity starts a fresh history.")
     TextButton(onClick = {
-        if (erase) app.memory(false, erase = true)
+        if (erase) app.eraseHistory()
         erase = !erase
-    }) { Text(if (erase) "confirm erase and disable" else "erase history") }
+    }) { Text(if (erase) "confirm erase" else "erase history") }
 }
 
 @Composable
@@ -571,7 +574,7 @@ private fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) {
     var level by rememberSaveable(entry.id) { mutableStateOf(entry.level) }
     val clean = normalized(name)
     val duplicate = app.stock.any { it.id != entry.id && it.name == clean }
-    if (app.memoryEnabled && entry.count > 0) {
+    if (entry.count > 0) {
         val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(entry.last))
         Text("bought ${entry.count}× · last $date", style = MaterialTheme.typography.bodyMedium)
     }
