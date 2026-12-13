@@ -208,6 +208,21 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 dismissButton = { TextButton(onClick = { editId = null }) { Text("Cancel") } }
             )
         }
+        app.enrollment?.let { key ->
+            AlertDialog(
+                onDismissRequest = { app.enrollment = null },
+                title = { Text("pair this phone") },
+                text = { Text("copy your public device key to register this phone for voice.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        app.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Grocery public key", key))
+                        app.enrollment = null
+                    }) { Text("copy public key") }
+                },
+                dismissButton = { TextButton(onClick = { app.enrollment = null }) { Text("cancel") } }
+            )
+        }
         if (showStores) StoreDialog(app) { showStores = false }
         if (tourStep >= 4) PermissionTour(app, tourStep, closeTour, { tourStep-- }, advanceTour)
     }

@@ -20,6 +20,8 @@ import javax.net.ssl.HttpsURLConnection
 internal data class Inference(val clear: List<String>, val review: List<String>)
 
 internal class Voice {
+    var enrollment: String? = null
+        private set
     @Volatile var stopped = false
     @Volatile var cancelled = false
 
@@ -56,6 +58,10 @@ internal class Voice {
             connection.setRequestProperty("X-Signature", signature)
             connection.setFixedLengthStreamingMode(audio.size)
             connection.outputStream.use { it.write(audio) }
+            if (connection.responseCode in listOf(401, 403)) {
+                enrollment = Base64.encodeToString(publicKey, Base64.NO_WRAP)
+                error("device registration required")
+            }
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             fun names(key: String): List<String> {
                 val array = json.getJSONArray(key)

@@ -281,6 +281,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal var review by mutableStateOf(emptyList<String>())
         private set
+    internal var enrollment by mutableStateOf<String?>(null)
     internal var currentVoice by mutableStateOf<Voice?>(null)
         private set
     internal var sending by mutableStateOf(false)
@@ -316,7 +317,9 @@ class GroceryActivity : ComponentActivity() {
                 currentVoice = null
                 sending = false
                 if (session.cancelled) return@runOnUiThread
-                if (result == null) {
+                if (session.enrollment != null) {
+                    enrollment = session.enrollment
+                } else if (result == null) {
                     if (hasWindowFocus()) nativeDictation() else status = "voice unavailable · try again"
                 } else {
                     val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()
