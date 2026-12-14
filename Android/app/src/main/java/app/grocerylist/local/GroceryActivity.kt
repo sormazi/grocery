@@ -1,5 +1,6 @@
 package app.grocerylist.local
 
+import android.database.sqlite.SQLiteDatabase
 import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -129,12 +130,21 @@ class GroceryActivity : ComponentActivity() {
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
-        items = data.items
+
+        memoryEnabled = getPreferences(MODE_PRIVATE).getBoolean("memory", false)
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
-        if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
-        setContent { GroceryScreen(this) }
+        Memory.queue.execute {
+            val initial = data.items
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                items = initial
+                if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
+                setContent { GroceryScreen(this) }
+                refreshMemory()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -155,6 +165,7 @@ class GroceryActivity : ComponentActivity() {
             reminders.allowPriority()
         }
         refreshReminderPermissions()
+        if (!inventoryBusy) refreshMemory()
         registerSavedStores()
     }
 
@@ -167,6 +178,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        currentVoice?.let { if (!it.stopped) it.cancelled = true }
         super.onStop()
     }
 
@@ -177,36 +189,210 @@ class GroceryActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    internal var memoryEnabled by mutableStateOf(false)
+        private set
+    internal var suggestions by mutableStateOf(emptyList<String>())
+        private set
+    private var revision = 0
+
+    internal var stock by mutableStateOf(emptyList<Stock>())
+        private set
+    private var trip by mutableStateOf<Trip?>(null)
+    internal val undoTrip get() = trip != null
+    internal var inventoryBusy by mutableStateOf(true)
+        private set
+
+    internal fun memory(enable: Boolean, erase: Boolean = false) {
+        memoryEnabled = enable
+        getPreferences(MODE_PRIVATE).edit().putBoolean("memory", enable).apply()
+        suggestions = emptyList()
+        trip = null
+        refreshMemory { if (erase) delete("events", null, null) }
+    }
+
+    private fun refreshMemory(write: SQLiteDatabase.() -> Unit = {}) {
+        val request = ++revision
+        val enabled = memoryEnabled
+        val open = items.map { normalized(it.name) }.toSet()
+        Memory.queue.execute {
+            val result = runCatching {
+                Memory(applicationContext).use { memory ->
+                    val db = memory.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.write()
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                    db.inventory() to if (enabled) memory.suggestions(open, System.currentTimeMillis()) else emptyList()
+                }
+            }
+            val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (result.isFailure) {
+                    status = "storage error · check list"
+                    if (revision == request && restored != null) {
+                        items = restored
+                        canUndo = items.any { it.id in addedIds }
+                    }
+                    trip = null
+                }
+                if (request == revision) {
+                    inventoryBusy = false
+                    result.onSuccess { (home, due) -> stock = home; suggestions = due }
+                }
+            }
+        }
+    }
+
+    internal fun confirmPurchases() {
+        if (inventoryBusy || items.none(Item::done)) return
+        val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
+        val enabled = memoryEnabled
+        trip = batch
+        inventoryBusy = true
+        items = items.filterNot(Item::done)
+        canUndo = false
+        refreshMemory { confirm(batch, enabled) }
+    }
+
+    internal fun correctStock(old: Stock, new: Stock?) {
+        if (inventoryBusy || old !in stock) return
+        val enabled = memoryEnabled
+        inventoryBusy = true
+        trip = null
+        refreshMemory { correct(old, new, enabled) }
+    }
+
+    internal fun restock(name: String) {
+        if (items.none { normalized(it.name) == name }) addNames(listOf(name), "home")
+    }
+
+    internal fun suggest(name: String, accept: Boolean) {
+        if (name !in suggestions || !memoryEnabled) return
+        suggestions = suggestions - name
+        if (accept) addNames(listOf(name), "suggestion")
+        else update(items, listOf(Change(Item(name), "dismiss", "suggestion")))
+    }
+
     internal fun add(text: String, spoken: Boolean = false) {
-        val added = splitItems(text, spoken).map { Item(it) }
+        val source = when {
+            spoken -> "system_voice"
+            formattedItems(text) != null -> "formatted"
+            else -> "typed"
+        }
+        addNames(splitItems(text, spoken), source)
+    }
+
+    private fun addNames(names: List<String>, source: String) {
+        val added = names.map { Item(it) }
         if (added.isEmpty()) return
-        update(items + added)
+        val changes = added.map { Change(it, "add", source) }.toMutableList()
+        if (source == "suggestion") changes.add(Change(added.first(), "accept", source))
         addedIds = added.map(Item::id).toSet()
-        canUndo = true
+        update(added + items, changes)
         status = ""
     }
 
     internal fun undo() {
-        update(items.filterNot { it.id in addedIds })
+        trip?.let { batch ->
+            if (inventoryBusy) return
+            inventoryBusy = true
+            trip = null
+            items = batch.before
+            canUndo = items.any { it.id in addedIds }
+            refreshMemory { revert(batch) }
+            return
+        }
+        val removed = items.filter { it.id in addedIds }
+        update(items - removed.toSet(), removed.map { Change(it, "undo", "manual") })
         addedIds = emptySet()
-        canUndo = false
     }
 
-    internal fun toggle(item: Item) = update(items.map { if (it.id == item.id) it.copy(done = !it.done) else it })
-    internal fun delete(item: Item) = update(items.filterNot { it.id == item.id })
+    internal fun toggle(item: Item) {
+        if (item !in items) return
+        val changed = item.copy(done = !item.done)
+        update(items.map { if (it == item) changed else it },
+            listOf(Change(changed, if (changed.done) "check" else "uncheck", "manual")))
+    }
+
+    internal fun delete(item: Item) {
+        if (item in items) update(items - item, listOf(Change(item, "delete", "manual")))
+    }
 
     internal fun edit(item: Item, name: String) {
-        val clean = name.trim().lowercase()
-        if (clean.isNotEmpty()) update(items.map { if (it.id == item.id) it.copy(name = clean) else it })
+        val clean = normalized(name)
+        if (clean.isEmpty() || clean == normalized(item.name) || item !in items) return
+        val changed = item.copy(name = clean)
+        update(items.map { if (it == item) changed else it }, listOf(Change(changed, "edit", "manual", item.name)))
     }
 
-    private fun update(value: List<Item>) {
-        data.items = value
+    private fun update(value: List<Item>, changes: List<Change>) {
+        trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
+        val enabled = memoryEnabled
+        val time = System.currentTimeMillis()
+        refreshMemory {
+            saveList(value)
+            if (enabled) recordChanges(changes, time)
+        }
+    }
+
+    internal var review by mutableStateOf(emptyList<String>())
+        private set
+    internal var enrollment by mutableStateOf<String?>(null)
+    internal var currentVoice by mutableStateOf<Voice?>(null)
+        private set
+    internal var sending by mutableStateOf(false)
+        private set
+    private val audioAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) dictate() else nativeDictation()
+    }
+
+    internal fun reviewItem(name: String, accept: Boolean) {
+        if (name !in review) return
+        review = review - name
+        if (accept && items.none { !it.done && normalized(it.name) == name }) addNames(listOf(name), "voice_review")
     }
 
     internal fun dictate() {
+        currentVoice?.let {
+            it.stopped = true
+            sending = true
+            return
+        }
+        if (BuildConfig.VOICE_URL.isEmpty()) return nativeDictation()
+        val permission = android.Manifest.permission.RECORD_AUDIO
+        if (!allowed(permission)) {
+            audioAccess.launch(permission)
+            return
+        }
+        val session = Voice()
+        currentVoice = session
+        Thread {
+            val result = runCatching { session.infer() }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                currentVoice = null
+                sending = false
+                if (session.cancelled) return@runOnUiThread
+                if (session.enrollment != null) {
+                    enrollment = session.enrollment
+                } else if (result == null) {
+                    if (hasWindowFocus()) nativeDictation() else status = "voice unavailable · try again"
+                } else {
+                    val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()
+                    val clear = result.clear - open
+                    review = ((review + result.review).distinct() - open) - clear.toSet()
+                    if (clear.isNotEmpty()) addNames(clear, "gemini")
+                    else status = if (review.isEmpty()) "no new items" else ""
+                }
+            }
+        }.start()
+    }
+
+    private fun nativeDictation() {
         try {
             systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)

@@ -38,3 +38,20 @@ Requires Android 10+ with Google Play services for geofencing. Install Grocery.a
 Grocery uses Time Sensitive delivery when iOS enables it. With a signing team that supports it, add **Time Sensitive Notifications** under **Signing & Capabilities** and allow Time Sensitive alerts in your chosen Focus. The project leaves that capability off for free Personal Team signing. For a Personal Team build, add Grocery to **Settings → Focus → [your Focus] → Apps → Allow Notifications From**.
 
 Reminders use a 150-meter radius around the saved location. When saving your current location, leave the area and then return to test. Set an unchecked item first. Arrival alerts can be delayed, and your lock-screen preview settings control whether item names are shown. Tap the notice to open the list.
+
+### Android household memory
+
+In **Stores → household memory**, enable local history. Tap the name of a checked item and choose **confirm purchase** once per shopping cycle. Checking an item alone records a check. Four confirmed dates provide three intervals. Grocery suggests up to three overdue items using the median gap, ignores intervals under a day, and hides dismissed or undone suggestions for seven days. Disable to pause recording or choose **erase history** twice to disable and clear it. The SQLite events table stores item ID, normalized name, previous name on edits, action, input source and UTC epoch milliseconds. Formatted imports include Wispr and pasted lists.
+
+### Android contextual mic pilot
+
+The default build uses Android dictation. For the single-device Gemini pilot use Node 22+ and a private HTTPS deployment. Use a trusted TLS reverse proxy to forward only POST /infer to 127.0.0.1:8788. Disable request body logging and disk buffering. Limit request sizes to 640044 bytes and rate-limit requests.
+
+1. Build Android with Gradle property `-PgroceryVoiceUrl=https://your-host.example/infer`. Only the endpoint is compiled in.
+2. Install and record a brief non-sensitive test clip with mic, then stop. Read the device public key using `adb logcat -d -s GroceryEnrollment:I`. The initial unenrolled request falls back to phone dictation. Re-enroll after clearing data or reinstalling.
+3. On the server set GEMINI_API_KEY and GROCERY_DEVICE_PUBLIC_KEY (base64 from that device) through your secret manager. Run `node relay/infer.mjs`. The server verifies signed clips and timestamps. Use one process for replay protection.
+4. Tap mic, speak and tap stop within 20 seconds. This sends the clip to the relay and Gemini for one inference. Grocery and the relay hold audio in memory only. Provider processing follows the provider's terms. The server logs counts, estimated USD and upstream latency when available. The phone handles ambiguous items under review. If the service fails, repeat the request in Android dictation.
+
+### Cloudflare voice deployment
+
+From relay/, deploy wrangler.jsonc with Wrangler 4. Store GEMINI_API_KEY and GROCERY_DEVICE_PUBLIC_KEY as Worker secrets. The Worker rejects requests until both are present. Set the Android build property groceryVoiceUrl to the deployed HTTPS URL followed by /infer. The first unauthorized mic attempt offers **copy public key**. Register that public key with **wrangler secret put GROCERY_DEVICE_PUBLIC_KEY**. This pilot trusts one device at a time. Replacing the public key removes the previous device's access. Signed requests expire after a minute. Replay detection is local to each Worker isolate.
