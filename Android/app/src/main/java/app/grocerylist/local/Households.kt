@@ -122,7 +122,8 @@ internal class HouseholdClient(context: Context) {
     fun verifyCode(email: String, code: String): CloudSession {
         checkConfigured()
         val body = JSONObject().put("email", email.trim()).put("token", code.trim()).put("type", "email")
-        val response = request("/auth/v1/verify", "POST", body, authenticated = false)
+        val response = request("/auth/v1/verify", "POST", body, authenticated = false) as? JSONObject
+            ?: throw IOException("Unexpected sign-in response.")
         val user = response.getJSONObject("user")
         return CloudSession(response.getString("access_token"), response.getString("refresh_token"),
             user.getString("id"), user.optString("email", email.trim()),
