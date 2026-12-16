@@ -11,6 +11,10 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import android.location.Address
 import android.location.Geocoder
 import android.os.Build
@@ -32,6 +36,10 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
+internal data class MigrationPreview(
+    val localItems: Int, val duplicateItems: Int, val localInventory: Int,
+    val duplicateInventory: Int, val purchaseEvents: Int
+)
 
 private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
 private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
@@ -41,6 +49,32 @@ class GroceryActivity : ComponentActivity() {
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+    private val cloud by lazy { HouseholdClient(applicationContext) }
+    private val syncRunning = AtomicBoolean(false)
+    private var realtime: RealtimeSubscription? = null
+    private var migrationSnapshot: SharedSnapshot? = null
+
+    internal var signedInEmail by mutableStateOf("")
+        private set
+    internal val signedInUserId: String get() = cloud.session?.userId.orEmpty()
+    internal var codeSentTo by mutableStateOf("")
+        private set
+    internal var cloudConfigured by mutableStateOf(BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank())
+        private set
+    internal var cloudBusy by mutableStateOf(false)
+        private set
+    internal var cloudMessage by mutableStateOf("")
+        private set
+    internal var householdSummary by mutableStateOf<HouseholdSummary?>(null)
+        private set
+    internal var inviteToken by mutableStateOf<String?>(null)
+        private set
+    internal var inviteLink by mutableStateOf("")
+        private set
+    internal var migrationPreview by mutableStateOf<MigrationPreview?>(null)
+        private set
+    internal var syncMessage by mutableStateOf("")
+        private set
 
     internal var items by mutableStateOf<List<Item>>(emptyList())
         private set
@@ -129,6 +163,8 @@ class GroceryActivity : ComponentActivity() {
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        signedInEmail = cloud.session?.email.orEmpty()
+        inviteToken = intent.data?.takeIf { it.scheme == "grocery" && it.host == "invite" }?.lastPathSegment
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
@@ -151,6 +187,9 @@ class GroceryActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+        intent.data?.takeIf { it.scheme == "grocery" && it.host == "invite" }?.lastPathSegment?.let {
+            inviteToken = it
+        }
     }
 
     private fun openedFromAlert() {
@@ -167,6 +206,7 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (!inventoryBusy) refreshMemory()
         registerSavedStores()
+        refreshHousehold()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -179,14 +219,387 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
+        realtime?.stop()
+        realtime = null
         super.onStop()
     }
 
     override fun onDestroy() {
+        realtime?.stop()
         locationRequest?.cancel()
         discoveryLocationRequest?.cancel()
         stopObservingOneTimeStore?.invoke()
         super.onDestroy()
+    }
+
+    internal fun requestEmailCode(email: String) {
+        val address = email.trim()
+        codeSentTo = ""
+        runCloudAction({ cloud.sendCode(address) }) {
+            codeSentTo = address
+            cloudMessage = "check your email for a sign-in code."
+        }
+    }
+
+    internal fun verifyEmailCode(email: String, code: String) {
+        runCloudAction({
+            val previous = cloud.session?.userId
+            val session = cloud.verifyCode(email, code)
+            if (previous != null && previous != session.userId) cloud.saveActiveHousehold(null)
+        }) {
+            signedInEmail = cloud.session?.email.orEmpty()
+            codeSentTo = ""
+            refreshHousehold()
+        }
+    }
+
+    internal fun signOutCloud() {
+        runCloudAction({ cloud.signOut() }) {
+            realtime?.stop(); realtime = null
+            householdSummary = null
+            signedInEmail = ""
+            codeSentTo = ""
+            cloud.saveActiveHousehold(null)
+            cloudMessage = "signed out. this phone's local list is unchanged."
+        }
+    }
+
+    internal fun deleteCloudAccount() {
+        runCloudAction({ cloud.deleteAccount() }) {
+            realtime?.stop(); realtime = null
+            householdSummary = null
+            signedInEmail = ""
+            codeSentTo = ""
+            cloud.saveActiveHousehold(null)
+            cloudMessage = "account deleted. this phone's local list is unchanged."
+        }
+    }
+
+    internal fun createHousehold(name: String) {
+        runCloudAction({ cloud.createHousehold(name.trim()) }) { refreshHousehold() }
+    }
+
+    internal fun joinHousehold(token: String) {
+        val clean = token.trim().substringAfterLast('/')
+        runCloudAction({ cloud.joinHousehold(clean) }) { inviteToken = null; refreshHousehold() }
+    }
+
+    internal fun createInvite() {
+        val current = householdSummary ?: return
+        runCloudAction({
+            val invite = cloud.createInvite(current.id)
+            inviteLink = "grocery://invite/${invite.getString("token")}"
+        }) { refreshHousehold() }
+    }
+
+    internal fun shareInvite() {
+        if (inviteLink.isBlank()) return
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, inviteLink), "Share household invite"))
+    }
+
+    internal fun revokeHouseholdInvite(inviteId: String) {
+        val current = householdSummary ?: return
+        runCloudAction({ cloud.revokeInvite(current.id, inviteId) }) { refreshHousehold() }
+    }
+
+    internal fun removeHouseholdMember(userId: String) {
+        val current = householdSummary ?: return
+        runCloudAction({ cloud.removeMember(current.id, userId) }) { refreshHousehold() }
+    }
+
+    internal fun transferHouseholdOwnership(userId: String) {
+        val current = householdSummary ?: return
+        runCloudAction({ cloud.transferOwnership(current.id, userId) }) { refreshHousehold() }
+    }
+
+    internal fun leaveHousehold() {
+        val current = householdSummary ?: return
+        runCloudAction({ cloud.leaveHousehold(current.id) }) {
+            realtime?.stop(); realtime = null
+            cloud.saveActiveHousehold(null)
+            householdSummary = null
+            cloudMessage = "left household. local items and history stay on this phone."
+        }
+    }
+
+    internal fun refreshHousehold() {
+        if (!cloud.configured) {
+            cloudConfigured = false
+            return
+        }
+        cloudConfigured = true
+        if (cloud.session == null) {
+            householdSummary = null
+            return
+        }
+        if (!cloud.activeUserMatches()) cloud.saveActiveHousehold(null)
+        Thread {
+            val result = runCatching {
+                val membership = cloud.findMembership()
+                if (membership == null) {
+                    cloud.saveActiveHousehold(null)
+                    null
+                } else {
+                    val summary = cloud.household(membership.first)
+                    cloud.saveActiveHousehold(summary.id, membership.second, summary.name)
+                    summary
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                result.onSuccess { summary ->
+                    householdSummary = summary
+                    if (summary != null) {
+                        runCatching { realtime?.stop() }
+                        realtime = runCatching { cloud.subscribe(summary.id) { scheduleHouseholdSync() } }
+                            .getOrElse { cloudMessage = "live updates unavailable · reconnect to sync"; null }
+                        scheduleHouseholdSync()
+                    } else {
+                        realtime?.stop(); realtime = null
+                    }
+                }.onFailure { cloudMessage = it.message ?: "could not load household" }
+            }
+        }.start()
+    }
+
+    private fun runCloudAction(action: () -> Unit, success: () -> Unit = {}) {
+        if (cloudBusy) return
+        if (!cloud.configured) {
+            cloudMessage = "add the Supabase project URL and publishable anon key to enable accounts. local use remains available."
+            return
+        }
+        cloudBusy = true
+        Thread {
+            val result = runCatching(action)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                cloudBusy = false
+                result.onSuccess { cloudMessage = ""; success() }
+                    .onFailure { cloudMessage = it.message ?: "household request failed" }
+            }
+        }.start()
+    }
+
+    internal fun previewHouseholdMigration() {
+        val current = householdSummary ?: return
+        if (cloudBusy) return
+        cloudBusy = true
+        val localItems = items
+        val localStock = stock
+        Thread {
+            val result = runCatching {
+                val snapshot = cloud.snapshot(current.id)
+                val localListGroups = localItems.groupBy { normalized(it.name) }
+                val remoteListGroups = snapshot.list.filter { it.deletedAt == null }.groupBy { normalized(it.name) }
+                val localStockGroups = localStock.groupBy { normalized(it.name) }
+                val remoteStockGroups = snapshot.inventory.filter { it.deletedAt == null }.groupBy { normalized(it.name) }
+                fun duplicates(groups: Map<String, List<*>>) = groups.values.sumOf { (it.size - 1).coerceAtLeast(0) }
+                val duplicateItems = duplicates(localListGroups) + duplicates(remoteListGroups) +
+                    localListGroups.keys.intersect(remoteListGroups.keys).sumOf { minOf(localListGroups[it]!!.size, remoteListGroups[it]!!.size) }
+                val duplicateStock = duplicates(localStockGroups) + duplicates(remoteStockGroups) +
+                    localStockGroups.keys.intersect(remoteStockGroups.keys).size
+                val purchaseCount = Memory(applicationContext).use { memory ->
+                    memory.readableDatabase.rawQuery("SELECT count(*) FROM events WHERE action='purchase'", null).use {
+                        if (it.moveToFirst()) it.getInt(0) else 0
+                    }
+                }
+                snapshot to MigrationPreview(localItems.size, duplicateItems, localStock.size, duplicateStock, purchaseCount)
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                cloudBusy = false
+                result.onSuccess { (snapshot, preview) ->
+                    migrationSnapshot = snapshot
+                    migrationPreview = preview
+                    cloudMessage = "review the merge before adding local data to this household."
+                }.onFailure { cloudMessage = it.message ?: "could not preview local data" }
+            }
+        }.start()
+    }
+
+    internal fun cancelHouseholdMigration() { migrationPreview = null; migrationSnapshot = null }
+
+    internal fun confirmHouseholdMigration() {
+        val current = householdSummary ?: return
+        if (cloudBusy) return
+        cloudBusy = true
+        val role = current.role
+        Thread {
+            val result = runCatching { cloud.snapshot(current.id) }
+            result.onSuccess { snapshot ->
+                cloud.saveActiveHousehold(current.id, role, current.name)
+                Memory.queue.execute {
+                    val mergedCounts = runCatching {
+                        Memory(applicationContext).use { memory ->
+                            val db = memory.writableDatabase
+                            db.beginTransaction()
+                            try {
+                                val oldItems = db.listItems()
+                                val oldStock = db.rawQuery("SELECT id,name,room,level FROM stock ORDER BY rowid", null).use { rows ->
+                                    buildList { while (rows.moveToNext()) add(Stock(rows.getString(0),rows.getString(1),rows.getString(2),rows.getString(3))) }
+                                }
+                                val remoteGroups = snapshot.list.filter { it.deletedAt == null }.groupBy { normalized(it.name) }
+                                val localGroups = oldItems.groupBy { normalized(it.name) }
+                                val finalItems = mutableListOf<Item>()
+                                val claimedNames = mutableSetOf<String>()
+                                snapshot.list.filter { it.deletedAt == null }.sortedWith(compareBy(CloudListItem::position, CloudListItem::updatedAt, CloudListItem::id))
+                                    .forEach { row ->
+                                        val key = normalized(row.name)
+                                        if (!claimedNames.add(key)) return@forEach
+                                        val remote = remoteGroups[key].orEmpty()
+                                        val local = localGroups[key].orEmpty()
+                                        val checked = remote.all(CloudListItem::checked) && local.all(Item::done)
+                                        finalItems += Item(row.name, checked, row.id)
+                                    }
+                                for ((key, group) in localGroups) if (key !in claimedNames) {
+                                    claimedNames.add(key)
+                                    finalItems += Item(group.first().name, group.all(Item::done), group.first().id)
+                                }
+                                val keptIds = finalItems.map(Item::id).toSet()
+                                val now = System.currentTimeMillis()
+                                db.observeSharedClock(snapshot, current.id, cloud.session?.userId ?: error("Sign in to migrate household data."))
+                                db.saveList(finalItems)
+                                snapshot.list.filter { it.deletedAt == null && it.id !in keptIds }.forEach { row ->
+                                    db.queueCloudChange(applicationContext, "list_delete", row.id,
+                                        JSONObject().put("name", row.name).put("checked", row.checked).put("position", row.position), now)
+                                }
+                                oldItems.filter { it.id !in keptIds }.forEach { item ->
+                                    db.queueCloudChange(applicationContext, "list_delete", item.id,
+                                        JSONObject().put("name", item.name).put("checked", item.done), now)
+                                }
+                                finalItems.forEachIndexed { index, item ->
+                                    db.queueCloudChange(applicationContext, "list_upsert", item.id,
+                                        JSONObject().put("name", item.name).put("checked", item.done).put("position", index), now + index)
+                                }
+
+                                val remoteStockGroups = snapshot.inventory.filter { it.deletedAt == null }.groupBy { normalized(it.name) }
+                                val localStockGroups = oldStock.groupBy { normalized(it.name) }
+                                val finalStock = mutableListOf<Stock>()
+                                val stockNames = mutableSetOf<String>()
+                                fun worstLevel(values: List<String>) = values.maxByOrNull { when (it) { "out" -> 2; "low" -> 1; else -> 0 } } ?: "have"
+                                snapshot.inventory.filter { it.deletedAt == null }.sortedWith(compareBy(CloudStock::name, CloudStock::id)).forEach { row ->
+                                    val key = normalized(row.name)
+                                    if (!stockNames.add(key)) return@forEach
+                                    val remote = remoteStockGroups[key].orEmpty()
+                                    val local = localStockGroups[key].orEmpty()
+                                    finalStock += Stock(row.id, normalized(row.name), local.firstOrNull()?.room ?: row.room,
+                                        worstLevel(remote.map(CloudStock::level) + local.map(Stock::level)))
+                                }
+                                for ((key, group) in localStockGroups) if (key !in stockNames) {
+                                    stockNames.add(key)
+                                    finalStock += group.first().copy(name = key, level = worstLevel(group.map(Stock::level)))
+                                }
+                                val keptStockIds = finalStock.map(Stock::id).toSet()
+                                snapshot.inventory.filter { it.deletedAt == null && it.id !in keptStockIds }.forEach { row ->
+                                    db.queueCloudChange(applicationContext, "inventory_delete", row.id,
+                                        JSONObject().put("name", row.name).put("room", row.room).put("level", row.level), now)
+                                }
+                                for (old in oldStock) {
+                                    val next = finalStock.firstOrNull { normalized(it.name) == normalized(old.name) }
+                                    if (next != null && next.id != old.id) {
+                                        db.execSQL("""DELETE FROM events WHERE stock_id=? AND action='purchase' AND EXISTS
+                                            (SELECT 1 FROM events e WHERE e.trip_id=events.trip_id AND e.stock_id=? AND e.action='purchase')""",
+                                            arrayOf(old.id, next.id))
+                                        db.execSQL("UPDATE events SET stock_id=? WHERE stock_id=?", arrayOf(next.id, old.id))
+                                    }
+                                    if (next == null || next.id != old.id) db.queueCloudChange(applicationContext, "inventory_delete", old.id,
+                                        JSONObject().put("name", old.name).put("room", old.room).put("level", old.level), now)
+                                }
+                                db.delete("stock", null, null)
+                                finalStock.forEach { stock ->
+                                    db.execSQL("INSERT INTO stock(id,name,room,level) VALUES(?,?,?,?)", arrayOf(stock.id, stock.name, stock.room, stock.level))
+                                    db.queueCloudChange(applicationContext, "inventory_upsert", stock.id,
+                                        JSONObject().put("name", stock.name).put("room", stock.room).put("level", stock.level), now + finalItems.size)
+                                }
+                                val sentPurchases = mutableSetOf<String>()
+                                db.rawQuery("SELECT item_id,name,at_ms,trip_id,id FROM events WHERE action='purchase' ORDER BY at_ms,id", null).use { rows ->
+                                    while (rows.moveToNext()) {
+                                        val eventId = rows.getLong(4)
+                                        val tripId = rows.getString(3) ?: UUID.nameUUIDFromBytes("grocery-local-trip:$eventId".toByteArray(StandardCharsets.UTF_8)).toString()
+                                        val itemId = rows.getString(0)
+                                        if (!sentPurchases.add("$tripId:$itemId")) continue
+                                        db.queueCloudChange(applicationContext, "purchase", purchaseEntityId(tripId, itemId),
+                                            JSONObject().put("trip_id", tripId).put("item_id", itemId).put("name", rows.getString(1)), rows.getLong(2))
+                                    }
+                                }
+                                db.setTransactionSuccessful()
+                                finalItems.size to finalStock.size
+                            } finally { db.endTransaction() }
+                        }
+                    }
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        cloudBusy = false
+                        migrationPreview = null
+                        migrationSnapshot = null
+                        mergedCounts.onSuccess { (listCount, stockCount) ->
+                            cloud.markMigrationConfirmed(current.id)
+                            cloudMessage = "migration queued · $listCount list items · $stockCount home items."
+                            refreshMemory(sync = true)
+                        }.onFailure { cloudMessage = "could not prepare migration · ${it.message ?: "storage error"}" }
+                    }
+                }
+            }.onFailure {
+                runOnUiThread { cloudBusy = false; cloudMessage = it.message ?: "could not refresh household data" }
+            }
+        }.start()
+    }
+
+    internal fun transferOwnershipAndLeave(userId: String) {
+        val current = householdSummary ?: return
+        runCloudAction({ cloud.transferOwnership(current.id, userId); cloud.leaveHousehold(current.id) }) {
+            realtime?.stop(); realtime = null
+            cloud.saveActiveHousehold(null)
+            householdSummary = null
+            cloudMessage = "left household. local items and history stay on this phone."
+        }
+    }
+
+    private fun scheduleHouseholdSync() {
+        val householdId = cloud.activeHouseholdId ?: return
+        if (cloud.session == null || !cloud.activeUserMatches() || !syncRunning.compareAndSet(false, true)) return
+        Thread {
+            val result = runCatching {
+                val migrationConfirmed = cloud.migrationConfirmed(householdId)
+                if (migrationConfirmed) {
+                    var batches = 0
+                    while (batches++ < 8) {
+                        val queued = cloud.queuedChanges(householdId)
+                        if (queued.isEmpty()) break
+                        cloud.pushChanges(householdId, queued.map(cloud::changeJson))
+                        cloud.deleteQueued(queued.map(QueuedCloudChange::id))
+                    }
+                }
+                val snapshot = cloud.snapshot(householdId)
+                val pending = cloud.pendingEntities(householdId)
+                val moreChanges = migrationConfirmed && cloud.queuedChanges(householdId).isNotEmpty()
+                Memory.queue.execute {
+                    val stored = runCatching {
+                        Memory(applicationContext).use { memory ->
+                            val db = memory.writableDatabase
+                            db.beginTransaction()
+                            try { db.mergeSharedSnapshot(snapshot, pending, householdId, cloud.session?.userId ?: error("Sign in to sync household data."), migrationConfirmed); db.setTransactionSuccessful() }
+                            finally { db.endTransaction() }
+                        }
+                    }
+                    runOnUiThread {
+                        syncRunning.set(false)
+                        if (isDestroyed) return@runOnUiThread
+                        stored.onSuccess { syncMessage = "synced · ${snapshot.list.count { it.deletedAt == null }} list · ${snapshot.inventory.count { it.deletedAt == null }} home" }
+                            .onFailure { syncMessage = "local merge failed · ${it.message ?: "check storage"}" }
+                        if (stored.isSuccess) {
+                            refreshMemory()
+                            if (moreChanges) scheduleHouseholdSync()
+                        }
+                    }
+                }
+            }
+            if (result.isFailure) runOnUiThread {
+                syncRunning.set(false)
+                if (!isDestroyed) syncMessage = "offline · changes will retry when connected"
+            }
+        }.start()
     }
 
     internal var historyNotice by mutableStateOf(false)
@@ -214,7 +627,7 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory { delete("events", null, null) }
     }
 
-    private fun refreshMemory(write: SQLiteDatabase.() -> Unit = {}) {
+    private fun refreshMemory(sync: Boolean = false, write: SQLiteDatabase.() -> Unit = {}) {
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
@@ -243,6 +656,7 @@ class GroceryActivity : ComponentActivity() {
                 if (request == revision) {
                     inventoryBusy = false
                     result.onSuccess { (home, due) -> stock = home; suggestions = due }
+                    if (sync && result.isSuccess) scheduleHouseholdSync()
                 }
             }
         }
@@ -255,14 +669,14 @@ class GroceryActivity : ComponentActivity() {
         inventoryBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
-        refreshMemory { confirm(batch) }
+        refreshMemory(sync = true) { confirm(batch, applicationContext) }
     }
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
         inventoryBusy = true
         trip = null
-        refreshMemory { correct(old, new) }
+        refreshMemory(sync = true) { correct(old, new, applicationContext) }
     }
 
     internal fun restock(name: String) {
@@ -281,7 +695,7 @@ class GroceryActivity : ComponentActivity() {
         else {
             val changes = names.map { Change(Item(it), action, "suggestion") }
             Memory.queue.execute {
-                runCatching { Memory(applicationContext).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
+                runCatching { Memory(applicationContext).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis(), applicationContext) } }
                     .onFailure { runOnUiThread { status = "feedback unavailable" } }
             }
         }
@@ -313,7 +727,7 @@ class GroceryActivity : ComponentActivity() {
             trip = null
             items = batch.before
             canUndo = items.any { it.id in addedIds }
-            refreshMemory { revert(batch) }
+            refreshMemory(sync = true) { revert(batch, applicationContext) }
             return
         }
         val removed = items.filter { it.id in addedIds }
@@ -344,9 +758,9 @@ class GroceryActivity : ComponentActivity() {
         items = value
         canUndo = value.any { it.id in addedIds }
         val time = System.currentTimeMillis()
-        refreshMemory {
+        refreshMemory(sync = true) {
             saveList(value)
-            recordChanges(changes, time)
+            recordChanges(changes, time, applicationContext)
         }
     }
 

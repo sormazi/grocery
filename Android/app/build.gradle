@@ -10,11 +10,16 @@ android {
         applicationId 'app.grocerylist.local'
         minSdk 29
         targetSdk 35
-        versionCode 21
-        versionName '1.14'
+        versionCode 22
+        versionName '1.15'
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
+        def supabaseUrl = providers.gradleProperty('grocerySupabaseUrl').getOrElse('')
+        def supabaseAnonKey = providers.gradleProperty('grocerySupabaseAnonKey').getOrElse('')
+        if (supabaseUrl && !(supabaseUrl ==~ /https:\/\/[A-Za-z0-9.-]+/)) throw new GradleException('Invalid Supabase URL')
         buildConfigField 'String', 'VOICE_URL', groovy.json.JsonOutput.toJson(voiceUrl)
+        buildConfigField 'String', 'SUPABASE_URL', groovy.json.JsonOutput.toJson(supabaseUrl)
+        buildConfigField 'String', 'SUPABASE_ANON_KEY', groovy.json.JsonOutput.toJson(supabaseAnonKey)
     }
     buildTypes {
         release {
@@ -36,6 +41,7 @@ dependencies {
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.compose.material3:material3:1.3.2'
     implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     constraints {
         // Keep the Play services transitive Fragment dependency compatible with Activity Results.
         implementation 'androidx.fragment:fragment:1.8.6'

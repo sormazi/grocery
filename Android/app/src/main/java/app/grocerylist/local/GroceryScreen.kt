@@ -76,7 +76,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
     fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
     BackHandler(enabled = spotlight) { if (tourStep == 0) closeTour() else tourStep-- }
     LaunchedEffect(tourStep) { if (tourStep == 2) listState.scrollToItem(0) }
-    var home by rememberSaveable { mutableStateOf(false) }
+    var home by rememberSaveable { mutableStateOf(app.inviteToken != null) }
+    LaunchedEffect(app.inviteToken) { if (app.inviteToken != null) home = true }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val (checked, active) = remember(app.items) { app.items.partition(Item::done) }
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
@@ -525,6 +526,117 @@ private fun MemoryControls(app: GroceryActivity) {
 }
 
 @Composable
+private fun HouseholdPanel(app: GroceryActivity) {
+    var email by rememberSaveable { mutableStateOf(app.signedInEmail) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var householdName by rememberSaveable { mutableStateOf("") }
+    var joinLink by rememberSaveable { mutableStateOf(app.inviteToken.orEmpty()) }
+    var deleteAccount by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(app.signedInEmail) { if (app.signedInEmail.isNotEmpty()) email = app.signedInEmail }
+    LaunchedEffect(app.inviteToken) { if (app.inviteToken != null) joinLink = app.inviteToken.orEmpty() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text("account & household", fontFamily = pixel, fontSize = 10.sp)
+        if (!app.cloudConfigured) {
+            Text("offline use needs no account. cloud sync is not configured on this build.", style = MaterialTheme.typography.bodyMedium)
+        } else if (app.signedInEmail.isBlank()) {
+            OutlinedTextField(email, { email = it }, label = { Text("email address") }, singleLine = true,
+                enabled = !app.cloudBusy)
+            TextButton(enabled = !app.cloudBusy && email.isNotBlank(), onClick = { app.requestEmailCode(email) }) {
+                Text(if (app.cloudBusy) "working…" else "send sign-in code")
+            }
+            if (app.codeSentTo.isNotBlank()) {
+                OutlinedTextField(code, { code = it }, label = { Text("email code") }, singleLine = true,
+                    enabled = !app.cloudBusy)
+                TextButton(enabled = !app.cloudBusy && code.isNotBlank(), onClick = { app.verifyEmailCode(email, code) }) {
+                    Text("verify code")
+                }
+            }
+        } else {
+            Text("signed in · ${app.signedInEmail}", style = MaterialTheme.typography.bodyMedium)
+            Row {
+                TextButton(enabled = !app.cloudBusy, onClick = app::signOutCloud) { Text("sign out") }
+                TextButton(enabled = !app.cloudBusy, onClick = { deleteAccount = true }) { Text("delete account") }
+            }
+            val household = app.householdSummary
+            if (household == null) {
+                OutlinedTextField(householdName, { householdName = it }, label = { Text("household name") }, singleLine = true,
+                    enabled = !app.cloudBusy)
+                TextButton(enabled = !app.cloudBusy && householdName.isNotBlank(), onClick = {
+                    app.createHousehold(householdName)
+                    householdName = ""
+                }) { Text("create household") }
+                OutlinedTextField(joinLink, { joinLink = it }, label = { Text("invite link or token") }, singleLine = true,
+                    enabled = !app.cloudBusy)
+                TextButton(enabled = !app.cloudBusy && joinLink.isNotBlank(), onClick = { app.joinHousehold(joinLink) }) {
+                    Text("join household")
+                }
+            } else {
+                Text("household · ${household.name} · ${household.role}", style = MaterialTheme.typography.bodyMedium)
+                Text("members (${household.members.size})", fontFamily = pixel, fontSize = 9.sp)
+                household.members.forEach { member ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val you = member.userId == app.signedInUserId
+                        Text("${if (you) "you" else member.userId.take(8)} · ${member.role}", Modifier.weight(1f))
+                        if (household.role == "owner" && !you && member.role == "member") {
+                            TextButton(enabled = !app.cloudBusy, onClick = { app.transferHouseholdOwnership(member.userId) }) {
+                                Text("transfer")
+                            }
+                            TextButton(enabled = !app.cloudBusy, onClick = { app.removeHouseholdMember(member.userId) }) {
+                                Text("remove")
+                            }
+                        }
+                    }
+                }
+                if (household.role == "owner") {
+                    TextButton(enabled = !app.cloudBusy, onClick = app::createInvite) { Text("create 7-day invite") }
+                    household.invites.filter { it.revokedAt == null && it.usedAt == null }.forEach { invite ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("invite · expires ${invite.expiresAt.take(16)}", Modifier.weight(1f))
+                            TextButton(enabled = !app.cloudBusy, onClick = { app.revokeHouseholdInvite(invite.id) }) { Text("revoke") }
+                        }
+                    }
+                    if (household.members.size > 1) Text("transfer ownership before leaving.", style = MaterialTheme.typography.bodyMedium)
+                    else Text("add a member and transfer ownership before leaving.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    TextButton(enabled = !app.cloudBusy, onClick = app::leaveHousehold) { Text("leave household") }
+                }
+                if (app.inviteLink.isNotBlank()) {
+                    Text("invite link · ${app.inviteLink}", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = app::shareInvite) { Text("share invite") }
+                }
+                if (app.migrationPreview == null) {
+                    TextButton(enabled = !app.cloudBusy, onClick = app::previewHouseholdMigration) {
+                        Text("preview local-to-household merge")
+                    }
+                } else {
+                    val preview = app.migrationPreview!!
+                    Text("local ${preview.localItems} list · ${preview.localInventory} home · ${preview.purchaseEvents} purchases")
+                    Text("${preview.duplicateItems} overlapping list rows · ${preview.duplicateInventory} overlapping home rows")
+                    Text("matching names merge; unchecked items stay open. local history is retained.", style = MaterialTheme.typography.bodyMedium)
+                    Row {
+                        TextButton(enabled = !app.cloudBusy, onClick = app::confirmHouseholdMigration) { Text("confirm merge") }
+                        TextButton(enabled = !app.cloudBusy, onClick = app::cancelHouseholdMigration) { Text("cancel") }
+                    }
+                }
+                if (app.syncMessage.isNotBlank()) Text(app.syncMessage, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (app.cloudBusy) Text("syncing…", style = MaterialTheme.typography.bodyMedium)
+        if (app.cloudMessage.isNotBlank()) Text(app.cloudMessage, style = MaterialTheme.typography.bodyMedium)
+    }
+    if (deleteAccount) {
+        AlertDialog(
+            onDismissRequest = { deleteAccount = false },
+            title = { Text("delete cloud account?") },
+            text = { Text("This permanently deletes your cloud sign-in. If you own a household, its shared data and every member's access will also be deleted; transfer ownership first to keep it. This phone's local list and history stay here.") },
+            confirmButton = { TextButton(onClick = { deleteAccount = false; app.deleteCloudAccount() }) { Text("delete permanently") } },
+            dismissButton = { TextButton(onClick = { deleteAccount = false }) { Text("cancel") } }
+        )
+    }
+}
+
+@Composable
 private fun Home(app: GroceryActivity, close: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (selected == null) close() else selected = null }
@@ -535,6 +647,10 @@ private fun Home(app: GroceryActivity, close: () -> Unit) {
         }
         if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
         LazyColumn {
+            item {
+                HouseholdPanel(app)
+                HorizontalDivider(color = ink.copy(alpha = 0.12f))
+            }
             for (room in rooms) {
                 val group = app.stock.filter { it.room == room }
                 if (group.isEmpty()) continue
