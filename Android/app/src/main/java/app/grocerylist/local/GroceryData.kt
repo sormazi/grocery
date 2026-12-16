@@ -38,10 +38,24 @@ internal class GroceryData(context: Context) {
     }
 
     fun inVisit(id: String) = prefs.getBoolean("visit:$id", false)
+    fun alerted(id: String) = prefs.getBoolean("alerted:$id", false)
+
+    fun beginArrivalAttempt(id: String, now: Long): Boolean {
+        val key = "attempt:$id"
+        if (now - prefs.getLong(key, 0) < 10_000) return false
+        prefs.edit().putLong(key, now).apply()
+        return true
+    }
+
+    fun setAlerted(id: String, value: Boolean) {
+        prefs.edit().putBoolean("alerted:$id", value).apply()
+    }
 
     fun setVisit(id: String, inside: Boolean) {
         val editor = prefs.edit()
-        if (inside) editor.putBoolean("visit:$id", true) else editor.remove("visit:$id")
+        if (inside) editor.putBoolean("visit:$id", true) else {
+            editor.remove("visit:$id").remove("alerted:$id").remove("attempt:$id")
+        }
         editor.apply()
     }
 

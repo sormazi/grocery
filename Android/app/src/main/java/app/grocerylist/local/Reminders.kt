@@ -13,7 +13,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.net.Uri
+import android.location.Location
+import java.util.concurrent.atomic.AtomicInteger
 import android.media.AudioAttributes
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
@@ -89,7 +94,8 @@ internal class Reminders(private val context: Context) {
                 Geofence.Builder()
                     .setRequestId(store.id)
                     .setCircularRegion(store.lat, store.lon, 150f)
-                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT or Geofence.GEOFENCE_TRANSITION_DWELL)
+                    .setLoiteringDelay(15_000)
                     .setExpirationDuration(Geofence.NEVER_EXPIRE)
                     .build()
             })
@@ -148,27 +154,94 @@ class ArrivalReceiver : BroadcastReceiver() {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) return
         val data = GroceryData(context)
-        val stores = data.stores
-        val byId = stores.associateBy(Store::id)
+        val saved = data.stores.associateBy(Store::id)
+        val pendingStore = data.oneTimeStore
         val reminders = Reminders(context)
-        val oneTime = data.oneTimeStore
-        val fences = event.triggeringGeofences.orEmpty()
-        if (oneTime != null && event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_ENTER &&
-            fences.any { it.requestId == oneTime.id }
-        ) {
-            data.oneTimeStore = null
-            reminders.unregister(oneTime)
-            reminders.notify(oneTime, data.items)
+        val candidates = event.triggeringGeofences.orEmpty().mapNotNull { fence ->
+            saved[fence.requestId] ?: pendingStore?.takeIf { it.id == fence.requestId }
         }
-        for (fence in fences) {
-            val store = byId[fence.requestId] ?: continue
-            when (event.geofenceTransition) {
-                Geofence.GEOFENCE_TRANSITION_EXIT -> data.setVisit(store.id, false)
-                Geofence.GEOFENCE_TRANSITION_ENTER -> if (!data.inVisit(store.id)) {
-                    data.setVisit(store.id, true)
-                    reminders.notify(store, data.items)
-                }
+        if (candidates.isEmpty()) return
+        val transition = event.geofenceTransition
+        if (transition != Geofence.GEOFENCE_TRANSITION_ENTER &&
+            transition != Geofence.GEOFENCE_TRANSITION_EXIT && transition != Geofence.GEOFENCE_TRANSITION_DWELL
+        ) return
+
+        val pending = goAsync()
+        val handler = Handler(Looper.getMainLooper())
+        val remaining = AtomicInteger(candidates.size)
+        fun finishOne() {
+            if (remaining.decrementAndGet() == 0) pending.finish()
+        }
+        for (store in candidates) {
+            if (transition == Geofence.GEOFENCE_TRANSITION_EXIT) {
+                data.setVisit(store.id, false)
+                finishOne()
+                continue
             }
+            if (transition == Geofence.GEOFENCE_TRANSITION_ENTER && !data.inVisit(store.id)) {
+                data.setVisit(store.id, true)
+            }
+            if (!data.inVisit(store.id) || data.alerted(store.id) ||
+                !data.beginArrivalAttempt(store.id, System.currentTimeMillis())
+            ) {
+                finishOne()
+                continue
+            }
+            confirmArrival(context, handler, data, reminders, store, attempt = 0, finish = ::finishOne)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun confirmArrival(
+        context: Context,
+        handler: Handler,
+        data: GroceryData,
+        reminders: Reminders,
+        store: Store,
+        attempt: Int,
+        finish: () -> Unit
+    ) {
+        if (!context.allowed(ACCESS_FINE_LOCATION) || !context.allowed(ACCESS_BACKGROUND_LOCATION)) {
+            finish()
+            return
+        }
+        val request = com.google.android.gms.location.CurrentLocationRequest.Builder()
+            .setPriority(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY)
+            .setMaxUpdateAgeMillis(0)
+            .setDurationMillis(3_500)
+            .build()
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        try {
+            client.getCurrentLocation(request, null).addOnCompleteListener { result ->
+                val fix = if (result.isSuccessful) result.result else null
+                val fresh = fix != null && fix.hasAccuracy() && fix.accuracy <= 15f &&
+                    SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos <= 5_000_000_000L
+                val distance = if (fresh && fix != null) FloatArray(1).also {
+                    Location.distanceBetween(fix.latitude, fix.longitude, store.lat, store.lon, it)
+                }[0] else Float.MAX_VALUE
+                if (fresh && distance <= 35f && !data.alerted(store.id)) {
+                    data.setAlerted(store.id, true)
+                    if (data.oneTimeStore?.id == store.id) {
+                        data.oneTimeStore = null
+                        reminders.unregister(store)
+                    }
+                    Thread {
+                        try {
+                            val householdItems = runCatching {
+                                val cloud = HouseholdClient(context)
+                                cloud.activeHouseholdId?.takeIf { cloud.activeUserMatches() }?.let(cloud::refreshArrivalList)
+                            }.getOrNull()
+                            reminders.notify(store, householdItems ?: data.items)
+                        } finally { finish() }
+                    }.start()
+                } else if (attempt == 0 && data.inVisit(store.id) && !data.alerted(store.id)) {
+                    handler.postDelayed({
+                        confirmArrival(context, handler, data, reminders, store, attempt = 1, finish = finish)
+                    }, 700)
+                } else finish()
+            }
+        } catch (_: SecurityException) {
+            finish()
         }
     }
 }

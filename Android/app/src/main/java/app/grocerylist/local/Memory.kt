@@ -3,13 +3,18 @@ package app.grocerylist.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 import java.util.concurrent.Executors
 
 internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
+internal fun purchaseEntityId(tripId: String, itemId: String) =
+    UUID.nameUUIDFromBytes("grocery-purchase:$tripId:$itemId".toByteArray(StandardCharsets.UTF_8)).toString()
 
 internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
 
-internal class Memory(private val context: Context) : SQLiteOpenHelper(context, "memory.db", null, 2) {
+internal class Memory(private val context: Context) : SQLiteOpenHelper(context, "memory.db", null, 3) {
     companion object {
         val queue = Executors.newSingleThreadExecutor()
     }
@@ -20,7 +25,7 @@ internal class Memory(private val context: Context) : SQLiteOpenHelper(context, 
             action TEXT NOT NULL, source TEXT NOT NULL, at_ms INTEGER NOT NULL, previous TEXT)""")
         db.execSQL("""CREATE UNIQUE INDEX once_per_item ON events(item_id,action)
             WHERE action IN ('add','undo','delete','accept')""")
-        onUpgrade(db,1,2)
+        onUpgrade(db,1,3)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -28,7 +33,19 @@ internal class Memory(private val context: Context) : SQLiteOpenHelper(context, 
             db.createInventory()
             db.saveList(GroceryData(context).legacyItems())
         }
+        if (old < 3) createSyncTables(db)
     }
+
+    private fun createSyncTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE sync_outbox (
+            id TEXT PRIMARY KEY, household_id TEXT NOT NULL, user_id TEXT NOT NULL,
+            action TEXT NOT NULL, entity_id TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        db.execSQL("CREATE INDEX sync_outbox_order ON sync_outbox(household_id,user_id,created_at,id)")
+        db.execSQL("""CREATE TABLE sync_clock (
+            household_id TEXT NOT NULL, user_id TEXT NOT NULL, entity_id TEXT NOT NULL, last_at INTEGER NOT NULL,
+            PRIMARY KEY(household_id,user_id,entity_id))""")
+    }
+
 
     override fun onOpen(db: SQLiteDatabase) {
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
@@ -37,8 +54,8 @@ internal class Memory(private val context: Context) : SQLiteOpenHelper(context, 
 
     fun suggestions(open: Set<String>, now: Long, started: Long): List<Nudge> {
         val history = mutableMapOf<String, Pattern>()
-        readableDatabase.rawQuery("""SELECT s.name,e.action,e.at_ms FROM events e JOIN stock s ON e.stock_id=s.id
-            WHERE e.action='purchase'
+        readableDatabase.rawQuery("""SELECT COALESCE((SELECT s.name FROM stock s WHERE s.id=e.stock_id),e.name),e.action,e.at_ms
+            FROM events e WHERE e.action='purchase'
             UNION ALL SELECT name,action,at_ms FROM events WHERE action IN ('dismiss','undo','accept','shown')
             ORDER BY at_ms""", null).use { rows ->
             while (rows.moveToNext()) {
@@ -84,10 +101,36 @@ internal class Pattern {
     }
 }
 
-internal fun SQLiteDatabase.recordChanges(changes: List<Change>, now: Long) {
+internal fun SQLiteDatabase.recordChanges(changes: List<Change>, now: Long, context: Context) {
+    val positions = listItems().mapIndexed { index, item -> item.id to index }.toMap()
     for (change in changes) {
         val (item, action, source, previous) = change
         execSQL("INSERT OR IGNORE INTO events(item_id,name,action,source,at_ms,previous) VALUES(?,?,?,?,?,?)",
             arrayOf<Any?>(item.id, normalized(item.name), action, source, now, previous?.let(::normalized)))
+        val cloudAction = when (action) {
+            "add", "check", "uncheck", "edit" -> "list_upsert"
+            "delete", "undo" -> "list_delete"
+            else -> null
+        } ?: continue
+        queueCloudChange(context, cloudAction, item.id, JSONObject()
+            .put("name", item.name).put("checked", item.done).put("position", positions[item.id] ?: 0), now)
     }
+}
+
+internal fun SQLiteDatabase.queueCloudChange(
+    context: Context, action: String, entityId: String, values: JSONObject, at: Long = System.currentTimeMillis()
+) {
+    val prefs = context.getSharedPreferences("cloud-household", Context.MODE_PRIVATE)
+    val household = prefs.getString("householdId", null) ?: return
+    val user = prefs.getString("userId", null) ?: return
+    val last = rawQuery("SELECT last_at FROM sync_clock WHERE household_id=? AND user_id=? AND entity_id=?",
+        arrayOf(household, user, entityId)).use { if (it.moveToFirst()) it.getLong(0) else Long.MIN_VALUE }
+    val timestamp = if (last == Long.MIN_VALUE) at else maxOf(at, last + 1)
+    val event = UUID.randomUUID().toString()
+    val payload = JSONObject(values.toString()).put("entity_id", entityId).put("at_ms", timestamp)
+    execSQL("INSERT INTO sync_outbox(id,household_id,user_id,action,entity_id,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+        arrayOf(event, household, user, action, entityId, payload.toString(), timestamp))
+    execSQL("""INSERT INTO sync_clock(household_id,user_id,entity_id,last_at) VALUES(?,?,?,?)
+        ON CONFLICT(household_id,user_id,entity_id) DO UPDATE SET last_at=excluded.last_at""",
+        arrayOf(household, user, entityId, timestamp))
 }

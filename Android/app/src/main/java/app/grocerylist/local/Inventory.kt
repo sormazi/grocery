@@ -1,6 +1,8 @@
 package app.grocerylist.local
 
+import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONObject
 import java.util.UUID
 
 internal val rooms = listOf("kitchen", "bathroom", "cleaning", "other")
@@ -69,7 +71,7 @@ private fun SQLiteDatabase.event(s: Stock, action: String, previous: String?, va
         VALUES(?,?,?,'manual',?,?,?,?,?)""", arrayOf<Any?>(item,s.name,action,now,previous,trip,s.id,value))
 }
 
-internal fun SQLiteDatabase.confirm(trip: Trip) {
+internal fun SQLiteDatabase.confirm(trip: Trip, context: Context) {
     check(listItems() == trip.before)
     val now = System.currentTimeMillis()
     val old = trip.stock.associateBy { it.name }
@@ -83,25 +85,53 @@ internal fun SQLiteDatabase.confirm(trip: Trip) {
         if (confirmed) continue
         putStock(stock)
         event(stock,"purchase",prior?.level,"have",item.id,trip.id,now)
+        queueCloudChange(context, "inventory_upsert", stock.id,
+            JSONObject().put("name", stock.name).put("room", stock.room).put("level", stock.level), now)
+        queueCloudChange(context, "purchase", purchaseEntityId(trip.id, item.id),
+            JSONObject().put("trip_id", trip.id).put("item_id", item.id).put("name", name), now)
     }
     saveList(trip.before.filterNot(Item::done))
+    trip.before.filter(Item::done).forEach { item ->
+        queueCloudChange(context, "list_delete", item.id,
+            JSONObject().put("name", item.name).put("checked", item.done), now)
+    }
 }
 
-internal fun SQLiteDatabase.revert(trip: Trip) {
+internal fun SQLiteDatabase.revert(trip: Trip, context: Context) {
     check(listItems() == trip.before.filterNot(Item::done))
     delete("events","trip_id=?",arrayOf(trip.id))
     val old = trip.stock.associateBy { it.name }
     for (item in trip.before.filter { it.done }) {
         val name = normalized(item.name)
-        old[name]?.let { putStock(it) } ?: delete("stock","name=?",arrayOf(name))
+        val prior = old[name]
+        if (prior != null) {
+            putStock(prior)
+            queueCloudChange(context, "inventory_upsert", prior.id,
+                JSONObject().put("name", prior.name).put("room", prior.room).put("level", prior.level))
+        } else {
+            val current = rawQuery("SELECT id,name,room,level FROM stock WHERE name=?", arrayOf(name)).use { rows ->
+                if (rows.moveToFirst()) Stock(rows.getString(0), rows.getString(1), rows.getString(2), rows.getString(3)) else null
+            }
+            delete("stock","name=?",arrayOf(name))
+            current?.let { queueCloudChange(context, "inventory_delete", it.id,
+                JSONObject().put("name", it.name).put("room", it.room).put("level", it.level)) }
+        }
+        queueCloudChange(context, "purchase_delete", purchaseEntityId(trip.id, item.id),
+            JSONObject().put("trip_id", trip.id).put("item_id", item.id).put("name", name))
     }
     saveList(trip.before)
+    trip.before.forEachIndexed { index, item ->
+        queueCloudChange(context, "list_upsert", item.id,
+            JSONObject().put("name", item.name).put("checked", item.done).put("position", index))
+    }
 }
 
-internal fun SQLiteDatabase.correct(old: Stock, new: Stock?) {
+internal fun SQLiteDatabase.correct(old: Stock, new: Stock?, context: Context) {
     if (new == null) {
         delete("stock","id=?",arrayOf(old.id))
         event(old,"remove",old.level,null)
+        queueCloudChange(context, "inventory_delete", old.id,
+            JSONObject().put("name", old.name).put("room", old.room).put("level", old.level))
         return
     }
     require(new.name.isNotBlank() && new.room in rooms && new.level in levels)
@@ -109,4 +139,6 @@ internal fun SQLiteDatabase.correct(old: Stock, new: Stock?) {
     if (old.name != new.name) event(new,"rename",old.name,new.name)
     if (old.room != new.room) event(new,"category",old.room,new.room)
     if (old.level != new.level) event(new,"status",old.level,new.level)
+    queueCloudChange(context, "inventory_upsert", new.id,
+        JSONObject().put("name", new.name).put("room", new.room).put("level", new.level))
 }
