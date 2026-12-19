@@ -58,7 +58,7 @@ internal fun SQLiteDatabase.inventory() = rawQuery("""
         it.getString(3),it.getInt(4),it.getLong(5))) }
 }
 
-private fun SQLiteDatabase.putStock(s: Stock) {
+internal fun SQLiteDatabase.putStock(s: Stock) {
     execSQL("INSERT OR REPLACE INTO stock(id,name,room,level) VALUES(?,?,?,?)",
         arrayOf(s.id,s.name,s.room,s.level))
 }
@@ -76,7 +76,7 @@ internal fun SQLiteDatabase.confirm(trip: Trip) {
     for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
         val name = normalized(item.name)
         val prior = old[name]
-        val stock = prior?.copy(level="have") ?: Stock(UUID.randomUUID().toString(),name,roomFor(name),"have")
+        val stock = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
         // v1.12 allowed confirming while the checked row stayed on the list.
         val confirmed = rawQuery("""SELECT action FROM events WHERE item_id=? AND action IN ('purchase','check')
             ORDER BY id DESC LIMIT 1""", arrayOf(item.id)).use { it.moveToFirst() && it.getString(0)=="purchase" }

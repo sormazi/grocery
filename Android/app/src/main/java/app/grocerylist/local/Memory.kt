@@ -9,8 +9,11 @@ internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\
 
 internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
 
-internal class Memory(private val context: Context) : SQLiteOpenHelper(context, "memory.db", null, 2) {
+internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
+    SQLiteOpenHelper(context, file, null, 3) {
     companion object {
+        fun activeFile(context: Context) = context.getSharedPreferences("house",0)
+            .getString("file",null) ?: "memory.db"
         val queue = Executors.newSingleThreadExecutor()
     }
 
@@ -20,17 +23,21 @@ internal class Memory(private val context: Context) : SQLiteOpenHelper(context, 
             action TEXT NOT NULL, source TEXT NOT NULL, at_ms INTEGER NOT NULL, previous TEXT)""")
         db.execSQL("""CREATE UNIQUE INDEX once_per_item ON events(item_id,action)
             WHERE action IN ('add','undo','delete','accept')""")
-        onUpgrade(db,1,2)
+        onUpgrade(db,1,3)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if (old < 2) {
             db.createInventory()
-            db.saveList(GroceryData(context).legacyItems())
+            if (file == "memory.db") db.saveList(GroceryData(context).legacyItems())
+        }
+        if (old < 3) {
+            db.execSQL("CREATE TABLE journal(op TEXT PRIMARY KEY,seq INTEGER UNIQUE,actor TEXT,payload TEXT NOT NULL)")
         }
     }
 
     override fun onOpen(db: SQLiteDatabase) {
+        if (file != "memory.db") return
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
         if (prefs.contains("items")) prefs.edit().remove("items").apply()
     }

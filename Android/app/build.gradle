@@ -10,8 +10,14 @@ android {
         applicationId 'app.grocerylist.local'
         minSdk 29
         targetSdk 35
-        versionCode 21
-        versionName '1.14'
+        versionCode 22
+        versionName '1.15'
+        ['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY'].each { field ->
+            def value = providers.gradleProperty(field).orElse(providers.environmentVariable(field)).getOrElse('')
+            if (value && field == 'SUPABASE_URL' && !(value ==~ /https:\/\/[a-z0-9-]+\.supabase\.co/)) throw new GradleException('Invalid project URL')
+            if (value && field == 'SUPABASE_PUBLISHABLE_KEY' && !value.startsWith('sb_publishable_')) throw new GradleException('Use a publishable key')
+            buildConfigField 'String', field, groovy.json.JsonOutput.toJson(value)
+        }
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
         buildConfigField 'String', 'VOICE_URL', groovy.json.JsonOutput.toJson(voiceUrl)
@@ -33,6 +39,7 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.compose.material3:material3:1.3.2'
     implementation 'com.google.android.gms:play-services-location:21.3.0'

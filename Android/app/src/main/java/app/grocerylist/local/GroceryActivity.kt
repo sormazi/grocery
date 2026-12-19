@@ -1,6 +1,8 @@
 package app.grocerylist.local
 
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
+import org.json.JSONObject
 import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -38,6 +40,7 @@ private const val PRECISE_HINT = "Allow precise location in Android settings for
 private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
 
 class GroceryActivity : ComponentActivity() {
+    internal val household by lazy { Household(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
@@ -129,6 +132,7 @@ class GroceryActivity : ComponentActivity() {
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        household.link(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
@@ -150,6 +154,7 @@ class GroceryActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        household.link(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
     }
 
@@ -160,6 +165,7 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        household.resume()
         if (priorityRequestPending) {
             priorityRequestPending = false
             reminders.allowPriority()
@@ -179,6 +185,7 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
+        household.pause()
         super.onStop()
     }
 
@@ -193,7 +200,51 @@ class GroceryActivity : ComponentActivity() {
         private set
     internal var suggestions by mutableStateOf(emptyList<Nudge>())
         private set
-    private var revision = 0
+    internal var revision = 0
+    internal fun remote(value:List<Item>, expected:Int) {
+        if (revision!=expected) {
+            val latest=revision
+            Memory.queue.execute {
+                val fresh=data.items
+                runOnUiThread { if (!isDestroyed) remote(fresh,latest) }
+            }
+            return
+        }
+        items=value
+        trip=null
+        canUndo=value.any { it.id in addedIds }
+        refreshMemory()
+    }
+
+    internal fun importPersonal() {
+        val target=Memory.activeFile(this)
+        if (target=="memory.db") return
+        inventoryBusy=true
+        val expected=revision
+        Memory.queue.execute {
+            val result=runCatching {
+                val payload=Memory(applicationContext,"memory.db").use { it.readableDatabase.exportPersonal() }
+                Memory(applicationContext,target).use {
+                    val db=it.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.enqueue(payload)
+                        db.rebuild()
+                        val fresh=db.listItems()
+                        db.setTransactionSuccessful()
+                        fresh
+                    } finally { db.endTransaction() }
+                }
+            }
+            runOnUiThread {
+                if (!isDestroyed && target==Memory.activeFile(this)) {
+                    inventoryBusy=false
+                    result.onSuccess { remote(it,expected); household.sync(); household.message="personal items copied" }
+                        .onFailure { household.message="import failed" }
+                }
+            }
+        }
+    }
 
     internal var stock by mutableStateOf(emptyList<Stock>())
         private set
@@ -214,16 +265,18 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory { delete("events", null, null) }
     }
 
-    private fun refreshMemory(write: SQLiteDatabase.() -> Unit = {}) {
+    private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {
+        val file=Memory.activeFile(this)
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
             val result = runCatching {
-                Memory(applicationContext).use { memory ->
+                Memory(applicationContext,file).use { memory ->
                     val db = memory.writableDatabase
                     db.beginTransaction()
                     try {
                         db.write()
+                        if (op!=null && file!="memory.db") db.enqueue(op)
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     db.inventory() to memory.suggestions(open, System.currentTimeMillis(), started)
@@ -240,6 +293,7 @@ class GroceryActivity : ComponentActivity() {
                     }
                     trip = null
                 }
+                if (op!=null && result.isSuccess && file==Memory.activeFile(this)) household.sync()
                 if (request == revision) {
                     inventoryBusy = false
                     result.onSuccess { (home, due) -> stock = home; suggestions = due }
@@ -255,14 +309,23 @@ class GroceryActivity : ComponentActivity() {
         inventoryBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
-        refreshMemory { confirm(batch) }
+        val buy=operation("buy").put("id",batch.id).put("rows",JSONArray(batch.before.filter(Item::done).map { it.json() }))
+        refreshMemory(buy) { confirm(batch) }
     }
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
         inventoryBusy = true
         trip = null
-        refreshMemory { correct(old, new) }
+        val edit=operation("stock").put("stock",old.id)
+        if (new!=null) {
+            val patch=JSONObject()
+            if (old.name!=new.name) patch.put("name",new.name)
+            if (old.room!=new.room) patch.put("room",new.room)
+            if (old.level!=new.level) patch.put("level",new.level)
+            edit.put("patch",patch)
+        }
+        refreshMemory(edit) { correct(old, new) }
     }
 
     internal fun restock(name: String) {
@@ -313,7 +376,7 @@ class GroceryActivity : ComponentActivity() {
             trip = null
             items = batch.before
             canUndo = items.any { it.id in addedIds }
-            refreshMemory { revert(batch) }
+            refreshMemory(operation("undo").put("trip",batch.id)) { revert(batch) }
             return
         }
         val removed = items.filter { it.id in addedIds }
@@ -344,8 +407,14 @@ class GroceryActivity : ComponentActivity() {
         items = value
         canUndo = value.any { it.id in addedIds }
         val time = System.currentTimeMillis()
-        refreshMemory {
-            saveList(value)
+        val shared = household.house!=null
+        refreshMemory(listOperation(changes)) {
+            if (shared) {
+                val state=HouseholdState()
+                state.list.addAll(listItems())
+                state.apply(listOperation(changes),null)
+                saveList(state.list)
+            } else saveList(value)
             recordChanges(changes, time)
         }
     }

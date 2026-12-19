@@ -1,0 +1,171 @@
+package app.grocerylist.local
+
+import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal fun operation(kind: String) = JSONObject().put("kind",kind)
+    .put("id",UUID.randomUUID().toString()).put("time",System.currentTimeMillis())
+
+internal fun Item.json() = JSONObject().put("name",name).put("id",id).put("done",done)
+internal fun Stock.json() = JSONObject().put("name",name).put("id",id).put("room",room).put("level",level)
+internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+internal fun listOperation(changes: List<Change>) = operation("list").put("rows",JSONArray(changes.map {
+    it.item.json().put("action",it.action).put("source",it.source)
+}))
+
+internal fun SQLiteDatabase.enqueue(op: JSONObject) {
+    execSQL("INSERT OR IGNORE INTO journal(op,payload) VALUES(?,?)", arrayOf(op.getString("id"),op.toString()))
+}
+
+internal fun SQLiteDatabase.cursor() = rawQuery("SELECT coalesce(max(seq),0) FROM journal",null).use {
+    it.moveToFirst()
+    it.getLong(0)
+}
+
+internal fun SQLiteDatabase.pending() = rawQuery(
+    "SELECT payload FROM journal WHERE seq IS NULL ORDER BY rowid LIMIT 50",null
+).use { rows -> JSONArray().apply { while (rows.moveToNext()) put(JSONObject(rows.getString(0))) } }
+
+// Only replay after another phone has committed. Pending local changes follow server order.
+internal fun SQLiteDatabase.receive(changes: JSONArray): Boolean {
+    var remote = false
+    for (row in changes.objects()) {
+        val payload = row.getJSONObject("payload")
+        val id = payload.getString("id")
+        if (rawQuery("SELECT 1 FROM journal WHERE op=?",arrayOf(id)).use { !it.moveToFirst() }) remote = true
+        execSQL("INSERT OR REPLACE INTO journal(op,seq,actor,payload) VALUES(?,?,?,?)",
+            arrayOf<Any>(id,row.getLong("seq"),row.getString("actor"),payload.toString()))
+    }
+    if (!remote) return false
+    rebuild()
+    return true
+}
+
+internal fun SQLiteDatabase.rebuild() {
+    val state = HouseholdState()
+    rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid",null).use { rows ->
+        while (rows.moveToNext()) {
+            val op = JSONObject(rows.getString(0))
+            state.apply(op,rows.getString(1))
+        }
+    }
+    saveList(state.list)
+    delete("stock",null,null)
+    delete("events","action='purchase'",null)
+    state.stock.values.forEach { putStock(it) }
+    state.sales.values.forEach { sale ->
+        execSQL("""INSERT OR IGNORE INTO events(item_id,name,action,source,at_ms,trip_id,stock_id)
+            VALUES(?,?,'purchase','household',?,?,?)""",
+            arrayOf<Any>(sale.row,sale.name,sale.time,sale.trip,sale.stock))
+    }
+}
+
+internal data class Sale(val row:String,val name:String,val time:Long,val trip:String,val stock:String)
+private data class Bought(val item:Item,val before:Stock?,val after:Stock,val position:Int,val actor:String?)
+
+internal class HouseholdState {
+    val list = mutableListOf<Item>()
+    val stock = mutableMapOf<String,Stock>()
+    val sales = mutableMapOf<String,Sale>()
+    private val bought = mutableMapOf<String,List<Bought>>()
+    private val seen = mutableSetOf<String>()
+    private val aliases = mutableMapOf<String,String>()
+
+    private fun readStock(row:JSONObject): Stock {
+        val name = normalized(row.getString("name"))
+        val key = row.getString("id")
+        val match = stock.values.find { it.name == name }
+        if (match != null) {
+            aliases[key] = match.id
+            return match
+        }
+        return Stock(key,name,row.getString("room"),row.getString("level")).also { stock[key]=it }
+    }
+
+    fun apply(op:JSONObject, actor:String?) {
+        val id = op.getString("id")
+        val time = op.getLong("time")
+        val rows = op.optJSONArray("rows")?.objects().orEmpty()
+        when (op.getString("kind")) {
+            "list", "import" -> {
+                val additions = mutableListOf<Item>()
+                for (row in rows) {
+                    val key = row.getString("id")
+                    val name = normalized(row.getString("name"))
+                    val index = list.indexOfFirst { it.id == key }
+                    when (row.optString("action","add")) {
+                        "add" -> if (seen.add(key) && (op.getString("kind") != "import" ||
+                            list.none { normalized(it.name)==name })) additions.add(Item(name,row.optBoolean("done"),key))
+                        "delete","undo" -> if (index>=0) list.removeAt(index)
+                        "edit" -> if (index>=0) list[index]=list[index].copy(name=name)
+                        "check","uncheck" -> if (index>=0) list[index]=list[index].copy(done=row.getBoolean("done"))
+                    }
+                }
+                list.addAll(0,additions)
+                op.optJSONArray("stock")?.objects()?.forEach { readStock(it) }
+                op.optJSONArray("sales")?.objects()?.forEach {
+                    val key = it.getString("stock")
+                    val item = stock[aliases[key] ?: key] ?: return@forEach
+                    val sale = Sale(it.getString("row"),item.name,it.getLong("time"),it.getString("trip"),item.id)
+                    sales.putIfAbsent(sale.trip + ":" + item.id,sale)
+                }
+            }
+            "buy" -> {
+                val batch = mutableListOf<Bought>()
+                for (row in rows) {
+                    val index = list.indexOfFirst { it.id == row.getString("id") && it.done }
+                    if (index<0) continue
+                    val item = list.removeAt(index)
+                    val name = normalized(item.name)
+                    val prior = stock.values.find { it.name == name }
+                    val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
+                    stock[updated.id]=updated
+                    sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,name,time,id,updated.id))
+                    batch.add(Bought(item,prior,updated,index,actor))
+                }
+                bought[id]=batch
+            }
+            "undo" -> {
+                val trip = op.getString("trip")
+                val batch = bought[trip] ?: return
+                if (batch.any { it.actor != actor }) return
+                bought.remove(trip)
+                for (change in batch.asReversed()) {
+                    list.add(minOf(change.position,list.size),change.item)
+                    val key = change.after.id
+                    sales.remove(trip + ":" + key)
+                    if (stock[key] === change.after) {
+                        if (change.before == null) stock.remove(key) else stock[key]=change.before
+                    }
+                }
+            }
+            "stock" -> {
+                val key = op.getString("stock")
+                val real = aliases[key] ?: key
+                val prior = stock[real] ?: return
+                val patch = op.optJSONObject("patch")
+                if (patch == null) stock.remove(real) else {
+                    val name = normalized(patch.optString("name",prior.name))
+                    stock[real]=prior.copy(name=if (stock.values.any { it.name==name }) prior.name else name,
+                        room=patch.optString("room",prior.room),level=patch.optString("level",prior.level))
+                }
+            }
+        }
+    }
+}
+
+internal fun SQLiteDatabase.exportPersonal(): JSONObject {
+    val sales = JSONArray()
+    rawQuery("""SELECT item_id,name,at_ms,stock_id,trip_id,id FROM events
+        WHERE action='purchase' AND stock_id IN (SELECT id FROM stock)""",null).use {
+        while (it.moveToNext()) {
+            val trip = it.getString(4) ?: "legacy-" + it.getString(0) + "-" + it.getLong(2)
+            sales.put(JSONObject().put("row",it.getString(0)).put("time",it.getLong(2))
+                .put("stock",it.getString(3)).put("trip",trip))
+        }
+    }
+    return operation("import").put("rows",JSONArray(listItems().map { it.json() }))
+        .put("stock",JSONArray(inventory().map { it.json() })).put("sales",sales)
+}
