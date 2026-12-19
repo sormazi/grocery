@@ -13,6 +13,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import android.location.Location
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import android.net.Uri
 import android.media.AudioAttributes
 import com.google.android.gms.location.Geofence
@@ -89,7 +94,8 @@ internal class Reminders(private val context: Context) {
                 Geofence.Builder()
                     .setRequestId(store.id)
                     .setCircularRegion(store.lat, store.lon, 150f)
-                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT or Geofence.GEOFENCE_TRANSITION_DWELL)
+                    .setLoiteringDelay(45000)
                     .setExpirationDuration(Geofence.NEVER_EXPIRE)
                     .build()
             })
@@ -106,10 +112,10 @@ internal class Reminders(private val context: Context) {
         manager.cancel(store.id, 1)
     }
 
-    fun notify(store: Store, items: List<Item>) {
+    fun notify(store: Store, items: List<Item>): Boolean {
         val names = items.filterNot(Item::done).map(Item::name)
-        if (names.isEmpty()) return
-        post(store.id, 1, "${store.name} · ${names.size} open", names)
+        if (names.isEmpty()) return false
+        return post(store.id, 1, "${store.name} · ${names.size} open", names)
     }
 
     fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))
@@ -143,31 +149,61 @@ internal class Reminders(private val context: Context) {
 
 }
 
+internal fun closeEnough(distance: Float, accuracy: Float, ageMs: Long, speed: Float): Boolean =
+    distance in 0f..40f && accuracy in 0f..30f && ageMs in 0L..10000L && speed in 0f..4f
+
 class ArrivalReceiver : BroadcastReceiver() {
+    companion object {
+        private val pendingFixes = mutableMapOf<String, CancellationTokenSource>()
+    }
+
+    @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) return
         val data = GroceryData(context)
-        val stores = data.stores
-        val byId = stores.associateBy(Store::id)
-        val reminders = Reminders(context)
-        val oneTime = data.oneTimeStore
-        val fences = event.triggeringGeofences.orEmpty()
-        if (oneTime != null && event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_ENTER &&
-            fences.any { it.requestId == oneTime.id }
-        ) {
-            data.oneTimeStore = null
-            reminders.unregister(oneTime)
-            reminders.notify(oneTime, data.items)
+        val ids = event.triggeringGeofences.orEmpty().map { it.requestId }
+        if (event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_EXIT) {
+            ids.forEach { id ->
+                pendingFixes.remove(id)
+                data.setVisit(id,false)
+            }
+            return
         }
-        for (fence in fences) {
-            val store = byId[fence.requestId] ?: continue
-            when (event.geofenceTransition) {
-                Geofence.GEOFENCE_TRANSITION_EXIT -> data.setVisit(store.id, false)
-                Geofence.GEOFENCE_TRANSITION_ENTER -> if (!data.inVisit(store.id)) {
-                    data.setVisit(store.id, true)
-                    reminders.notify(store, data.items)
+        if (event.geofenceTransition !in listOf(Geofence.GEOFENCE_TRANSITION_ENTER,
+                Geofence.GEOFENCE_TRANSITION_DWELL)) return
+        if (!context.allowed(ACCESS_FINE_LOCATION) || !context.allowed(ACCESS_BACKGROUND_LOCATION)) return
+        val targets = ids.filter { !data.inVisit(it) && it !in pendingFixes }
+        if (targets.isEmpty()) return
+        val source = CancellationTokenSource()
+        val request = CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+            .setMaxUpdateAgeMillis(3000).setDurationMillis(6000).build()
+        val task = runCatching {
+            LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request,source.token)
+        }.getOrNull() ?: return
+        val pending = goAsync()
+        targets.forEach { pendingFixes[it]=source }
+        task.addOnCompleteListener {
+            try {
+                val fix = if (it.isSuccessful) it.result else null
+                if (fix==null || !fix.hasAccuracy()) return@addOnCompleteListener
+                val age = (SystemClock.elapsedRealtimeNanos()-fix.elapsedRealtimeNanos)/1000000
+                val reminders = Reminders(context)
+                val one = data.oneTimeStore
+                for (store in data.stores + listOfNotNull(one)) {
+                    if (pendingFixes[store.id] !== source || data.inVisit(store.id)) continue
+                    val meters = FloatArray(1)
+                    Location.distanceBetween(fix.latitude,fix.longitude,store.lat,store.lon,meters)
+                    if (!closeEnough(meters[0],fix.accuracy,age,fix.speed)) continue
+                    if (!reminders.notify(store,data.items)) continue
+                    if (store.id==one?.id) {
+                        data.oneTimeStore=null
+                        reminders.unregister(store)
+                    } else data.setVisit(store.id,true)
                 }
+            } finally {
+                targets.filter { id -> pendingFixes[id] === source }.forEach(pendingFixes::remove)
+                pending.finish()
             }
         }
     }

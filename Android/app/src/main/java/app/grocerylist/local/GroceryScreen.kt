@@ -84,6 +84,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(app.household.invite, tour) {
+        if (!tour && app.household.invite.isNotBlank()) home = true
+    }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
@@ -516,6 +519,10 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
 @Composable
 private fun MemoryControls(app: GroceryActivity) {
     var erase by remember { mutableStateOf(false) }
+    if (app.household.house != null) {
+        Text("shared history · managed in home")
+        return
+    }
     Text("household memory")
     Text("history stays on this phone. erasing keeps your list and home items. new activity starts a fresh history.")
     TextButton(onClick = {
@@ -527,7 +534,7 @@ private fun MemoryControls(app: GroceryActivity) {
 @Composable
 private fun Home(app: GroceryActivity, close: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var showHousehold by rememberSaveable { mutableStateOf(false) }
+    var showHousehold by rememberSaveable { mutableStateOf(app.household.invite.isNotBlank()) }
     BackHandler {
         when {
             showHousehold -> showHousehold = false

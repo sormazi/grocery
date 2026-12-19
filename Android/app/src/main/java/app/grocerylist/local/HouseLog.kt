@@ -44,13 +44,7 @@ internal fun SQLiteDatabase.receive(changes: JSONArray): Boolean {
 }
 
 internal fun SQLiteDatabase.rebuild() {
-    val state = HouseholdState()
-    rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid",null).use { rows ->
-        while (rows.moveToNext()) {
-            val op = JSONObject(rows.getString(0))
-            state.apply(op,rows.getString(1))
-        }
-    }
+    val state = replay()
     saveList(state.list)
     delete("stock",null,null)
     delete("events","action='purchase'",null)
@@ -60,6 +54,39 @@ internal fun SQLiteDatabase.rebuild() {
             VALUES(?,?,'purchase','household',?,?,?)""",
             arrayOf<Any>(sale.row,sale.name,sale.time,sale.trip,sale.stock))
     }
+}
+
+private fun SQLiteDatabase.replay(): HouseholdState {
+    val state = HouseholdState()
+    rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid",null).use { rows ->
+        while (rows.moveToNext()) {
+            val op = JSONObject(rows.getString(0))
+            state.apply(op,rows.getString(1))
+        }
+    }
+    return state
+}
+
+internal data class PersonalImportPreview(
+    val file:String, val version:String, val payload:String,
+    val listItems:Int, val homeItems:Int, val purchases:Int, val overlaps:Int
+)
+
+internal fun SQLiteDatabase.importVersion() = rawQuery(
+    "SELECT count(*),coalesce(max(seq),0) FROM journal",null
+).use { it.moveToFirst(); "${it.getLong(0)}:${it.getLong(1)}" }
+
+internal fun SQLiteDatabase.preview(file:String,data:JSONObject):PersonalImportPreview {
+    val state = replay()
+    val items = state.list.size
+    val stock = state.stock.size
+    val purchases = state.sales.size
+    state.apply(data,null)
+    val added = state.list.size-items
+    val stocked = state.stock.size-stock
+    val bought = state.sales.size-purchases
+    val total = listOf("rows","stock","sales").sumOf { data.getJSONArray(it).length() }
+    return PersonalImportPreview(file,importVersion(),data.toString(),added,stocked,bought,total-added-stocked-bought)
 }
 
 internal data class Sale(val row:String,val name:String,val time:Long,val trip:String,val stock:String)
@@ -97,7 +124,7 @@ internal class HouseholdState {
                     val index = list.indexOfFirst { it.id == key }
                     when (row.optString("action","add")) {
                         "add" -> if (seen.add(key) && (op.getString("kind") != "import" ||
-                            list.none { normalized(it.name)==name })) additions.add(Item(name,row.optBoolean("done"),key))
+                            (list+additions).none { normalized(it.name)==name })) additions.add(Item(name,row.optBoolean("done"),key))
                         "delete","undo" -> if (index>=0) list.removeAt(index)
                         "edit" -> if (index>=0) list[index]=list[index].copy(name=name)
                         "check","uncheck" -> if (index>=0) list[index]=list[index].copy(done=row.getBoolean("done"))
@@ -130,7 +157,7 @@ internal class HouseholdState {
             "undo" -> {
                 val trip = op.getString("trip")
                 val batch = bought[trip] ?: return
-                if (batch.any { it.actor != actor }) return
+                if (actor!=null && batch.any { it.actor != actor }) return
                 bought.remove(trip)
                 for (change in batch.asReversed()) {
                     list.add(minOf(change.position,list.size),change.item)

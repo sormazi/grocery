@@ -36,25 +36,28 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.util.UUID
 
-private data class PersonalImportPreview(val listItems: Int, val homeItems: Int, val purchases: Int)
+
 
 @Composable
 internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier) {
     val household = app.household
     var email by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var inviteText by rememberSaveable { mutableStateOf(household.invite) }
     var pendingInvite by rememberSaveable { mutableStateOf("") }
     var confirmAction by rememberSaveable { mutableStateOf("") }
     var confirmArgument by rememberSaveable { mutableStateOf("") }
     var retryCommand by rememberSaveable { mutableStateOf("") }
-    var retryArgument by rememberSaveable { mutableStateOf("") }
+    var retryArgument by remember { mutableStateOf("") }
     var retryHasArgument by rememberSaveable { mutableStateOf(false) }
     var retryEmail by rememberSaveable { mutableStateOf("") }
     var preview by remember { mutableStateOf<PersonalImportPreview?>(null) }
     var previewBusy by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf("") }
 
+    LaunchedEffect(household.house) {
+        if (household.house!=null && !household.busy) household.run("status")
+    }
     LaunchedEffect(household.invite) {
         if (household.invite.isNotBlank()) inviteText = household.invite
     }
@@ -80,14 +83,9 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
         preview = null
         Memory.queue.execute {
             val result = runCatching {
-                Memory(app.applicationContext, "memory.db").use { memory ->
-                    val data = memory.readableDatabase.exportPersonal()
-                    PersonalImportPreview(
-                        listItems = data.optJSONArray("rows")?.length() ?: 0,
-                        homeItems = data.optJSONArray("stock")?.length() ?: 0,
-                        purchases = data.optJSONArray("sales")?.length() ?: 0
-                    )
-                }
+                val file = Memory.activeFile(app)
+                val payload = Memory(app.applicationContext,"memory.db").use { it.readableDatabase.exportPersonal() }
+                Memory(app.applicationContext,file).use { it.readableDatabase.preview(file,payload) }
             }
             app.runOnUiThread {
                 if (app.isDestroyed) return@runOnUiThread
@@ -170,7 +168,7 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
                     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                         val label = name.ifBlank { memberId.take(8) }
                         Text(
-                            "$label${if (isYou) if (household.owner) " · you · owner" else " · you" else ""}",
+                            "$label${if (isYou) " · you" else ""}${if (memberId == household.ownerId) " · owner" else ""}",
                             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium
                         )
                         if (household.owner && !isYou) {
@@ -180,9 +178,6 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
                             }) { Text("remove") }
                         }
                     }
-                }
-                if (!household.owner && household.members.isNotEmpty()) {
-                    Text("the owner is not identified in the member data yet.", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (household.owner) {
                     TextButton(enabled = !household.busy, onClick = { runHousehold("invite") }) {
@@ -212,13 +207,13 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
                         style = MaterialTheme.typography.bodyMedium)
                     Text("purchase history is included when tied to current home items. stores, reminders and device settings stay personal.",
                         style = MaterialTheme.typography.bodyMedium)
-                    Text("household overlap counts are unavailable; matching names merge during import.",
+                    Text("${currentPreview.overlaps} matching entries will be skipped.",
                         style = MaterialTheme.typography.bodyMedium)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             enabled = (currentPreview.listItems + currentPreview.homeItems + currentPreview.purchases) > 0 && !app.inventoryBusy,
                             onClick = {
-                                app.importPersonal()
+                                app.importPersonal(currentPreview)
                                 preview = null
                             }
                         ) { Text("> confirm copy") }
@@ -228,7 +223,7 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
             }
         }
 
-        if (household.invite.isNotBlank() || inviteText.isNotBlank() || household.house == null) {
+        if (household.configured && (household.invite.isNotBlank() || inviteText.isNotBlank() || household.house == null)) {
             HorizontalDivider()
             Text("invitation", fontFamily = pixel, fontSize = 9.sp)
             OutlinedTextField(

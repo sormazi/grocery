@@ -18,7 +18,8 @@ internal class Household(private val app:GroceryActivity) {
     var uid by mutableStateOf(prefs.getString("uid",null))
     var house by mutableStateOf(prefs.getString("house",null))
     var members by mutableStateOf(emptyList<Pair<String,String>>())
-    var owner by mutableStateOf(false)
+    var ownerId by mutableStateOf<String?>(null)
+    val owner get() = uid!=null && uid==ownerId
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var invite by mutableStateOf("")
@@ -71,11 +72,13 @@ internal class Household(private val app:GroceryActivity) {
         val editor = prefs.edit()
         if (clear) editor.clear()
         editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
+        if (house==next && !clear) return
         house=next
         if (clear) { uid=null; emailSent=false }
         disconnect()
         if (file!=oldFile) {
-            if (next==null && oldFile!="memory.db" && !clear) Memory.queue.execute { app.deleteDatabase(oldFile) }
+            if (next==null && oldFile!="memory.db") Memory.queue.execute { app.deleteDatabase(oldFile) }
+            app.intent.data=null
             app.recreate()
         } else if (next!=null) sync()
     }
@@ -108,7 +111,7 @@ internal class Household(private val app:GroceryActivity) {
                     if (command=="otp") { emailSent=true; message="enter the code from your email"; return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val next=response.optString("house").ifEmpty { null }
-                    owner=uid!=null && uid==response.optString("owner")
+                    ownerId=response.optString("owner")
                     members=response.optJSONArray("members")?.objects().orEmpty().map {
                         it.getString("id") to it.getString("name")
                     }

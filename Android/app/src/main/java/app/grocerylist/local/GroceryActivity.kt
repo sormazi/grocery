@@ -216,18 +216,19 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory()
     }
 
-    internal fun importPersonal() {
+    internal fun importPersonal(preview:PersonalImportPreview) {
         val target=Memory.activeFile(this)
-        if (target=="memory.db") return
+        if (target=="memory.db" || preview.file!=target) return
         inventoryBusy=true
         val expected=revision
         Memory.queue.execute {
             val result=runCatching {
-                val payload=Memory(applicationContext,"memory.db").use { it.readableDatabase.exportPersonal() }
+                val payload=JSONObject(preview.payload)
                 Memory(applicationContext,target).use {
                     val db=it.writableDatabase
                     db.beginTransaction()
                     try {
+                        check(db.importVersion()==preview.version)
                         db.enqueue(payload)
                         db.rebuild()
                         val fresh=db.listItems()
@@ -240,7 +241,7 @@ class GroceryActivity : ComponentActivity() {
                 if (!isDestroyed && target==Memory.activeFile(this)) {
                     inventoryBusy=false
                     result.onSuccess { remote(it,expected); household.sync(); household.message="personal items copied" }
-                        .onFailure { household.message="import failed" }
+                        .onFailure { household.message="list may have changed · preview again" }
                 }
             }
         }
