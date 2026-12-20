@@ -108,7 +108,7 @@ internal class Household(private val app:GroceryActivity) {
                 result.onFailure {
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                 }.onSuccess { response ->
-                    if (command=="otp") { emailSent=true; message="enter the code from your email"; return@onSuccess }
+                    if (command=="otp") { emailSent=true; message="copy the link from your email and paste it here"; return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val next=response.optString("house").ifEmpty { null }
                     ownerId=response.optString("owner")

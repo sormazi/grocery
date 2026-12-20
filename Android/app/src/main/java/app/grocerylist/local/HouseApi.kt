@@ -70,7 +70,7 @@ internal class HouseApi(context:Context) {
                 "remove members first" in response -> "remove other members first"
                 "invite expired" in response -> "invite expired or already used"
                 it.code==429 -> "try again later"
-                path.contains("verify") -> "invalid or expired code"
+                path.contains("verify") -> "invalid or expired sign-in link or code"
                 path.contains("token?") || it.code==401 -> "sign in again"
                 else -> "could not complete request · try again"
             })
@@ -79,8 +79,26 @@ internal class HouseApi(context:Context) {
     }
 
     fun otp(email:String) { post("/auth/v1/otp",JSONObject().put("email",email)) }
-    fun verify(email:String,code:String) = session(post("/auth/v1/verify",JSONObject()
-        .put("email",email).put("token",code).put("type","email")))
+    fun verify(email:String,code:String) {
+        val body = JSONObject().put("type","email")
+        if (code.matches(Regex("[0-9]{6,8}"))) {
+            body.put("email",email).put("token",code)
+        } else {
+            val link = android.net.Uri.parse(code)
+            val hash = link.getQueryParameter("token")
+            if (link.scheme!="https" || link.authority!=android.net.Uri.parse(url).authority ||
+                link.path!="/auth/v1/verify" || hash.isNullOrBlank() ||
+                link.getQueryParameter("type") !in listOf("signup","magiclink","email")) {
+                throw AccountError("copy the sign-in link from your grocery email")
+            }
+            body.put("token_hash",hash)
+        }
+        val result = post("/auth/v1/verify",body)
+        if (!result.getJSONObject("user").getString("email").equals(email,true)) {
+            throw AccountError("use the link for this email address")
+        }
+        session(result)
+    }
     fun logout() {
         runCatching { post("/auth/v1/logout?scope=local",JSONObject(),token()) }
         access=""

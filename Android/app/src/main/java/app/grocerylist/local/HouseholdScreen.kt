@@ -65,12 +65,12 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
     val emailValid = remember(email) { Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() }
     val inviteToken = remember(inviteText) { parseInviteToken(inviteText) }
     val canRetry = household.message.isNotBlank() &&
-        household.message != "enter the code from your email" &&
+        household.message != "copy the link from your email and paste it here" &&
         household.message != "personal items copied" && retryCommand.isNotBlank()
 
     fun runHousehold(command: String, argument: String? = null, emailAddress: String = "") {
-        retryCommand = command
-        retryArgument = argument.orEmpty()
+        retryCommand = if (command=="verify") "" else command
+        retryArgument = if (command=="verify") "" else argument.orEmpty()
         retryHasArgument = argument != null
         retryEmail = emailAddress
         household.run(command, argument, emailAddress)
@@ -107,7 +107,7 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
             Text("account and household sync are unavailable in this build. local shopping still works.",
                 style = MaterialTheme.typography.bodyMedium)
         } else if (household.uid == null) {
-            Text("sign in or recover with a one-time email code.", style = MaterialTheme.typography.bodyMedium)
+            Text("sign in or recover with your email.", style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
@@ -125,16 +125,17 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
             TextButton(
                 enabled = emailValid && !household.busy,
                 onClick = { runHousehold("otp", emailAddress = email.trim()) }
-            ) { Text(if (household.emailSent) "> resend code" else "> send code") }
-            if (household.emailSent) {
+            ) { Text(if (household.emailSent) "> resend email" else "> send email") }
+            if (household.emailSent || emailValid) {
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it.filter(Char::isDigit).take(8) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    onValueChange = { code = it.trim().take(4096) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("email code") },
+                    label = { Text("email link or code") },
                     singleLine = true,
                     enabled = !household.busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         if (code.isNotBlank() && emailValid && !household.busy) {
                             runHousehold("verify", code.trim(), email.trim())
@@ -144,7 +145,7 @@ internal fun HouseholdScreen(app: GroceryActivity, modifier: Modifier = Modifier
                 TextButton(
                     enabled = emailValid && code.isNotBlank() && !household.busy,
                     onClick = { runHousehold("verify", code.trim(), email.trim()) }
-                ) { Text("> verify code") }
+                ) { Text("> sign in") }
             }
         } else {
             Text("signed in", style = MaterialTheme.typography.bodyMedium)
