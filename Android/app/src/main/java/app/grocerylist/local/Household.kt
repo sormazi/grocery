@@ -96,7 +96,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     }
     fun link(intent: Intent) {
         val uri=intent.dataString ?: return
-        if (!uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
+        if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
         invite=inviteCode(uri) ?: return
         prefs.edit().putString("pendingInvite",invite).apply()
         intent.data=null
@@ -187,7 +187,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     }
                     if (command=="join") dismissInvite()
                     if (command=="invite" && !response.isNull("invite")) {
-                        val url="grocerylist://join/"+response.getString("invite")
+                        val url=INVITE_URL+response.getString("invite")
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
                         app.startActivity(Intent.createChooser(send,"invite member"))
                     }

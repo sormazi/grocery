@@ -19,9 +19,12 @@ internal interface ListDirectory {
 
 internal val Household.directory: ListDirectory get() = this
 
+internal const val INVITE_URL = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
+
 internal fun inviteCode(value: String): String? {
     val input=value.trim()
     val raw=when {
+        input.startsWith(INVITE_URL) -> input.removePrefix(INVITE_URL)
         input.startsWith("https://sormazi.github.io/grocery/join/") -> input.substringAfter("/join/")
         input.startsWith("grocerylist://join/") -> input.removePrefix("grocerylist://join/")
         else -> input

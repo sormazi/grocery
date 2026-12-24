@@ -13,6 +13,6 @@ Apply 202612240002_lists.sql after 1.15. The legacy RPC stays on the first membe
 
 For public email login configure a verified sender under Supabase Auth SMTP, set both confirmation and magic-link templates to include `{{ .Token }}`, then test a non-team inbox. Keep SMTP credentials on Supabase. Sign-in links remain a fallback.
 
-For verified HTTPS invitations, serve Android Digital Asset Links at https://sormazi.github.io/.well-known/assetlinks.json with the production app signing certificate for app.grocerylist.local. Host the join landing page and Apple association file before enabling HTTPS sharing. The pilot shares grocerylist://join/UUID. Only accept trusted links. Any recipient with an unused code can redeem it for 24 hours. Generating a new invite replaces the previous one.
+The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with an unused code can redeem it for 24 hours. Generating a new invite replaces the previous one.
 
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
