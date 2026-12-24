@@ -1,23 +1,16 @@
 package app.grocerylist.local
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
@@ -51,9 +45,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val charcoal = Color.Black
-private val ink = Color.White
-private val mono = FontFamily.Monospace
+internal val charcoal = Color.Black
+internal val ink = Color.White
+internal val mono = FontFamily.Monospace
 internal val pixel = FontFamily(Font(R.font.press_start))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
@@ -64,34 +58,75 @@ private val typography = Typography(
 
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
+    val context = LocalContext.current
+    val uiPrefs = remember { context.getSharedPreferences("grocery_ui", Context.MODE_PRIVATE) }
+    val entry = remember { onboardingEntry(app.walkthroughSeen, uiPrefs.getBoolean("v116WhatsNewSeen", false)) }
     var typing by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
-    var tourStep by rememberSaveable { mutableIntStateOf(if (app.walkthroughSeen) -1 else 0) }
+    var tourStep by rememberSaveable {
+        mutableIntStateOf(if (entry == OnboardingEntry.Tour) TOUR_START else TOUR_CLOSED)
+    }
+    var showWhatsNew by rememberSaveable { mutableStateOf(entry == OnboardingEntry.WhatsNew) }
     val tour = tourStep >= 0
-    val spotlight = tourStep in tourTitles.indices
     val targets = remember { mutableStateMapOf<Int, Rect>() }
     val listState = rememberLazyListState()
-    val closeTour = { app.finishWalkthrough(); tourStep = -1 }
-    val advanceTour: () -> Unit = { if (tourStep == 7) closeTour() else tourStep += 1 }
+    val markWhatsNewSeen = {
+        showWhatsNew = false
+        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).apply()
+    }
+    val closeTour = {
+        app.finishWalkthrough()
+        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).apply()
+        tourStep = TOUR_CLOSED
+    }
+    val advanceTour: () -> Unit = {
+        if (tourStep >= 0) {
+            val next = tourNext(tourStep, tourSteps.size)
+            if (next == TOUR_CLOSED) closeTour() else tourStep = next
+        }
+    }
+    val backTour: () -> Unit = {
+        if (tourStep >= 0) {
+            val previous = tourBack(tourStep)
+            if (previous == TOUR_CLOSED) closeTour() else tourStep = previous
+        }
+    }
     fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
-    BackHandler(enabled = spotlight) { if (tourStep == 0) closeTour() else tourStep-- }
-    LaunchedEffect(tourStep) { if (tourStep == 2) listState.scrollToItem(0) }
+    BackHandler(enabled = tour) { backTour() }
+    LaunchedEffect(tourStep) { if (tourStep == 0 || tourStep == 1) listState.scrollToItem(0) }
     var home by rememberSaveable { mutableStateOf(false) }
+    var homeLists by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var showLists by rememberSaveable { mutableStateOf(false) }
+    var inviteCandidate by rememberSaveable { mutableStateOf<String?>(null) }
+    var joinAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
+    val household = app.household
+    val directory = household.directory
+    val currentList = directory.activeList
+    val localOpen = app.items.count { !it.done }
     val (checked, active) = remember(app.items) { app.items.partition(Item::done) }
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
     LaunchedEffect(app.items.firstOrNull()?.id) { listState.scrollToItem(0) }
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(app.household.invite, tour) {
-        if (!tour && app.household.invite.isNotBlank()) home = true
+    LaunchedEffect(joinAfterSignIn, household.uid) {
+        val code = joinAfterSignIn ?: return@LaunchedEffect
+        if (household.uid != null && !household.busy) {
+            joinAfterSignIn = null
+            directory.acceptInvite(code)
+        }
+    }
+    LaunchedEffect(household.invite) {
+        if (household.invite.isBlank()) joinAfterSignIn = null
     }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
+            showLists = false
             home = false
-            tourStep = -1
+            homeLists = false
+            tourStep = TOUR_CLOSED
             editId = null
         }
     }
@@ -112,24 +147,60 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            if (home) Home(app) { home = false } else Box {
+            if (home) {
+                Home(
+                    app = app,
+                    listsVisible = homeLists,
+                    onListsVisibleChange = { homeLists = it },
+                    onClose = { home = false; homeLists = false },
+                    onReplayTour = {
+                        home = false
+                        homeLists = false
+                        markWhatsNewSeen()
+                        tourStep = TOUR_START
+                    },
+                    onReviewInvite = { inviteCandidate = it }
+                )
+            } else Box {
                 Column(
                     Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
-                        .then(if (spotlight) Modifier.clearAndSetSemantics {} else Modifier),
+                        .then(if (tour) Modifier.clearAndSetSemantics {} else Modifier),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("grocery", Modifier.weight(1f), color = ink, fontFamily = pixel, fontSize = 18.sp)
-                        Text("${app.items.count { !it.done }} open", style = MaterialTheme.typography.labelLarge)
+                        Text("$localOpen open", style = MaterialTheme.typography.labelLarge)
+                    }
+                    ActiveListSelector(currentList, onClick = { showLists = true })
+                    if (!tour && household.configured && household.invite.isNotBlank()) {
+                        TextButton(onClick = { inviteCandidate = household.invite }) {
+                            Text("> invited to a shared list · review")
+                        }
+                    }
+                    if (!tour && showWhatsNew) {
+                        WhatsNewBar(
+                            onShow = { markWhatsNewSeen(); tourStep = TOUR_START },
+                            onDismiss = { markWhatsNewSeen() }
+                        )
+                    }
+                    val householdStatus = when {
+                        household.busy -> "loading…"
+                        household.offline -> "offline · changes stay on this phone and sync later."
+                        household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE ->
+                            friendlyMessage(household.message)
+                        else -> ""
+                    }
+                    if (!tour && householdStatus.isNotBlank()) {
+                        Text(householdStatus, style = MaterialTheme.typography.bodyMedium)
                     }
                     Row(
-                        Modifier.background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
+                        Modifier.target(TARGET_ADD).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
                         TextField(
                             value = draft, onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).target(0).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
+                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { add() }),
                             colors = TextFieldDefaults.colors(
@@ -137,11 +208,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                             )
                         )
-                        IconButton(onClick = add, modifier = Modifier.target(4).semantics { contentDescription = "Add item" }) {
+                        IconButton(onClick = add, modifier = Modifier.semantics { contentDescription = "Add item" }) {
                             Text("+", color = ink, fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                            enabled = !app.sending, modifier = Modifier.target(1).semantics {
+                            enabled = !app.sending, modifier = Modifier.target(TARGET_MIC).semantics {
                                 contentDescription = if (app.currentVoice == null) "Dictate items" else "Stop recording"
                             }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
@@ -152,19 +223,24 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                     }
                     if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
-                    LazyColumn(Modifier.weight(1f), state = listState) {
-                        if (spotlight && active.isEmpty()) item {
-                            Text("[ ] milk · example", Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .target(2).padding(12.dp))
+                    LazyColumn(Modifier.weight(1f).target(TARGET_LIST), state = listState) {
+                        if (tour && tourStep == 1 && active.isEmpty()) item(key = "tour-demo") {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).target(TARGET_ITEM),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("[ ] milk · sample only", Modifier.padding(12.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                         }
-                        if (!spotlight && app.review.isNotEmpty()) item {
+                        if (!tour && app.review.isNotEmpty()) item {
                             Choices("> review", app.review, app::reviewItem)
                         }
                         fun androidx.compose.foundation.lazy.LazyListScope.rows(group: List<Item>) {
                             items(group, key = Item::id) { item ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(48.dp)
-                                        .then(if (active.firstOrNull()?.id == item.id) Modifier.target(2) else Modifier)
+                                        .then(if (active.firstOrNull()?.id == item.id) Modifier.target(TARGET_ITEM) else Modifier)
                                         .toggleable(
                                         value = item.done, role = Role.Checkbox, onValueChange = { app.toggle(item) }
                                     ).semantics {
@@ -205,26 +281,25 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                         }
                     }
-                    if (!tour && !typing && draft.isEmpty() && !showStores && editId == null &&
+                    if (!tour && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty() && !app.historyNotice) {
                         Restock(app)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { showStores = true }, modifier = Modifier.target(3)) { Text("stores (${app.stores.size})") }
-                        TextButton(onClick = { focus.clearFocus(); home = true }) { Text("home") }
-                        TextButton(onClick = { focus.clearFocus(force = true); tourStep = 0 }) { Text("how to use") }
+                        TextButton(onClick = { showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
+                            Text("stores (${app.stores.size})")
+                        }
+                        TextButton(onClick = { focus.clearFocus(); home = true }, modifier = Modifier.target(TARGET_SETTINGS)) {
+                            Text("settings")
+                        }
                         if (app.canUndo || app.undoTrip) TextButton(onClick = app::undo, enabled = !app.inventoryBusy) {
                             Text(if (app.undoTrip) "undo" else "undo add")
                         }
                     }
                 }
-                if (spotlight) {
-                    val target = targets[tourStep]?.let {
-                        if (tourStep == 0) targets[4]?.let { plus ->
-                            Rect(it.left, minOf(it.top, plus.top), plus.right, maxOf(it.bottom, plus.bottom))
-                        } ?: it else it
-                    }
-                    Spotlight(tourStep, target, closeTour, { tourStep-- }, advanceTour)
+                if (tour) {
+                    val current = tourSteps[tourStep.coerceIn(tourSteps.indices)]
+                    OnboardingOverlay(app, tourStep, targets[current.target], closeTour, backTour, advanceTour)
                 }
             }
         }
@@ -245,91 +320,55 @@ internal fun GroceryScreen(app: GroceryActivity) {
             )
         }
         if (showStores) StoreDialog(app) { showStores = false }
-        if (tourStep >= 4) PermissionTour(app, tourStep, closeTour, { tourStep-- }, advanceTour)
-    }
-}
-
-private val tourTitles = listOf("add an item", "dictate items", "check off a grocery", "save a store")
-private val tourCaptions = listOf(
-    "Type a grocery and tap + to add it.",
-    "Use mic for built-in dictation. Wispr can also insert a formatted list in the item field.",
-    "Tap [ ] when you pick up an item.",
-    "Save a store by address or coordinates. Grocery can remind you when you arrive."
-)
-
-@Composable
-private fun BoxScope.Spotlight(step: Int, target: Rect?, skip: () -> Unit, back: () -> Unit, next: () -> Unit) {
-    var overlayHeight by remember { mutableIntStateOf(0) }
-    val targetLow = (target?.center?.y ?: 0f) > overlayHeight / 2f
-    Canvas(Modifier.matchParentSize().onSizeChanged { overlayHeight = it.height }
-        .pointerInput(Unit) { detectTapGestures {} }) {
-        val shade = Color.Black.copy(alpha = .77f)
-        if (target == null || target.width <= 0 || target.height <= 0) drawRect(shade)
-        else {
-            val left = target.left.coerceIn(0f, size.width)
-            val right = target.right.coerceIn(left, size.width)
-            val top = target.top.coerceIn(0f, size.height)
-            val bottom = target.bottom.coerceIn(top, size.height)
-            drawRect(shade, size = Size(size.width, top))
-            drawRect(shade, Offset(0f, bottom), Size(size.width, size.height - bottom))
-            drawRect(shade, Offset(0f, top), Size(left, bottom - top))
-            drawRect(shade, Offset(right, top), Size(size.width - right, bottom - top))
-            drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(2.dp.toPx()))
+        if (showLists) {
+            ListSheet(
+                app = app,
+                activeOpen = localOpen,
+                onDismiss = { showLists = false },
+                onReviewInvite = { inviteCandidate = it },
+                onManageMembers = { showLists = false; home = true; homeLists = true },
+                onSignIn = { showLists = false; home = true; homeLists = true }
+            )
         }
-    }
-    Surface(
-        modifier = Modifier.align(if (targetLow) Alignment.TopCenter else Alignment.BottomCenter)
-            .safeDrawingPadding().padding(16.dp).widthIn(max = 440.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp), color = Color(0xFF161616)
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("${step + 1}/4 · ${tourTitles[step]}", Modifier.semantics { heading() })
-            Text(tourCaptions[step])
-            TourButtons(skip, back, next, step > 0)
+        inviteCandidate?.let { code ->
+            InviteDialog(
+                code = code,
+                signedIn = household.uid != null,
+                configured = household.configured,
+                busy = household.busy,
+                onConfirm = {
+                    inviteCandidate = null
+                    if (household.uid == null) {
+                        joinAfterSignIn = code
+                        directory.acceptInvite(code)
+                        home = true
+                        homeLists = true
+                    } else {
+                        directory.acceptInvite(code)
+                    }
+                },
+                onLater = { inviteCandidate = null },
+                onDismissInvite = {
+                    inviteCandidate = null
+                    joinAfterSignIn = null
+                    directory.dismissInvite()
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun TourButtons(skip: () -> Unit, back: () -> Unit, next: () -> Unit, canGoBack: Boolean, last: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = skip) { Text("skip") }
-        if (canGoBack) TextButton(onClick = back) { Text("back") }
-        TextButton(onClick = next) { Text(if (last) "finish" else "next") }
+private fun WhatsNewBar(onShow: () -> Unit, onDismiss: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "new in 1.16 · lists, temporary lists, invites, email sign-in",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        TextButton(onClick = onShow) { Text("show") }
+        TextButton(onClick = onDismiss) { Text("dismiss") }
     }
-}
-
-@Composable
-private fun PermissionTour(app: GroceryActivity, step: Int, skip: () -> Unit, back: () -> Unit, next: () -> Unit) {
-    val title = listOf("notifications", "precise location", "background location", "test arrival alert")[step - 4]
-    AlertDialog(onDismissRequest = skip, title = { Text(title) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (step) {
-                4 -> {
-                    Text("Show your unchecked groceries in an arrival notification.")
-                    Text(if (app.alertsEnabled) "enabled" else "missing")
-                    if (!app.alertsEnabled) TextButton(onClick = app::notificationSettings) { Text("allow notifications") }
-                }
-                5 -> {
-                    Text("Precise location helps Grocery detect when you reach a saved store.")
-                    Text(if (app.preciseEnabled) "enabled" else "missing")
-                    if (!app.preciseEnabled) TextButton(onClick = app::preciseLocationForTour) { Text("allow precise location") }
-                }
-                6 -> {
-                    Text("For alerts with the app closed, open Settings → Permissions → Location and choose Allow all the time.")
-                    Text(if (app.backgroundEnabled) "enabled" else "missing")
-                    if (!app.backgroundEnabled) TextButton(onClick = app::backgroundSettings) { Text("location settings") }
-                }
-                else -> {
-                    Text("Tap the sample notification to open your list.")
-                    TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
-                    Text("Optional: allow Store arrivals through Priority Do Not Disturb.")
-                    TextButton(onClick = app::prioritySettings) { Text("priority dnd settings") }
-                }
-            }
-            if (app.status.isNotEmpty()) Text(app.status)
-        }
-    }, confirmButton = { TourButtons(skip, back, next, true, last = step == 7) })
 }
 
 @Composable
@@ -520,10 +559,10 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
 private fun MemoryControls(app: GroceryActivity) {
     var erase by remember { mutableStateOf(false) }
     if (app.household.house != null) {
-        Text("shared history · managed in home")
+        Text("shared history · managed in settings")
         return
     }
-    Text("household memory")
+    Text("list history")
     Text("history stays on this phone. erasing keeps your list and home items. new activity starts a fresh history.")
     TextButton(onClick = {
         if (erase) app.eraseHistory()
@@ -532,27 +571,38 @@ private fun MemoryControls(app: GroceryActivity) {
 }
 
 @Composable
-private fun Home(app: GroceryActivity, close: () -> Unit) {
+private fun Home(
+    app: GroceryActivity,
+    listsVisible: Boolean,
+    onListsVisibleChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    onReplayTour: () -> Unit,
+    onReviewInvite: (String) -> Unit
+) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var showHousehold by rememberSaveable { mutableStateOf(app.household.invite.isNotBlank()) }
     BackHandler {
         when {
-            showHousehold -> showHousehold = false
+            listsVisible -> onListsVisibleChange(false)
             selected != null -> selected = null
-            else -> close()
+            else -> onClose()
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("home", Modifier.weight(1f), fontFamily = pixel, fontSize = 18.sp)
-            TextButton(onClick = { showHousehold = !showHousehold }) {
-                Text(if (showHousehold) "< inventory" else if (app.household.invite.isNotBlank()) "> household · invite" else "> household")
+            Text("settings", Modifier.weight(1f), fontFamily = pixel, fontSize = 18.sp)
+            TextButton(onClick = { onListsVisibleChange(!listsVisible) }) {
+                Text(
+                    if (listsVisible) "< inventory"
+                    else if (app.household.invite.isNotBlank()) "> lists · invite"
+                    else "> lists"
+                )
             }
-            TextButton(onClick = close) { Text("back") }
+            TextButton(onClick = onClose) { Text("back") }
         }
-        if (showHousehold) {
-            HouseholdScreen(app, Modifier.weight(1f))
+        if (listsVisible) {
+            HouseholdScreen(app, onReviewInvite, Modifier.weight(1f))
         } else {
+            TextButton(onClick = onReplayTour) { Text("> how to use") }
             if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
             LazyColumn(Modifier.weight(1f)) {
                 for (room in rooms) {
