@@ -22,6 +22,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="grocerylist" android:host="join" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="sormazi.github.io" android:pathPrefix="/grocery/join/" />
+            </intent-filter>
         </activity>
         <receiver android:name=".ArrivalReceiver" android:exported="false" />
         <receiver android:name=".RestoreReminders" android:exported="false">

@@ -104,8 +104,8 @@ internal class HouseApi(context:Context) {
         access=""
         expires=0
     }
-    fun rpc(command:String,house:String?,arg:String?=null,after:Long=0,ops:JSONArray=JSONArray()) =
-        post("/rest/v1/rpc/grocery",JSONObject().put("command",command).put("house",house)
+    fun rpc(command:String,house:String?,arg:String?=null,after:Long=0,ops:JSONArray=JSONArray(),options:JSONObject=JSONObject()) =
+        post("/rest/v1/rpc/grocery_v2",JSONObject().put("options",options).put("command",command).put("house",house)
             .put("arg",arg).put("after_seq",after).put("ops",ops),token())
 
     fun subscribe(house:String,changed:()->Unit,lost:()->Unit):WebSocket {

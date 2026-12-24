@@ -40,6 +40,8 @@ private const val PRECISE_HINT = "Allow precise location in Android settings for
 private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
 
 class GroceryActivity : ComponentActivity() {
+    internal lateinit var listFile: String
+        private set
     internal val household by lazy { Household(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
@@ -132,6 +134,7 @@ class GroceryActivity : ComponentActivity() {
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        listFile=Memory.activeFile(this)
         household.link(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
 
@@ -142,7 +145,7 @@ class GroceryActivity : ComponentActivity() {
         Memory.queue.execute {
             val initial = data.items
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial
                 if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
                 setContent { GroceryScreen(this) }
@@ -193,6 +196,7 @@ class GroceryActivity : ComponentActivity() {
         locationRequest?.cancel()
         discoveryLocationRequest?.cancel()
         stopObservingOneTimeStore?.invoke()
+        currentVoice?.cancelled=true
         super.onDestroy()
     }
 
@@ -267,7 +271,9 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {
-        val file=Memory.activeFile(this)
+        val file=listFile
+        if (file!=Memory.activeFile(this)) return
+        val temporary=household.activeList.temporary
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
@@ -280,12 +286,12 @@ class GroceryActivity : ComponentActivity() {
                         if (op!=null && file!="memory.db") db.enqueue(op)
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
-                    db.inventory() to memory.suggestions(open, System.currentTimeMillis(), started)
+                    db.inventory() to if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started)
                 }
             }
             val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "storage error · check list"
                     if (revision == request && restored != null) {
@@ -345,7 +351,7 @@ class GroceryActivity : ComponentActivity() {
         else {
             val changes = names.map { Change(Item(it), action, "suggestion") }
             Memory.queue.execute {
-                runCatching { Memory(applicationContext).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
+                runCatching { Memory(applicationContext,listFile).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
                     .onFailure { runOnUiThread { status = "feedback unavailable" } }
             }
         }
@@ -453,7 +459,7 @@ class GroceryActivity : ComponentActivity() {
         Thread {
             val result = runCatching { session.infer() }.getOrNull()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 currentVoice = null
                 sending = false
                 if (session.cancelled) return@runOnUiThread
@@ -535,7 +541,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun finishLookup(addresses: List<Address>) = runOnUiThread {
-        if (isDestroyed) return@runOnUiThread
+        if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
         saving = false
         matches = addresses.filter { it.hasLatitude() && it.hasLongitude() }.map {
             val label = (0..it.maxAddressLineIndex).mapNotNull(it::getAddressLine).joinToString(", ")
@@ -564,7 +570,7 @@ class GroceryActivity : ComponentActivity() {
         } else {
             lookupAddress(area.trim(), 1) { addresses ->
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
+                    if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                     val center = addresses.firstOrNull { it.hasLatitude() && it.hasLongitude() }
                     if (center == null) finishDiscovery("No area found. Try a city and state or a ZIP code.")
                     else loadDiscovery(center.latitude, center.longitude)
@@ -612,7 +618,7 @@ class GroceryActivity : ComponentActivity() {
         Thread {
             val result = runCatching { findNearbyStores(lat, lon, snapshot) }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 discoveryResults = result.getOrDefault(emptyList())
                 finishDiscovery(when {
                     result.isFailure -> "Store lookup unavailable. Try again or add a store below."

@@ -17,15 +17,23 @@ internal interface ListDirectory {
     fun deleteList()
 }
 
-// Core replaces this checkpoint adapter when the implementation lands.
-internal val Household.directory: ListDirectory get() = object : ListDirectory {
-    override val activeList = ListSummary(house, if (house == null) "personal" else "shared", false, ownerId)
-    override val lists = listOf(activeList)
-    private fun pending() { message = "list update pending" }
-    override fun selectList(id: String?) = pending()
-    override fun createList(name: String, temporary: Boolean) = pending()
-    override fun renameList(name: String) = pending()
-    override fun acceptInvite(linkOrCode: String) = pending()
-    override fun dismissInvite() { invite = "" }
-    override fun deleteList() = pending()
+internal val Household.directory: ListDirectory get() = this
+
+internal fun inviteCode(value: String): String? {
+    val input=value.trim()
+    val raw=when {
+        input.startsWith("https://sormazi.github.io/grocery/join/") -> input.substringAfter("/join/")
+        input.startsWith("grocerylist://join/") -> input.removePrefix("grocerylist://join/")
+        else -> input
+    }
+    return runCatching { java.util.UUID.fromString(raw).toString() }.getOrNull()
+        ?.takeIf { it.equals(raw, true) }
+}
+
+internal fun summaries(json: String): List<ListSummary> = buildList {
+    add(ListSummary(null, "personal", false, null))
+    org.json.JSONArray(json).objects().forEach {
+        add(ListSummary(it.getString("id"), it.getString("name"),
+            it.getBoolean("temporary"), it.getString("owner")))
+    }
 }

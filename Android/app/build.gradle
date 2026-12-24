@@ -10,8 +10,8 @@ android {
         applicationId 'app.grocerylist.local'
         minSdk 29
         targetSdk 35
-        versionCode 22
-        versionName '1.15'
+        versionCode 23
+        versionName '1.16'
         ['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY'].each { field ->
             def value = providers.gradleProperty(field).orElse(providers.environmentVariable(field)).getOrElse('')
             if (value && field == 'SUPABASE_URL' && !(value ==~ /https:\/\/[a-z0-9-]+\.supabase\.co/)) throw new GradleException('Invalid project URL')
