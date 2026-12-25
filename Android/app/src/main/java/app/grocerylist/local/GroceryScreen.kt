@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.sp
 private val charcoal = Color.Black
 private val ink = Color.White
 private val mono = FontFamily.Monospace
-private val pixel = FontFamily(Font(R.font.press_start))
+internal val pixel = FontFamily(Font(R.font.press_start))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
     bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
@@ -527,30 +527,44 @@ private fun MemoryControls(app: GroceryActivity) {
 @Composable
 private fun Home(app: GroceryActivity, close: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler { if (selected == null) close() else selected = null }
+    var showHousehold by rememberSaveable { mutableStateOf(false) }
+    BackHandler {
+        when {
+            showHousehold -> showHousehold = false
+            selected != null -> selected = null
+            else -> close()
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("home", Modifier.weight(1f), fontFamily = pixel, fontSize = 18.sp)
+            TextButton(onClick = { showHousehold = !showHousehold }) {
+                Text(if (showHousehold) "< inventory" else if (app.household.invite.isNotBlank()) "> household · invite" else "> household")
+            }
             TextButton(onClick = close) { Text("back") }
         }
-        if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
-        LazyColumn {
-            for (room in rooms) {
-                val group = app.stock.filter { it.room == room }
-                if (group.isEmpty()) continue
-                item { Text(room, Modifier.padding(vertical = 16.dp), fontFamily = pixel, fontSize = 11.sp) }
-                items(group, key = Stock::id) { entry ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        selected = if (selected == entry.id) null else entry.id
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry.name, Modifier.weight(1f))
-                        Text(entry.level)
+        if (showHousehold) {
+            HouseholdScreen(app, Modifier.weight(1f))
+        } else {
+            if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
+            LazyColumn(Modifier.weight(1f)) {
+                for (room in rooms) {
+                    val group = app.stock.filter { it.room == room }
+                    if (group.isEmpty()) continue
+                    item { Text(room, Modifier.padding(vertical = 16.dp), fontFamily = pixel, fontSize = 11.sp) }
+                    items(group, key = Stock::id) { entry ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                            selected = if (selected == entry.id) null else entry.id
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(entry.name, Modifier.weight(1f))
+                            Text(entry.level)
+                        }
+                        if (selected == entry.id) StockEditor(app, entry) { selected = null }
+                        if (entry.level != "have" && app.items.none { normalized(it.name) == entry.name }) {
+                            TextButton(onClick = { app.restock(entry.name) }) { Text("[+] add to list") }
+                        }
+                        HorizontalDivider(color = ink.copy(alpha = 0.12f))
                     }
-                    if (selected == entry.id) StockEditor(app, entry) { selected = null }
-                    if (entry.level != "have" && app.items.none { normalized(it.name) == entry.name }) {
-                        TextButton(onClick = { app.restock(entry.name) }) { Text("[+] add to list") }
-                    }
-                    HorizontalDivider(color = ink.copy(alpha = 0.12f))
                 }
             }
         }
