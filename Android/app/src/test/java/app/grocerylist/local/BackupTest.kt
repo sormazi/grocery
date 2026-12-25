@@ -203,6 +203,70 @@ class BackupTest {
         assertEquals(listOf("new"), edit { listItems() }.map { it.id })
     }
 
+    /** Six milk purchases in a backup, and checked milk on the list of a phone that has none in home. */
+    private fun milkArchive(): ByteArray {
+        Fixture.run {
+            raw(3) {
+                execSQL("INSERT INTO stock VALUES('s-milk','milk','kitchen','low')")
+                for (n in 0L..5L) event(1 + n, "m$n", "milk", "purchase", (100 + n * 7) * DAY, trip = "t$n", stock = "s-milk", value = "have")
+            }
+        }
+        return archive().also { wipe(); edit { saveList(listOf(typed)) } }
+    }
+    private val typed = Item("milk", true, "typed")
+    private fun milk() = edit { inventory() }.single { it.name == "milk" }
+
+    @Test fun confirmWithTheOldHomeListKeepsRestoredHistory() {
+        val content = milkArchive()
+        val shown = edit { inventory() }
+        restore(content)
+        val before = snap()
+        edit { assertThrows(IllegalStateException::class.java) { confirm(Trip("t", listOf(typed), shown)) } }
+        assertEquals(before, snap())
+        assertEquals("s-milk" to 6, milk().id to milk().count)
+        edit { confirm(Trip("t", listOf(typed), inventory())) }
+        assertEquals("s-milk" to 7, milk().id to milk().count)
+    }
+
+    @Test fun undoWithTheOldHomeListKeepsRestoredHistory() {
+        val content = milkArchive()
+        val trip = edit { Trip("t", listOf(typed), inventory()).also { confirm(it) } }
+        // The home item looks the same after this restore. Only its history grew.
+        restore(content)
+        val before = snap()
+        edit { assertThrows(IllegalStateException::class.java) { revert(trip) } }
+        assertEquals(before, snap())
+        assertEquals(7, milk().count)
+    }
+
+    @Test fun undoStopsWhenOtherHomeItemsOrMergesArrived() {
+        val trip = Trip("t", listOf(typed), emptyList())
+        for (sql in listOf("INSERT INTO stock VALUES('s-oats','oats','kitchen','have')",
+            "UPDATE stock SET level='out' WHERE id='typed'",
+            "INSERT INTO events(item_id,name,action,source,at_ms,trip_id,stock_id) VALUES('m0','milk','purchase','manual',1,'t0','typed')",
+            "INSERT INTO retired VALUES('stock','s-milk','typed')")) {
+            wipe()
+            edit { saveList(listOf(typed)); confirm(trip); execSQL(sql) }
+            val before = snap()
+            edit { assertThrows(sql, IllegalStateException::class.java) { revert(trip) } }
+            assertEquals(before, snap())
+        }
+    }
+
+    @Test fun ordinaryConfirmAndUndoStillWork() {
+        populated()
+        // One known item, one new one listed twice, and totals that went stale when history was erased.
+        edit { saveList(listOf(Item("milk", true, "a"), Item("jam", true, "b"), Item("Jam", true, "c"), Item("tea", false, "d"))) }
+        val before = contents()
+        val trip = edit { Trip("t", listItems(), inventory()) }
+        edit { confirm(trip) }
+        assertEquals(listOf("have" to 7, "have" to 1), listOf(milk(), edit { inventory() }.single { it.name == "jam" }).map { it.level to it.count })
+        edit { revert(trip) }
+        assertEquals(before, contents())
+        edit { delete("events", null, null); confirm(trip) }
+        assertEquals(1, milk().count)
+    }
+
     @Test fun wrongPhraseTamperingAndTruncation() {
         populated()
         val file = Archive.seal(archive(), phrase)

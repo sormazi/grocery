@@ -20,6 +20,7 @@ The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000
 2. Confirm re-checks that the database still equals the previewed state, applies in one transaction, verifies that all earlier rows are intact, then commits.
 3. Restore only adds. A row present here keeps this phone's version. A retired id stays removed. A same-named home item absorbs the archived one, and its purchases follow.
 4. On an empty phone row ids are kept exactly. Otherwise archived events are appended in order and identified by uid.
+5. Confirm purchases, undo and home edits wait from the start of a restore until its rows are on screen. `confirm` and `revert` also refuse to write when home differs from what the trip expects.
 
 A lost phrase cannot be recovered. Files saved before an erase still contain that history, and a new phone has no record of the erase unless a newer backup is restored first.
 

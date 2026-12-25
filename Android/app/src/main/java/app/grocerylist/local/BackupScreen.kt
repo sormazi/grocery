@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -25,7 +26,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
-/** Survives rotation and the document picker. The recovery phrase is never stored. */
+/** Survives rotation and the document picker. The recovery phrase lives in memory only, until the user leaves the screen. */
 internal class BackupModel(app: Application) : AndroidViewModel(app) {
     private val app get() = getApplication<Application>()
     private val prefs = app.getSharedPreferences("grocery_ui", 0)
@@ -38,6 +39,8 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         private set
     var last by mutableLongStateOf(prefs.getLong("lastBackup", 0))
         private set
+    var phrase by mutableStateOf("")
+    private var visit = 0
     /** Sealed bytes waiting for the user to pick where they go. */
     private var sealed: ByteArray? = null
     var askWhere by mutableStateOf(false)
@@ -51,8 +54,12 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     private var base: Snapshot? = null
     var restored by mutableIntStateOf(0)
         private set
+    /** From the start of a restore until the screen shows its rows. A failed restore changes nothing and clears it. */
+    var stale by mutableStateOf(false)
+        private set
+    fun reloaded() { if (busy != RESTORING) stale = false }
 
-    private fun <T> work(label: String, failure: String, body: () -> T, done: (T) -> Unit) {
+    private fun <T> work(label: String, failure: String, body: () -> T, failed: () -> Unit = {}, done: (T) -> Unit) {
         if (busy.isNotEmpty()) return
         busy = label
         message = ""
@@ -61,7 +68,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching(body)
             main.post {
                 busy = ""
-                result.onSuccess(done).onFailure { message = (it as? BackupError)?.display ?: failure }
+                result.onSuccess(done).onFailure { failed(); message = (it as? BackupError)?.display ?: failure }
             }
         }
     }
@@ -71,12 +78,26 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         Memory.queue.submit(Callable { Memory(app, "memory.db").use { it.writableDatabase.body() } }).get()
     } catch (e: ExecutionException) { throw e.cause ?: e }
 
-    fun seal(phrase: String) = work("locking backup…", "could not create a backup · try again", {
-        val snapshot = database { snapshot() }
-        val content = snapshot.encode(System.currentTimeMillis())
-        check(decodeSnapshot(content).first == snapshot)
-        Archive.seal(content, phrase)
-    }) { sealed = it; askWhere = true }
+    fun seal() {
+        val phrase = phrase
+        val started = visit
+        work("locking backup…", "could not create a backup · try again", {
+            val snapshot = database { snapshot() }
+            val content = snapshot.encode(System.currentTimeMillis())
+            check(decodeSnapshot(content).first == snapshot)
+            Archive.seal(content, phrase)
+        }) {
+            if (started == visit) { sealed = it; askWhere = true } else message = "backup not saved"
+        }
+    }
+
+    /** The user left the screen. A backup not yet handed to the picker would be out of date by the next visit. */
+    fun leave() {
+        visit++
+        phrase = ""
+        sealed = null
+        askWhere = false
+    }
 
     fun write(uri: Uri?) {
         val bytes = sealed
@@ -104,8 +125,9 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         }) { chosen = it }
     }
 
-    fun unlock(phrase: String) {
+    fun unlock() {
         val file = chosen ?: return
+        val phrase = phrase
         work("unlocking…", "could not read this backup", {
             val (snapshot, time) = decodeSnapshot(Archive.open(file, phrase))
             Triple(snapshot, time, database { previewRestore(snapshot) })
@@ -120,8 +142,10 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     fun confirm() {
         val from = archive ?: return
         val expected = base ?: return
+        if (busy.isNotEmpty()) return
         preview = null
-        work("restoring…", "nothing was changed · try again", { database { restore(from, expected) } }) {
+        stale = true
+        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected) } }, { stale = false }) {
             cancel()
             restored++
             message = "restored ${it.list} list items · ${it.home} home items · ${it.history} history entries"
@@ -137,12 +161,16 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() = worker.shutdown()
+
+    private companion object { const val RESTORING = "restoring…" }
 }
 
 @Composable
 internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, close: () -> Unit) {
-    // Not saveable: a phrase must not reach saved instance state.
-    var phrase by remember { mutableStateOf("") }
+    val activity = LocalActivity.current
+    DisposableEffect(model) {
+        onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
+    }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream"), model::write)
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::choose)
     LaunchedEffect(model.askWhere) {
@@ -157,7 +185,7 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
 
     @Composable fun note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
     @Composable fun phraseField() = OutlinedTextField(
-        phrase, { phrase = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("recovery phrase") },
+        model.phrase, { model.phrase = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("recovery phrase") },
         singleLine = true, enabled = idle,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
     )
@@ -185,16 +213,16 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
             note("enter the recovery phrase used for this backup.")
             phraseField()
             Row {
-                TextButton(enabled = idle && phrase.isNotBlank(), onClick = { model.unlock(phrase) }) { Text("> unlock & preview") }
+                TextButton(enabled = idle && model.phrase.isNotBlank(), onClick = model::unlock) { Text("> unlock & preview") }
                 TextButton(enabled = idle, onClick = model::cancel) { Text("cancel") }
             }
         } else {
             note("saves your personal list, home items and history in one locked file. shared lists, stores and device settings are not included.")
             note(if (model.last == 0L) "no backup saved from this phone yet." else "last backup ${date(model.last)}")
             phraseField()
-            TextButton(enabled = idle, onClick = { phrase = Archive.suggestPhrase() }) { Text("> suggest a phrase") }
+            TextButton(enabled = idle, onClick = { model.phrase = Archive.suggestPhrase() }) { Text("> suggest a phrase") }
             note("use ${Archive.MIN_PHRASE} or more characters. write it down away from this phone. without it nobody can open the backup.")
-            TextButton(enabled = idle && Archive.clean(phrase).length >= Archive.MIN_PHRASE, onClick = { model.seal(phrase) }) {
+            TextButton(enabled = idle && Archive.clean(model.phrase).length >= Archive.MIN_PHRASE, onClick = model::seal) {
                 Text("> save backup file")
             }
             HorizontalDivider()
