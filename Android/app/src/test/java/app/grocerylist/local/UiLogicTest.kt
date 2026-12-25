@@ -85,6 +85,7 @@ class UiLogicTest {
         for (input in listOf(
             id,
             "grocerylist://join/$id",
+            INVITE_URL + id,
             "https://sormazi.github.io/grocery/join/$id",
             "  ${id.uppercase()}  "
         )) {
@@ -109,7 +110,7 @@ class UiLogicTest {
         assertFalse(emailLooksValid("person@"))
         assertFalse(emailLooksValid("@example.com"))
         assertEquals(
-            "check your email for a sign-in link or code.",
+            "check your email for a sign-in code.",
             friendlyMessage(OTP_SENT_MESSAGE)
         )
         assertFalse(shouldOfferRetry(OTP_SENT_MESSAGE))

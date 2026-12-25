@@ -148,7 +148,7 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial
                 if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
-                setContent { GroceryScreen(this) }
+                setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
                 refreshMemory()
             }
         }

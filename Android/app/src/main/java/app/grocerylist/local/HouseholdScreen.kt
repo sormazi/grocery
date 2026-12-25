@@ -43,7 +43,7 @@ internal fun HouseholdScreen(
     val directory = household.directory
     val activeList = directory.activeList
     var email by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var showCodeEntry by rememberSaveable { mutableStateOf(false) }
     var confirmAction by rememberSaveable { mutableStateOf("") }
     var confirmArgument by rememberSaveable { mutableStateOf("") }
@@ -127,7 +127,7 @@ internal fun HouseholdScreen(
             )
         } else if (household.uid == null) {
             Text(
-                "sign in or recover your account with email. we'll send a sign-in link and code — no password needed.",
+                "we'll email you a one-time sign-in code.",
                 style = MaterialTheme.typography.bodyMedium
             )
             OutlinedTextField(
@@ -154,21 +154,22 @@ internal fun HouseholdScreen(
                 )
             }
             if (household.emailSent) {
-                Text("check your email for a sign-in link or code.", style = MaterialTheme.typography.bodyMedium)
+                Text("check your email for a sign-in code.", style = MaterialTheme.typography.bodyMedium)
             }
             if (!showCodeEntry && !household.emailSent) {
                 TextButton(enabled = !busy, onClick = { showCodeEntry = true }) {
-                    Text("> already have a code or link")
+                    Text("> already have a code")
                 }
             } else {
                 OutlinedTextField(
                     value = code,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     onValueChange = { code = it.trim().take(4096) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("code or email link") },
+                    label = { Text("email code") },
                     singleLine = true,
                     enabled = !busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { verifyCode() })
                 )
                 TextButton(enabled = emailValid && code.isNotBlank() && !busy, onClick = ::verifyCode) {

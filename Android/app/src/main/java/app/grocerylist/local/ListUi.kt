@@ -41,23 +41,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.UUID
 
-internal const val OTP_SENT_MESSAGE = "copy the link from your email and paste it here"
 
-internal fun parseInviteInput(value: String): String? {
-    val input = value.trim()
-    if (input.isEmpty()) return null
-    val raw = when {
-        input.startsWith("grocerylist://join/") -> input.removePrefix("grocerylist://join/")
-        input.startsWith("https://sormazi.github.io/grocery/join/") ->
-            input.removePrefix("https://sormazi.github.io/grocery/join/")
-        else -> input
-    }
-    if (raw.isEmpty() || raw.any { it == '/' || it == '?' || it == '#' || it.isWhitespace() }) return null
-    return runCatching { UUID.fromString(raw).toString() }.getOrNull()
-        ?.takeIf { it.equals(raw, true) }
-}
+internal const val OTP_SENT_MESSAGE = "check your email for a sign-in code."
+
+internal fun parseInviteInput(value: String): String? = inviteCode(value)
 
 internal fun validateListName(name: String): String? {
     val clean = name.trim()
@@ -80,7 +68,7 @@ internal fun listOpenCountText(list: ListSummary, active: Boolean, activeOpen: I
 
 internal fun friendlyMessage(message: String): String = when (message) {
     "" -> ""
-    OTP_SENT_MESSAGE -> "check your email for a sign-in link or code."
+    OTP_SENT_MESSAGE -> "check your email for a sign-in code."
     "sync pending changes first" -> "finish syncing changes before leaving or signing out."
     "remove members first" -> "remove other members first."
     else -> message
