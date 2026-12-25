@@ -12,6 +12,20 @@
 		5E0513776509B4496C50865A /* GroceryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */; };
 		97E1A11505242486E6C2B8CF /* PressStart2P-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E9B7A6158920677384D7D520 /* PressStart2P-Regular.ttf */; };
 		D04E386AFA5E4469EE380115 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE44650487C3A34CC1E6721B /* Foundation.framework */; };
+		5770203B72433880F043FD49 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88CD4B03DD0C0330DE86020E /* Models.swift */; };
+		7F4135251D63E9D6E28DE519 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CAF37925DE980CEDCAA37DD /* Storage.swift */; };
+		92D110815E9EF7A049086FA9 /* Replay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */; };
+		07F1B56A1A5A8F1D5349D170 /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D00320B9E4EF84AD354459 /* Account.swift */; };
+		E9A8E79F56453B8B950D3310 /* Grocery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E9F848AB05789346268B31 /* Grocery.swift */; };
+		D85F6333B637514DDB0CEF80 /* Household.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0EB2D832A287A2B96CC0FF5 /* Household.swift */; };
+		B9B0EB8FC121E07C369F6616 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88CD353AD1F49740D014E230 /* Stores.swift */; };
+		645E3F7BF38E2780244D1759 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79A6515A54282196C526E58 /* Voice.swift */; };
+		010A1717B1853D0CE9EC0F84 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D4866C027594DB806CDFFB7 /* Theme.swift */; };
+		6B044F3FC57CA157511CAC29 /* GroceryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8D5E49AFCA073F46AAB5625 /* GroceryScreen.swift */; };
+		668FD0B42A990DE4B90EFBB7 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE2E836E99590ED50FDD4C00 /* HomeView.swift */; };
+		1D47D3DCB897E37426710225 /* ListsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7077ADA08DB5046CA3214E1 /* ListsView.swift */; };
+		09F39D81D9514FFE8622B605 /* StoresView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21A3379EDDF0426BC73B6D72 /* StoresView.swift */; };
+		E15D48F2177B78CB4D6A77A7 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +36,21 @@
 		BE44650487C3A34CC1E6721B /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		C1E269F9CAFA854A2A370B3E /* Grocery.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Grocery.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E9B7A6158920677384D7D520 /* PressStart2P-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; path = "PressStart2P-Regular.ttf"; sourceTree = "<group>"; };
+		88CD4B03DD0C0330DE86020E /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		1CAF37925DE980CEDCAA37DD /* Storage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
+		FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Replay.swift; sourceTree = "<group>"; };
+		99D00320B9E4EF84AD354459 /* Account.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
+		28E9F848AB05789346268B31 /* Grocery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Grocery.swift; sourceTree = "<group>"; };
+		F0EB2D832A287A2B96CC0FF5 /* Household.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Household.swift; sourceTree = "<group>"; };
+		88CD353AD1F49740D014E230 /* Stores.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
+		F79A6515A54282196C526E58 /* Voice.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
+		9D4866C027594DB806CDFFB7 /* Theme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B8D5E49AFCA073F46AAB5625 /* GroceryScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroceryScreen.swift; sourceTree = "<group>"; };
+		EE2E836E99590ED50FDD4C00 /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		C7077ADA08DB5046CA3214E1 /* ListsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ListsView.swift; sourceTree = "<group>"; };
+		21A3379EDDF0426BC73B6D72 /* StoresView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StoresView.swift; sourceTree = "<group>"; };
+		13DAA3D2CF962EADBE5A0D6A /* Grocery.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Grocery.entitlements; sourceTree = "<group>"; };
+		4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +102,21 @@
 			isa = PBXGroup;
 			children = (
 				18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */,
+				88CD4B03DD0C0330DE86020E /* Models.swift */,
+				1CAF37925DE980CEDCAA37DD /* Storage.swift */,
+				FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */,
+				99D00320B9E4EF84AD354459 /* Account.swift */,
+				28E9F848AB05789346268B31 /* Grocery.swift */,
+				F0EB2D832A287A2B96CC0FF5 /* Household.swift */,
+				88CD353AD1F49740D014E230 /* Stores.swift */,
+				F79A6515A54282196C526E58 /* Voice.swift */,
+				9D4866C027594DB806CDFFB7 /* Theme.swift */,
+				B8D5E49AFCA073F46AAB5625 /* GroceryScreen.swift */,
+				EE2E836E99590ED50FDD4C00 /* HomeView.swift */,
+				C7077ADA08DB5046CA3214E1 /* ListsView.swift */,
+				21A3379EDDF0426BC73B6D72 /* StoresView.swift */,
+				13DAA3D2CF962EADBE5A0D6A /* Grocery.entitlements */,
+				4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */,
 				E9B7A6158920677384D7D520 /* PressStart2P-Regular.ttf */,
 				974D6C85B18A7CFDBC814984 /* OFL.txt */,
                 DE1CA0A323E744309ABC0012 /* arrival_ping.wav */,
@@ -142,6 +186,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				97E1A11505242486E6C2B8CF /* PressStart2P-Regular.ttf in Resources */,
+				E15D48F2177B78CB4D6A77A7 /* PrivacyInfo.xcprivacy in Resources */,
 				5414A9012C1FE418065CC51A /* OFL.txt in Resources */,
                 DE1CA0A323E744309ABC0011 /* arrival_ping.wav in Resources */,
 			);
@@ -155,6 +200,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				5E0513776509B4496C50865A /* GroceryApp.swift in Sources */,
+				5770203B72433880F043FD49 /* Models.swift in Sources */,
+				7F4135251D63E9D6E28DE519 /* Storage.swift in Sources */,
+				92D110815E9EF7A049086FA9 /* Replay.swift in Sources */,
+				07F1B56A1A5A8F1D5349D170 /* Account.swift in Sources */,
+				E9A8E79F56453B8B950D3310 /* Grocery.swift in Sources */,
+				D85F6333B637514DDB0CEF80 /* Household.swift in Sources */,
+				B9B0EB8FC121E07C369F6616 /* Stores.swift in Sources */,
+				645E3F7BF38E2780244D1759 /* Voice.swift in Sources */,
+				010A1717B1853D0CE9EC0F84 /* Theme.swift in Sources */,
+				6B044F3FC57CA157511CAC29 /* GroceryScreen.swift in Sources */,
+				668FD0B42A990DE4B90EFBB7 /* HomeView.swift in Sources */,
+				1D47D3DCB897E37426710225 /* ListsView.swift in Sources */,
+				09F39D81D9514FFE8622B605 /* StoresView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,12 +280,16 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 24;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Grocery/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Grocery/Grocery.entitlements;
+				GROCERY_SUPABASE_URL = "";
+				GROCERY_SUPABASE_PUBLISHABLE_KEY = "";
+				GROCERY_VOICE_URL = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.9;
+				MARKETING_VERSION = 1.16;
 				PRODUCT_BUNDLE_IDENTIFIER = app.grocerylist.local;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -303,12 +365,16 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 24;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Grocery/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Grocery/Grocery.entitlements;
+				GROCERY_SUPABASE_URL = "";
+				GROCERY_SUPABASE_PUBLISHABLE_KEY = "";
+				GROCERY_VOICE_URL = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.9;
+				MARKETING_VERSION = 1.16;
 				PRODUCT_BUNDLE_IDENTIFIER = app.grocerylist.local;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;

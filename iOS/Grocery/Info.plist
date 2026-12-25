@@ -11,6 +11,19 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>app.grocerylist.local</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>grocerylist</string></array>
+        </dict>
+    </array>
+    <key>GrocerySupabaseURL</key><string>$(GROCERY_SUPABASE_URL)</string>
+    <key>GrocerySupabasePublishableKey</key><string>$(GROCERY_SUPABASE_PUBLISHABLE_KEY)</string>
+    <key>GroceryVoiceURL</key><string>$(GROCERY_VOICE_URL)</string>
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
     <key>UILaunchScreen</key><dict/>
     <key>UISupportedInterfaceOrientations</key>
     <array><string>UIInterfaceOrientationPortrait</string></array>
@@ -24,9 +37,9 @@
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>UIAppFonts</key><array><string>PressStart2P-Regular.ttf</string></array>
-    <key>NSLocationWhenInUseUsageDescription</key><string>Save your current location as a store.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Save your current location as a store and find nearby stores.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Show your grocery list near saved stores while Grocery is closed.</string>
     <key>NSMicrophoneUsageDescription</key><string>Record short clips to transcribe your groceries.</string>
-    <key>NSSpeechRecognitionUsageDescription</key><string>Use the phone’s built-in speech recognition when a transcription relay is not configured.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Use the phone’s built-in speech recognition when the managed transcription service is unavailable.</string>
 </dict>
 </plist>
