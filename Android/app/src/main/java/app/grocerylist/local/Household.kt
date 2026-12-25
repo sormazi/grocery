@@ -1,0 +1,330 @@
+package app.grocerylist.local
+
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.*
+import okhttp3.WebSocket
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.Executors
+
+internal class Household(private val app:GroceryActivity) : ListDirectory {
+    private val prefs = app.getSharedPreferences("house",0)
+    private val api = HouseApi(app.applicationContext)
+    private val main = Handler(Looper.getMainLooper())
+    val configured get() = api.configured
+    var uid by mutableStateOf(prefs.getString("uid",null))
+    var house by mutableStateOf(prefs.getString("house",null))
+    var members by mutableStateOf(emptyList<Pair<String,String>>())
+    var ownerId by mutableStateOf<String?>(null)
+    val owner get() = uid!=null && uid==ownerId
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
+    var emailSent by mutableStateOf(false)
+    var offline by mutableStateOf(false)
+    private var lastRefresh = 0L
+    private var active = false
+    private var syncing = false
+    private var again = false
+    private var socket:WebSocket? = null
+    private var generation = 0
+    private var retry = 2000L
+    private val file get() = Memory.activeFile(app)
+    private val heartbeat = object:Runnable {
+        override fun run() {
+            if (socket == null) return
+            if (api.expires < System.currentTimeMillis()+90000 ||
+                socket?.send("""{"topic":"phoenix","event":"heartbeat","payload":{},"ref":"hb"}""") != true) {
+                disconnect()
+                sync()
+            } else main.postDelayed(this,25000)
+        }
+    }
+    companion object { private val network = Executors.newSingleThreadExecutor() }
+
+    fun resume() {
+        lastRefresh=0L
+        active = true
+        if (house!=null) sync()
+        if (uid!=null && !busy) run("status")
+    }
+
+    fun pause() {
+        active = false
+        disconnect()
+    }
+
+    private fun disconnect() {
+        generation++
+        socket?.cancel()
+        socket=null
+        main.removeCallbacks(heartbeat)
+    }
+
+    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]"))
+        private set
+    override val activeList get() = lists.firstOrNull { it.id==house }
+        ?: ListSummary(house,"shared list",false,ownerId)
+
+    override fun selectList(id:String?) {
+        if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
+    }
+    override fun createList(name:String,temporary:Boolean) = named("create",name,temporary)
+    override fun renameList(name:String) = named("rename",name,false)
+    private fun named(command:String,name:String,temporary:Boolean) {
+        val clean=name.trim()
+        if (clean.length !in 1..48 || clean.any { it.isISOControl() }) {
+            message="use 1–48 characters"
+            return
+        }
+        request(command,null,"",JSONObject().put("name",clean).put("temporary",temporary))
+    }
+    override fun deleteList() { if (owner) run("drop_list") }
+    override fun dismissInvite() {
+        invite=""
+        prefs.edit().remove("pendingInvite").apply()
+        app.intent.data=null
+    }
+    override fun acceptInvite(linkOrCode:String) {
+        val code=inviteCode(linkOrCode) ?: run { message="invalid invitation"; return }
+        invite=code
+        prefs.edit().putString("pendingInvite",code).apply()
+        if (uid!=null) run("join",code) else message="sign in to join"
+    }
+    fun link(intent: Intent) {
+        val uri=intent.dataString ?: return
+        if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
+        invite=inviteCode(uri) ?: return
+        prefs.edit().putString("pendingInvite",invite).apply()
+        intent.data=null
+    }
+
+    private fun cacheNames(user:String?) = app.databaseList().filter {
+        user!=null && it.startsWith("shared-$user-") && it.endsWith(".db")
+    }
+    private fun discard(files:List<String>) {
+        Memory.queue.execute { files.forEach { app.deleteDatabase(it) } }
+    }
+    private fun switch(next:String?, clear:Boolean) {
+        val oldFile=file
+        val editor=prefs.edit()
+        if (clear) {
+            discard(cacheNames(uid))
+            editor.clear()
+            lists=summaries("[]")
+            uid=null
+            emailSent=false
+            invite=""
+        }
+        editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
+        if (house==next && !clear) return
+        house=next
+        members=emptyList()
+        ownerId=activeList.ownerId
+        disconnect()
+        if (file!=oldFile) {
+            app.intent.data=null
+            app.backup.leave()
+            app.recreate()
+        }
+    }
+
+    fun run(command:String,arg:String?=null,email:String="") {
+        if (command=="create") return createList("shared list",false)
+        request(command,arg,email,JSONObject())
+    }
+
+    private fun request(command:String,arg:String?,email:String,options:JSONObject) {
+        if (busy || !configured) return
+        busy=true
+        message=""
+        val current=house
+        val local=file
+        val user=uid
+        network.execute {
+            val result=runCatching {
+                if (command in listOf("leave","drop_list","delete","logout")) {
+                    val files=if (command=="logout" || command=="delete") cacheNames(user) else listOf(local)
+                    if (files.any { path -> Memory(app.applicationContext,path).use { it.readableDatabase.pending().length()>0 } })
+                        throw AccountError("sync pending changes first")
+                }
+                when(command) {
+                    "otp" -> { api.otp(email); JSONObject() }
+                    "verify" -> {
+                        api.verify(email,arg!!.trim())
+                        api.rpc("status",null)
+                    }
+                    "logout" -> { api.logout(); JSONObject() }
+                    else -> api.rpc(command,current,arg,options=options)
+                }
+            }
+            main.post {
+                busy=false
+                if (app.isDestroyed || file!=local) return@post
+                result.onFailure {
+                    if (command=="verify" && prefs.getString("uid",null)!=null)
+                        uid=prefs.getString("uid",null)
+                    message=(it as? AccountError)?.display ?: "connection unavailable · retry"
+                    if (command=="status") offline=true
+                }.onSuccess { response ->
+                    if (command=="otp") { emailSent=true; message="check your email for a sign-in code."; return@onSuccess }
+                    if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
+                    uid=prefs.getString("uid",null)
+                    val directory=response.optJSONArray("lists")
+                    if (directory==null) { message="refresh lists"; return@onSuccess }
+                    offline=false
+                    val counts=lists.associate { it.id to it.unchecked }
+                    lists=summaries(directory.toString()).map { it.copy(unchecked=counts[it.id]) }
+                    prefs.edit().putString("lists",directory.toString()).apply()
+                    val allowed=lists.map { "shared-$uid-${it.id}.db" }.toSet()
+                    discard(cacheNames(uid).filterNot { it in allowed })
+                    val next=response.optString("house").ifEmpty { null }
+                    ownerId=response.optString("owner").ifEmpty { null }
+                    members=response.optJSONArray("members")?.objects().orEmpty().map {
+                        it.getString("id") to it.getString("name")
+                    }
+                    if (command=="join") dismissInvite()
+                    if (command=="invite" && !response.isNull("invite")) {
+                        val url=INVITE_URL+response.getString("invite")
+                        val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
+                        app.startActivity(Intent.createChooser(send,"invite member"))
+                    }
+                    switch(next,false)
+                    if (next==current) refreshInactive()
+                }
+            }
+        }
+    }
+
+    private fun refreshInactive() {
+        val user=uid ?: return
+        val current=house
+        val snapshot=lists
+        val epoch=generation
+        val now=android.os.SystemClock.elapsedRealtime()
+        val refresh=lastRefresh==0L || now-lastRefresh>60000
+        if (refresh) lastRefresh=now
+        snapshot.forEach { entry ->
+            val id=entry.id
+            val path=if (id==null) "memory.db" else "shared-$user-$id.db"
+            fun count() {
+                Memory.queue.execute {
+                    val n=runCatching { Memory(app.applicationContext,path).use {
+                        it.readableDatabase.listItems().count { row -> !row.done }
+                    } }.getOrNull() ?: return@execute
+                    main.post { if (generation==epoch && uid==user)
+                        lists=lists.map { if (it.id==id) it.copy(unchecked=n) else it } }
+                }
+            }
+            if (!refresh || id==null || id==current) { count(); return@forEach }
+            network.execute {
+                if (prefs.getString("uid",null)!=user || file!=app.listFile || app.isDestroyed) return@execute
+                runCatching {
+                    Memory(app.applicationContext,path).use {
+                        val db=it.writableDatabase
+                        do {
+                            if (file!=app.listFile || app.isDestroyed) return@use
+                            val response=api.rpc("sync",id,after=db.cursor(),ops=db.pending())
+                            if (!response.has("house")) {
+                                main.post { if (generation==epoch && !busy) run("status") }
+                                return@use
+                            }
+                            db.beginTransaction()
+                            try {
+                                db.receive(response.getJSONArray("changes"))
+                                db.setTransactionSuccessful()
+                            } finally { db.endTransaction() }
+                        } while (db.cursor()<response.getLong("revision") || db.pending().length()>0)
+                        count()
+                    }
+                }
+            }
+        }
+    }
+
+    fun sync() {
+        if (file!=app.listFile) return
+        val current=house ?: return
+        if (!active || app.isDestroyed) return
+        if (syncing) { again=true; return }
+        syncing=true
+        val local=file
+        val epoch=generation
+        Memory.queue.execute {
+            val snapshot=runCatching { Memory(app.applicationContext,local).use {
+                it.readableDatabase.cursor() to it.readableDatabase.pending()
+            } }
+            network.execute {
+                val result=runCatching {
+                    val (cursor,pending)=snapshot.getOrThrow()
+                    val response=api.rpc("sync",current,after=cursor,ops=pending)
+                    if (response.has("house") && socket==null && epoch==generation) {
+                        val ws=api.subscribe(current,{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
+                            main.post { if (generation==epoch) { disconnect(); reconnect() } }
+                        })
+                        main.post {
+                            if (epoch==generation && active) {
+                                socket=ws
+                                main.postDelayed(heartbeat,25000)
+                            } else ws.cancel()
+                        }
+                    }
+                    response
+                }
+                main.post {
+                    if (app.isDestroyed || local!=file) { syncing=false; return@post }
+                    val response=result.getOrNull()
+                    if (response==null) {
+                        syncing=false
+                        if (result.exceptionOrNull() is AccountError) message=(result.exceptionOrNull() as AccountError).display
+                        reconnect()
+                    } else if (!response.has("house")) {
+                        syncing=false
+                        discard(listOf(local))
+                        switch(null,false)
+                    } else {
+                        val changes=response.getJSONArray("changes")
+                        val revision=app.revision
+                        Memory.queue.execute {
+                            val apply=runCatching {
+                                Memory(app.applicationContext,local).use {
+                                    val db=it.writableDatabase
+                                    db.beginTransaction()
+                                    try {
+                                        val changed=db.receive(changes)
+                                        val value=if (changed) db.listItems() else null
+                                        val more=db.cursor()<response.getLong("revision") || db.pending().length()>0
+                                        db.setTransactionSuccessful()
+                                        value to more
+                                    } finally { db.endTransaction() }
+                                }
+                            }
+                            main.post finish@{
+                                syncing=false
+                                if (app.isDestroyed || local!=file) return@finish
+                                apply.onSuccess { (list,more) ->
+                                    offline=false
+                                    retry=2000
+                                    if (list!=null) app.remote(list,revision)
+                                    val repeat=again || more
+                                    again=false
+                                    if (repeat) sync()
+                                }.onFailure { message="sync failed"; reconnect() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun reconnect() {
+        offline=true
+        val epoch=generation
+        if (active) main.postDelayed({ if (active && generation==epoch) sync() },retry)
+        retry=minOf(60000L,retry*2)
+    }
+}

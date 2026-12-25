@@ -46,6 +46,12 @@ internal fun SQLiteDatabase.saveList(items: List<Item>) {
     }
 }
 
+/** Rows the screen had not loaded yet, such as a restore that just committed, are kept below. */
+internal fun SQLiteDatabase.savePersonal(shown: Set<String>, value: List<Item>) {
+    val known = shown + value.map(Item::id)
+    saveList(value + listItems().filter { it.id !in known })
+}
+
 internal fun SQLiteDatabase.listItems() = rawQuery("SELECT name,done,id FROM checklist ORDER BY rowid",null).use {
     buildList { while (it.moveToNext()) add(Item(it.getString(0),it.getInt(1)!=0,it.getString(2))) }
 }
@@ -58,7 +64,7 @@ internal fun SQLiteDatabase.inventory() = rawQuery("""
         it.getString(3),it.getInt(4),it.getLong(5))) }
 }
 
-private fun SQLiteDatabase.putStock(s: Stock) {
+internal fun SQLiteDatabase.putStock(s: Stock) {
     execSQL("INSERT OR REPLACE INTO stock(id,name,room,level) VALUES(?,?,?,?)",
         arrayOf(s.id,s.name,s.room,s.level))
 }
@@ -69,14 +75,19 @@ private fun SQLiteDatabase.event(s: Stock, action: String, previous: String?, va
         VALUES(?,?,?,'manual',?,?,?,?,?)""", arrayOf<Any?>(item,s.name,action,now,previous,trip,s.id,value))
 }
 
+/** Home items without their purchase totals, so an erased history does not count as a changed item. */
+private fun Iterable<Stock>.rows() = map { it.copy(count = 0, last = 0) }.toSet()
+
 internal fun SQLiteDatabase.confirm(trip: Trip) {
     check(listItems() == trip.before)
+    // The screen can be behind the database. Replacing an item it never showed would orphan its purchases.
+    check(inventory().rows() == trip.stock.rows())
     val now = System.currentTimeMillis()
     val old = trip.stock.associateBy { it.name }
     for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
         val name = normalized(item.name)
         val prior = old[name]
-        val stock = prior?.copy(level="have") ?: Stock(UUID.randomUUID().toString(),name,roomFor(name),"have")
+        val stock = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
         // v1.12 allowed confirming while the checked row stayed on the list.
         val confirmed = rawQuery("""SELECT action FROM events WHERE item_id=? AND action IN ('purchase','check')
             ORDER BY id DESC LIMIT 1""", arrayOf(item.id)).use { it.moveToFirst() && it.getString(0)=="purchase" }
@@ -87,10 +98,26 @@ internal fun SQLiteDatabase.confirm(trip: Trip) {
     saveList(trip.before.filterNot(Item::done))
 }
 
+private fun SQLiteDatabase.has(sql: String, vararg args: String) = rawQuery(sql, args).use { it.moveToFirst() }
+
 internal fun SQLiteDatabase.revert(trip: Trip) {
     check(listItems() == trip.before.filterNot(Item::done))
-    delete("events","trip_id=?",arrayOf(trip.id))
     val old = trip.stock.associateBy { it.name }
+    // Exactly what confirm left behind. Anything else arrived later and is not this trip's to undo.
+    val expected = trip.stock.associateByTo(mutableMapOf(), Stock::name)
+    val merges = has("SELECT 1 FROM sqlite_master WHERE type='table' AND name='retired'")
+    for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
+        val name = normalized(item.name)
+        val stock = old[name]?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
+        if (!has("SELECT 1 FROM events WHERE trip_id=? AND stock_id=? AND action='purchase'", trip.id, stock.id)) continue
+        expected[name] = stock
+        if (name in old) continue
+        // Undo deletes this item, so it must not hold restored history or stand in for a restored item.
+        check(!has("SELECT 1 FROM events WHERE stock_id=? AND trip_id IS NOT ?", stock.id, trip.id))
+        check(!merges || !has("SELECT 1 FROM retired WHERE kind='stock' AND target=?", stock.id))
+    }
+    check(inventory().rows() == expected.values.rows())
+    delete("events","trip_id=?",arrayOf(trip.id))
     for (item in trip.before.filter { it.done }) {
         val name = normalized(item.name)
         old[name]?.let { putStock(it) } ?: delete("stock","name=?",arrayOf(name))
