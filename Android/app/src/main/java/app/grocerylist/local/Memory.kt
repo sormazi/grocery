@@ -10,7 +10,7 @@ internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\
 internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
-    SQLiteOpenHelper(context, file, null, 3) {
+    SQLiteOpenHelper(context, file, null, 4) {
     companion object {
         fun activeFile(context: Context) = context.getSharedPreferences("house",0)
             .getString("file",null) ?: "memory.db"
@@ -23,7 +23,7 @@ internal class Memory(private val context: Context, private val file:String = ac
             action TEXT NOT NULL, source TEXT NOT NULL, at_ms INTEGER NOT NULL, previous TEXT)""")
         db.execSQL("""CREATE UNIQUE INDEX once_per_item ON events(item_id,action)
             WHERE action IN ('add','undo','delete','accept')""")
-        onUpgrade(db,1,3)
+        onUpgrade(db,1,4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -34,6 +34,8 @@ internal class Memory(private val context: Context, private val file:String = ac
         if (old < 3) {
             db.execSQL("CREATE TABLE journal(op TEXT PRIMARY KEY,seq INTEGER UNIQUE,actor TEXT,payload TEXT NOT NULL)")
         }
+        // Shared caches are rebuilt from their journal and are never backed up.
+        if (old < 4 && file == "memory.db") db.protectHistory()
     }
 
     override fun onOpen(db: SQLiteDatabase) {

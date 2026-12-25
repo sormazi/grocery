@@ -113,9 +113,23 @@ internal class Reminders(private val context: Context) {
     }
 
     fun notify(store: Store, items: List<Item>): Boolean {
-        val names = items.filterNot(Item::done).map(Item::name)
+        val prefs=context.getSharedPreferences("house",0)
+        val uid=prefs.getString("uid",null)
+        val active=prefs.getString("house",null)
+        val entries=summaries(prefs.getString("lists",null) ?: "[]").toMutableList()
+        if (entries.none { it.id==active }) entries.add(ListSummary(active,"shared list",false,null))
+        val names=linkedMapOf<String,MutableSet<String>>()
+        entries.sortedByDescending { it.id==active }.forEach { entry ->
+            val path=entry.id?.let { "shared-$uid-$it.db" } ?: "memory.db"
+            val rows=if (entry.id==active) items else if (context.getDatabasePath(path).exists())
+                runCatching { Memory(context,path).use { it.readableDatabase.listItems() } }.getOrDefault(emptyList())
+                else emptyList()
+            rows.filterNot(Item::done).forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
+        }
         if (names.isEmpty()) return false
-        return post(store.id, 1, "${store.name} · ${names.size} open", names)
+        return post(store.id, 1, "${store.name} · ${names.size} open", names.map { (name,lists) ->
+            if (entries.size==1) name else "$name · ${lists.joinToString()}"
+        })
     }
 
     fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))

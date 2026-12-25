@@ -23,6 +23,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,8 @@ private const val PRECISE_HINT = "Allow precise location in Android settings for
 private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
 
 class GroceryActivity : ComponentActivity() {
+    internal lateinit var listFile: String
+        private set
     internal val household by lazy { Household(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
@@ -132,6 +135,7 @@ class GroceryActivity : ComponentActivity() {
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        listFile=Memory.activeFile(this)
         household.link(intent)
         if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
 
@@ -142,10 +146,10 @@ class GroceryActivity : ComponentActivity() {
         Memory.queue.execute {
             val initial = data.items
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial
                 if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
-                setContent { GroceryScreen(this) }
+                setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
                 refreshMemory()
             }
         }
@@ -171,7 +175,7 @@ class GroceryActivity : ComponentActivity() {
             reminders.allowPriority()
         }
         refreshReminderPermissions()
-        if (!inventoryBusy) refreshMemory()
+        if (backup.stale) reloadPersonal() else if (!saveBusy) refreshMemory()
         registerSavedStores()
     }
 
@@ -193,6 +197,7 @@ class GroceryActivity : ComponentActivity() {
         locationRequest?.cancel()
         discoveryLocationRequest?.cancel()
         stopObservingOneTimeStore?.invoke()
+        currentVoice?.cancelled=true
         super.onDestroy()
     }
 
@@ -216,10 +221,38 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory()
     }
 
+    internal val backup by viewModels<BackupModel>()
+
+    private var reloading = false
+    /** Shows personal rows written by a restore, then lets home items change again. Shared lists are unaffected. */
+    internal fun reloadPersonal() {
+        if (listFile != "memory.db") return backup.reloaded()
+        if (reloading) return
+        reloading = true
+        val request = ++revision
+        Memory.queue.execute {
+            val fresh = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.run { listItems() to inventory() } } }
+            runOnUiThread {
+                reloading = false
+                if (isDestroyed || listFile != Memory.activeFile(this)) return@runOnUiThread
+                // A list edit made meanwhile is already saved. Read again so the screen has both.
+                if (request != revision) return@runOnUiThread reloadPersonal()
+                fresh.onSuccess { (list, home) ->
+                    items = list
+                    stock = home
+                    trip = null
+                    canUndo = list.any { it.id in addedIds }
+                    backup.reloaded()
+                    refreshMemory()
+                }.onFailure { status = "storage error · reopen grocery" }
+            }
+        }
+    }
+
     internal fun importPersonal(preview:PersonalImportPreview) {
         val target=Memory.activeFile(this)
         if (target=="memory.db" || preview.file!=target) return
-        inventoryBusy=true
+        saveBusy=true
         val expected=revision
         Memory.queue.execute {
             val result=runCatching {
@@ -239,7 +272,7 @@ class GroceryActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if (!isDestroyed && target==Memory.activeFile(this)) {
-                    inventoryBusy=false
+                    saveBusy=false
                     result.onSuccess { remote(it,expected); household.sync(); household.message="personal items copied" }
                         .onFailure { household.message="list may have changed · preview again" }
                 }
@@ -251,8 +284,9 @@ class GroceryActivity : ComponentActivity() {
         private set
     private var trip by mutableStateOf<Trip?>(null)
     internal val undoTrip get() = trip != null
-    internal var inventoryBusy by mutableStateOf(true)
-        private set
+    private var saveBusy by mutableStateOf(true)
+    /** Also true from the start of a restore until its rows are on screen, so nothing acts on the old home list. */
+    internal val inventoryBusy get() = saveBusy || (backup.stale && listFile == "memory.db")
 
     internal fun acknowledgeHistory() {
         getPreferences(MODE_PRIVATE).edit().putBoolean("historyNoticeSeen", true).apply()
@@ -267,7 +301,9 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {
-        val file=Memory.activeFile(this)
+        val file=listFile
+        if (file!=Memory.activeFile(this)) return
+        val temporary=household.activeList.temporary
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
@@ -280,23 +316,26 @@ class GroceryActivity : ComponentActivity() {
                         if (op!=null && file!="memory.db") db.enqueue(op)
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
-                    db.inventory() to memory.suggestions(open, System.currentTimeMillis(), started)
+                    db.inventory() to if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started)
                 }
             }
-            val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
+            val restored = if (result.isFailure) runCatching {
+                Memory(applicationContext,file).use { it.readableDatabase.run { listItems() to inventory() } }
+            }.getOrNull() else null
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "storage error · check list"
                     if (revision == request && restored != null) {
-                        items = restored
+                        items = restored.first
+                        stock = restored.second
                         canUndo = items.any { it.id in addedIds }
                     }
                     trip = null
                 }
                 if (op!=null && result.isSuccess && file==Memory.activeFile(this)) household.sync()
                 if (request == revision) {
-                    inventoryBusy = false
+                    saveBusy = false
                     result.onSuccess { (home, due) -> stock = home; suggestions = due }
                 }
             }
@@ -307,7 +346,7 @@ class GroceryActivity : ComponentActivity() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
-        inventoryBusy = true
+        saveBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
         val buy=operation("buy").put("id",batch.id).put("rows",JSONArray(batch.before.filter(Item::done).map { it.json() }))
@@ -316,7 +355,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
-        inventoryBusy = true
+        saveBusy = true
         trip = null
         val edit=operation("stock").put("stock",old.id)
         if (new!=null) {
@@ -345,7 +384,7 @@ class GroceryActivity : ComponentActivity() {
         else {
             val changes = names.map { Change(Item(it), action, "suggestion") }
             Memory.queue.execute {
-                runCatching { Memory(applicationContext).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
+                runCatching { Memory(applicationContext,listFile).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
                     .onFailure { runOnUiThread { status = "feedback unavailable" } }
             }
         }
@@ -371,9 +410,9 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun undo() {
+        if (inventoryBusy) return
         trip?.let { batch ->
-            if (inventoryBusy) return
-            inventoryBusy = true
+            saveBusy = true
             trip = null
             items = batch.before
             canUndo = items.any { it.id in addedIds }
@@ -404,6 +443,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun update(value: List<Item>, changes: List<Change>) {
+        val shown = items.map(Item::id).toSet()
         trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
@@ -415,7 +455,7 @@ class GroceryActivity : ComponentActivity() {
                 state.list.addAll(listItems())
                 state.apply(listOperation(changes),null)
                 saveList(state.list)
-            } else saveList(value)
+            } else savePersonal(shown, value)
             recordChanges(changes, time)
         }
     }
@@ -453,7 +493,7 @@ class GroceryActivity : ComponentActivity() {
         Thread {
             val result = runCatching { session.infer() }.getOrNull()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 currentVoice = null
                 sending = false
                 if (session.cancelled) return@runOnUiThread
@@ -535,7 +575,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun finishLookup(addresses: List<Address>) = runOnUiThread {
-        if (isDestroyed) return@runOnUiThread
+        if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
         saving = false
         matches = addresses.filter { it.hasLatitude() && it.hasLongitude() }.map {
             val label = (0..it.maxAddressLineIndex).mapNotNull(it::getAddressLine).joinToString(", ")
@@ -564,7 +604,7 @@ class GroceryActivity : ComponentActivity() {
         } else {
             lookupAddress(area.trim(), 1) { addresses ->
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
+                    if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                     val center = addresses.firstOrNull { it.hasLatitude() && it.hasLongitude() }
                     if (center == null) finishDiscovery("No area found. Try a city and state or a ZIP code.")
                     else loadDiscovery(center.latitude, center.longitude)
@@ -612,7 +652,7 @@ class GroceryActivity : ComponentActivity() {
         Thread {
             val result = runCatching { findNearbyStores(lat, lon, snapshot) }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 discoveryResults = result.getOrDefault(emptyList())
                 finishDiscovery(when {
                     result.isFailure -> "Store lookup unavailable. Try again or add a store below."
