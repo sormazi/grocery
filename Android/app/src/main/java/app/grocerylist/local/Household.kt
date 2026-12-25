@@ -127,6 +127,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         disconnect()
         if (file!=oldFile) {
             app.intent.data=null
+            app.backup.leave()
             app.recreate()
         }
     }
@@ -169,7 +170,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                     if (command=="status") offline=true
                 }.onSuccess { response ->
-                    if (command=="otp") { emailSent=true; message="copy the link from your email and paste it here"; return@onSuccess }
+                    if (command=="otp") { emailSent=true; message="check your email for a sign-in code."; return@onSuccess }
                     if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val directory=response.optJSONArray("lists")
