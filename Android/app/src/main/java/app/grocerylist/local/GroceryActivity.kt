@@ -23,6 +23,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -174,7 +175,7 @@ class GroceryActivity : ComponentActivity() {
             reminders.allowPriority()
         }
         refreshReminderPermissions()
-        if (!inventoryBusy) refreshMemory()
+        if (backup.stale) reloadPersonal() else if (!saveBusy) refreshMemory()
         registerSavedStores()
     }
 
@@ -220,10 +221,38 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory()
     }
 
+    internal val backup by viewModels<BackupModel>()
+
+    private var reloading = false
+    /** Shows personal rows written by a restore, then lets home items change again. Shared lists are unaffected. */
+    internal fun reloadPersonal() {
+        if (listFile != "memory.db") return backup.reloaded()
+        if (reloading) return
+        reloading = true
+        val request = ++revision
+        Memory.queue.execute {
+            val fresh = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.run { listItems() to inventory() } } }
+            runOnUiThread {
+                reloading = false
+                if (isDestroyed || listFile != Memory.activeFile(this)) return@runOnUiThread
+                // A list edit made meanwhile is already saved. Read again so the screen has both.
+                if (request != revision) return@runOnUiThread reloadPersonal()
+                fresh.onSuccess { (list, home) ->
+                    items = list
+                    stock = home
+                    trip = null
+                    canUndo = list.any { it.id in addedIds }
+                    backup.reloaded()
+                    refreshMemory()
+                }.onFailure { status = "storage error · reopen grocery" }
+            }
+        }
+    }
+
     internal fun importPersonal(preview:PersonalImportPreview) {
         val target=Memory.activeFile(this)
         if (target=="memory.db" || preview.file!=target) return
-        inventoryBusy=true
+        saveBusy=true
         val expected=revision
         Memory.queue.execute {
             val result=runCatching {
@@ -243,7 +272,7 @@ class GroceryActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if (!isDestroyed && target==Memory.activeFile(this)) {
-                    inventoryBusy=false
+                    saveBusy=false
                     result.onSuccess { remote(it,expected); household.sync(); household.message="personal items copied" }
                         .onFailure { household.message="list may have changed · preview again" }
                 }
@@ -255,8 +284,9 @@ class GroceryActivity : ComponentActivity() {
         private set
     private var trip by mutableStateOf<Trip?>(null)
     internal val undoTrip get() = trip != null
-    internal var inventoryBusy by mutableStateOf(true)
-        private set
+    private var saveBusy by mutableStateOf(true)
+    /** Also true from the start of a restore until its rows are on screen, so nothing acts on the old home list. */
+    internal val inventoryBusy get() = saveBusy || (backup.stale && listFile == "memory.db")
 
     internal fun acknowledgeHistory() {
         getPreferences(MODE_PRIVATE).edit().putBoolean("historyNoticeSeen", true).apply()
@@ -289,20 +319,23 @@ class GroceryActivity : ComponentActivity() {
                     db.inventory() to if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started)
                 }
             }
-            val restored = if (result.isFailure) runCatching { data.items }.getOrNull() else null
+            val restored = if (result.isFailure) runCatching {
+                Memory(applicationContext,file).use { it.readableDatabase.run { listItems() to inventory() } }
+            }.getOrNull() else null
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "storage error · check list"
                     if (revision == request && restored != null) {
-                        items = restored
+                        items = restored.first
+                        stock = restored.second
                         canUndo = items.any { it.id in addedIds }
                     }
                     trip = null
                 }
                 if (op!=null && result.isSuccess && file==Memory.activeFile(this)) household.sync()
                 if (request == revision) {
-                    inventoryBusy = false
+                    saveBusy = false
                     result.onSuccess { (home, due) -> stock = home; suggestions = due }
                 }
             }
@@ -313,7 +346,7 @@ class GroceryActivity : ComponentActivity() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
-        inventoryBusy = true
+        saveBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
         val buy=operation("buy").put("id",batch.id).put("rows",JSONArray(batch.before.filter(Item::done).map { it.json() }))
@@ -322,7 +355,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
-        inventoryBusy = true
+        saveBusy = true
         trip = null
         val edit=operation("stock").put("stock",old.id)
         if (new!=null) {
@@ -377,9 +410,9 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun undo() {
+        if (inventoryBusy) return
         trip?.let { batch ->
-            if (inventoryBusy) return
-            inventoryBusy = true
+            saveBusy = true
             trip = null
             items = batch.before
             canUndo = items.any { it.id in addedIds }
@@ -410,6 +443,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun update(value: List<Item>, changes: List<Change>) {
+        val shown = items.map(Item::id).toSet()
         trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
@@ -421,7 +455,7 @@ class GroceryActivity : ComponentActivity() {
                 state.list.addAll(listItems())
                 state.apply(listOperation(changes),null)
                 saveList(state.list)
-            } else saveList(value)
+            } else savePersonal(shown, value)
             recordChanges(changes, time)
         }
     }

@@ -127,6 +127,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         disconnect()
         if (file!=oldFile) {
             app.intent.data=null
+            app.backup.leave()
             app.recreate()
         }
     }
