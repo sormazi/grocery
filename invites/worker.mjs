@@ -32,7 +32,7 @@ export default {
 <title>grocery · list invitation</title>
 <style>body{background:#000;color:#fff;font:16px/1.6 monospace;max-width:30rem;margin:14vh auto;padding:1.5rem}code{display:block;user-select:all;overflow-wrap:anywhere;border:1px solid #777;padding:1rem}p{color:#ccc}</style>
 <h1>grocery</h1><h2>&gt; shared list invite</h2>
-<p>copy this code. open grocery, go to home and paste it in the invite field. sign in and confirm to join.</p>
+<p>copy this code. open grocery, tap [lists], then join with code, and paste it. sign in and confirm to join.</p>
 <code>${code}</code><p>only accept invites from people you trust. codes expire after 24 hours or one use.</p></html>`,
       {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
   }
