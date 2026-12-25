@@ -120,6 +120,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(household.invite) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
+    LaunchedEffect(app.backup.restored) { if (app.backup.restored > 0) app.reloadPersonal() }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
@@ -563,7 +564,7 @@ private fun MemoryControls(app: GroceryActivity) {
         return
     }
     Text("list history")
-    Text("history stays on this phone. erasing keeps your list and home items. new activity starts a fresh history.")
+    Text("history stays on this phone. erasing keeps your list and home items. backup files you saved keep their own copy. new activity starts a fresh history.")
     TextButton(onClick = {
         if (erase) app.eraseHistory()
         erase = !erase
@@ -580,9 +581,11 @@ private fun Home(
     onReviewInvite: (String) -> Unit
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var backup by rememberSaveable { mutableStateOf(false) }
     BackHandler {
         when {
             listsVisible -> onListsVisibleChange(false)
+            backup -> backup = false
             selected != null -> selected = null
             else -> onClose()
         }
@@ -601,8 +604,13 @@ private fun Home(
         }
         if (listsVisible) {
             HouseholdScreen(app, onReviewInvite, Modifier.weight(1f))
+        } else if (backup) {
+            BackupScreen(app.backup, Modifier.weight(1f)) { backup = false }
         } else {
-            TextButton(onClick = onReplayTour) { Text("> how to use") }
+            Row {
+                TextButton(onClick = onReplayTour) { Text("> how to use") }
+                TextButton(onClick = { backup = true }) { Text("> backup/restore") }
+            }
             if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
             LazyColumn(Modifier.weight(1f)) {
                 for (room in rooms) {

@@ -46,6 +46,12 @@ internal fun SQLiteDatabase.saveList(items: List<Item>) {
     }
 }
 
+/** Rows the screen had not loaded yet, such as a restore that just committed, are kept below. */
+internal fun SQLiteDatabase.savePersonal(shown: Set<String>, value: List<Item>) {
+    val known = shown + value.map(Item::id)
+    saveList(value + listItems().filter { it.id !in known })
+}
+
 internal fun SQLiteDatabase.listItems() = rawQuery("SELECT name,done,id FROM checklist ORDER BY rowid",null).use {
     buildList { while (it.moveToNext()) add(Item(it.getString(0),it.getInt(1)!=0,it.getString(2))) }
 }

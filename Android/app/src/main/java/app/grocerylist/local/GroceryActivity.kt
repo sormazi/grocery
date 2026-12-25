@@ -23,6 +23,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -220,6 +221,18 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory()
     }
 
+    internal val backup by viewModels<BackupModel>()
+
+    /** Shows personal rows written by a restore. Shared lists are unaffected. */
+    internal fun reloadPersonal() {
+        if (listFile != "memory.db") return
+        val expected = revision
+        Memory.queue.execute {
+            val fresh = runCatching { data.items }.getOrNull() ?: return@execute
+            runOnUiThread { if (!isDestroyed && listFile == Memory.activeFile(this)) remote(fresh, expected) }
+        }
+    }
+
     internal fun importPersonal(preview:PersonalImportPreview) {
         val target=Memory.activeFile(this)
         if (target=="memory.db" || preview.file!=target) return
@@ -410,6 +423,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun update(value: List<Item>, changes: List<Change>) {
+        val shown = items.map(Item::id).toSet()
         trip = null
         items = value
         canUndo = value.any { it.id in addedIds }
@@ -421,7 +435,7 @@ class GroceryActivity : ComponentActivity() {
                 state.list.addAll(listItems())
                 state.apply(listOperation(changes),null)
                 saveList(state.list)
-            } else saveList(value)
+            } else savePersonal(shown, value)
             recordChanges(changes, time)
         }
     }
