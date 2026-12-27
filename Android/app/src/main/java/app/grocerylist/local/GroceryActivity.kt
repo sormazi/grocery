@@ -44,6 +44,7 @@ class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
     internal val household by lazy { Household(this) }
+    internal val sharing by lazy { Sharing(applicationContext) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
@@ -170,6 +171,7 @@ class GroceryActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         household.resume()
+        sharing.flush()
         if (priorityRequestPending) {
             priorityRequestPending = false
             reminders.allowPriority()
@@ -297,6 +299,7 @@ class GroceryActivity : ComponentActivity() {
         impressions.clear()
         suggestions = emptyList()
         trip = null
+        sharing.dropUnsent()
         refreshMemory { delete("events", null, null) }
     }
 
@@ -326,6 +329,7 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "storage error · check list"
+                    if (op?.getString("kind") == "buy") sharing.undone(op.getString("id"))
                     if (revision == request && restored != null) {
                         items = restored.first
                         stock = restored.second
@@ -351,6 +355,16 @@ class GroceryActivity : ComponentActivity() {
         canUndo = false
         val buy=operation("buy").put("id",batch.id).put("rows",JSONArray(batch.before.filter(Item::done).map { it.json() }))
         refreshMemory(buy) { confirm(batch) }
+        sharing.bought(batch.id, batch.before.filter(Item::done).map(Item::name))
+        sharing.offer()
+    }
+
+    internal fun startSharing(state: String?, past: Boolean) {
+        if (!past) return sharing.accept(state, emptyList())
+        Memory.queue.execute {
+            val history = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.pastPurchases() } }
+            runOnUiThread { sharing.accept(state, history.getOrDefault(emptyList())) }
+        }
     }
 
     internal fun correctStock(old: Stock, new: Stock?) {
@@ -414,6 +428,7 @@ class GroceryActivity : ComponentActivity() {
         trip?.let { batch ->
             saveBusy = true
             trip = null
+            sharing.undone(batch.id)
             items = batch.before
             canUndo = items.any { it.id in addedIds }
             refreshMemory(operation("undo").put("trip",batch.id)) { revert(batch) }

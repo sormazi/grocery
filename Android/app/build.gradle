@@ -21,6 +21,18 @@ android {
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
         buildConfigField 'String', 'VOICE_URL', groovy.json.JsonOutput.toJson(voiceUrl)
+        // All three or none: purchase sharing must never ship without its own database and a privacy policy to link to.
+        def sharing = ['GROCERY_SHARING_URL','GROCERY_SHARING_KEY','GROCERY_PRIVACY_URL'].collect { providers.gradleProperty(it).getOrElse('') }
+        if (sharing.any() && !sharing.every()) throw new GradleException('Set all three purchase sharing properties')
+        if (sharing.any()) {
+            if (!(sharing[0] ==~ /https:\/\/[a-z0-9-]+\.supabase\.co/)) throw new GradleException('Invalid sharing URL')
+            if (sharing[0] == (providers.gradleProperty('SUPABASE_URL').orElse(providers.environmentVariable('SUPABASE_URL')).getOrElse(''))) throw new GradleException('Purchase sharing needs its own project')
+            if (!sharing[1].startsWith('sb_publishable_')) throw new GradleException('Use a publishable key')
+            if (!sharing[2].startsWith('https://')) throw new GradleException('Invalid privacy URL')
+        }
+        ['SHARING_URL','SHARING_KEY','PRIVACY_URL'].eachWithIndex { field, i ->
+            buildConfigField 'String', field, groovy.json.JsonOutput.toJson(sharing[i])
+        }
     }
     buildTypes {
         release {

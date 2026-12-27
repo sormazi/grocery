@@ -151,7 +151,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            if (home) {
+            if (app.sharing.asking) {
+                SharingScreen(app, Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {}
+            } else if (home) {
                 Home(
                     app = app,
                     listsVisible = homeLists,
@@ -567,7 +569,8 @@ private fun MemoryControls(app: GroceryActivity) {
         return
     }
     Text("list history")
-    Text("history stays on this phone. erasing keeps your list and home items. backup files you saved keep their own copy. new activity starts a fresh history.")
+    Text((if (app.sharing.on) "history stays on this phone, except purchases you chose to share. " else "history stays on this phone. ") +
+        "erasing keeps your list and home items. backup files you saved keep their own copy. new activity starts a fresh history.")
     TextButton(onClick = {
         if (erase) app.eraseHistory()
         erase = !erase
@@ -584,10 +587,12 @@ private fun Home(
     onReviewInvite: (String) -> Unit
 ) {
     var backup by rememberSaveable { mutableStateOf(false) }
+    var sharing by rememberSaveable { mutableStateOf(false) }
     BackHandler {
         when {
             listsVisible -> onListsVisibleChange(false)
             backup -> backup = false
+            sharing -> sharing = false
             else -> onClose()
         }
     }
@@ -607,9 +612,14 @@ private fun Home(
             HouseholdScreen(app, onReviewInvite, Modifier.weight(1f))
         } else if (backup) {
             BackupScreen(app.backup, Modifier.weight(1f)) { backup = false }
+        } else if (sharing) {
+            SharingScreen(app, Modifier.weight(1f)) { sharing = false }
         } else {
             TextButton(onClick = onReplayTour) { Text("> how to use") }
             TextButton(onClick = { backup = true }) { Text("> backup/restore") }
+            if (app.sharing.configured) TextButton(onClick = { sharing = true }) {
+                Text("> purchase sharing · " + if (app.sharing.on) "on" else "off")
+            }
         }
     }
 }
