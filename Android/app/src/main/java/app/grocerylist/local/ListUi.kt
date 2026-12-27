@@ -486,7 +486,8 @@ private fun ActiveListCard(
         }
         if (owns) {
             NoticeButton("invite someone", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
-            Text("sends a link that works once, for 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
+            Text("sends a link that opens this list in a browser, where anyone who has it can check things off. " +
+                "it stops when someone joins with it, or after 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         TextButton(enabled = !household.busy, onClick = onEnd) {
             Text(if (owns) "delete this list" else "leave this list")

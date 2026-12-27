@@ -1,3 +1,6 @@
+import font from './font.mjs'
+import { codePage, listPage } from './page.mjs'
+
 // Only publish the fingerprint of the existing pilot APK. Add the Play signer at release.
 const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
   .toUpperCase().match(/../g).join(':')
@@ -10,13 +13,46 @@ const headers = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
   'X-Robots-Tag': 'noindex, nofollow'
 }
+const html = (body, script) => new Response(body, {headers:{...headers, 'Content-Type':'text/html; charset=utf-8',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+    + (script ? `; connect-src 'self'; script-src 'nonce-${script}'` : '')}})
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+const status = code => new Response(null, {status:code, headers})
+
+// Android opens the app when it is installed. Otherwise Play carries the invite through the install (see Referrer.kt).
+function openLink(code, origin, store) {
+  const fallback = store ? `${store}&referrer=${encodeURIComponent('invite='+code)}` : `${origin}/grocery/join/${code}?app=missing`
+  return `intent://join/${code}#Intent;scheme=grocerylist;package=app.grocerylist.local;S.browser_fallback_url=${encodeURIComponent(fallback)};end`
+    .replaceAll('&','&amp;')
+}
+
+async function list(request, env, code) {
+  let body
+  try { body = JSON.parse((await request.text()).slice(0,1000)) } catch { return status(400) }
+  const {known=-1, item=null, done=null, op=null} = body ?? {}
+  const change = item !== null
+  if (!Number.isSafeInteger(known) || change && !(typeof item === 'string' && item.length <= 100 && typeof done === 'boolean' && uuid.test(op))) return status(400)
+  try {
+    const answer = await fetch(env.SUPABASE_URL+'/rest/v1/rpc/grocery_guest', {
+      method:'POST', signal:AbortSignal.timeout(10000),
+      headers:{apikey:env.SUPABASE_KEY, 'Content-Type':'application/json'},
+      body:JSON.stringify({link:code, known, ...change && {item, checked:done, change:op}})
+    })
+    const result = await answer.json()
+    if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)
+    return result ? Response.json(result,{headers}) : status(410)
+  } catch { return status(502) }
+}
+
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
+    const url = new URL(request.url), path = url.pathname
+    const [, code, data] = path.match(/^\/grocery\/join\/([^/]+)(\/list)?$/) ?? []
+    const live = env.SUPABASE_URL && env.SUPABASE_KEY
+    if (data && live && uuid.test(code)) return request.method === 'POST' ? list(request,env,code) : status(405)
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405})
-    const path = new URL(request.url).pathname
     if (path === '/.well-known/assetlinks.json') return Response.json(android)
     if (path === '/.well-known/apple-app-site-association' && /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID || '')) {
       return Response.json({applinks:{details:[{
@@ -24,16 +60,13 @@ export default {
         components:[{'/':'/grocery/join/*'}]
       }]}})
     }
-    const code = path.match(/^\/grocery\/join\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i)?.[1]
-    if (!code) return new Response('invite unavailable',{status:404,headers})
-    // Link previews and browser visits never contact Supabase or redeem the invitation.
-    return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>grocery · list invitation</title>
-<style>body{background:#000;color:#fff;font:16px/1.6 monospace;max-width:30rem;margin:14vh auto;padding:1.5rem}code{display:block;user-select:all;overflow-wrap:anywhere;border:1px solid #777;padding:1rem}p{color:#ccc}</style>
-<h1>grocery</h1><h2>&gt; shared list invite</h2>
-<p>copy this code. open grocery, go to home and paste it in the invite field. sign in and confirm to join.</p>
-<code>${code}</code><p>only accept invites from people you trust. codes expire after 24 hours or one use.</p></html>`,
-      {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+    if (path === '/grocery/font.woff2') return new Response(Uint8Array.from(atob(font), c => c.charCodeAt(0)),
+      {headers:{'Content-Type':'font/woff2','Cache-Control':'public, max-age=31536000, immutable'}})
+    if (data || !uuid.test(code)) return new Response('invite unavailable',{status:404,headers})
+    // Serving the page never contacts Supabase, so link previews learn nothing about the list.
+    if (!live) return html(codePage(code))
+    const nonce = crypto.randomUUID()
+    const open = /Android/.test(request.headers.get('User-Agent')) ? openLink(code,url.origin,env.STORE_URL) : ''
+    return html(listPage({code, nonce, open, missing:url.searchParams.get('app') === 'missing'}), nonce)
   }
 }

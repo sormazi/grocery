@@ -28,6 +28,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
+    /** An invite this launch came from, until the screen has offered it. */
+    var arrived by mutableStateOf<String?>(null)
     var emailSent by mutableStateOf(false)
     var offline by mutableStateOf(false)
     private var lastRefresh = 0L
@@ -109,9 +111,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun link(intent: Intent) {
         val uri=intent.dataString ?: return
         if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
-        invite=inviteCode(uri) ?: return
-        prefs.edit().putString("pendingInvite",invite).apply()
+        offer(inviteCode(uri) ?: return)
         intent.data=null
+    }
+    fun offer(code: String) {
+        invite=code
+        arrived=code
+        prefs.edit().putString("pendingInvite",code).apply()
     }
 
     private fun cacheNames(user:String?) = app.databaseList().filter {

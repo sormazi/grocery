@@ -1,0 +1,60 @@
+// Run with: node --test invites/worker.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import worker from './worker.mjs'
+
+const code = '36b3e1ae-0229-4139-911d-65b1d4c43555', op = '9f1c0a52-7f0e-4c55-8a7e-2d1b6f0f3c11'
+const env = {SUPABASE_URL:'https://db.example', SUPABASE_KEY:'public'}
+const pixel = {'User-Agent':'Mozilla/5.0 (Linux; Android 16; Pixel 9)'}
+const ask = (path, init, vars = env) => worker.fetch(new Request('https://invite.example'+path, init), vars)
+const post = body => ask(`/grocery/join/${code}/list`, {method:'POST', body:typeof body === 'string' ? body : JSON.stringify(body)})
+let calls, answer
+test.beforeEach(() => {
+  calls = []
+  answer = () => Response.json({name:'home', revision:3, items:[]})
+  globalThis.fetch = async (url, init) => { calls.push({url, ...init, body:JSON.parse(init.body)}); return answer() }
+})
+
+test('previews learn nothing about the list', async () => {
+  const page = await ask('/grocery/join/'+code, {headers:pixel})
+  assert.equal(page.status, 200)
+  assert.equal(calls.length, 0)
+  const nonce = (await page.text()).match(/<script nonce="([^"]+)"/)[1]
+  assert.match(page.headers.get('Content-Security-Policy'), new RegExp(`script-src 'nonce-${nonce}'`))
+  for (const bad of ['/grocery/join/x', '/grocery/join/<script>', '/']) assert.equal((await ask(bad)).status, 404)
+})
+test('the button opens the app, or carries the invite through Play', async () => {
+  const link = async (vars, headers = pixel) => (await (await ask('/grocery/join/'+code, {headers}, vars)).text()).match(/class="go" href="([^"]+)"/)?.[1]
+  assert.match(await link(env), new RegExp(`^intent://join/${code}#Intent;scheme=grocerylist;package=app.grocerylist.local;`))
+  assert.match(decodeURIComponent(await link(env)), new RegExp(`fallback_url=https://invite.example/grocery/join/${code}\\?app=missing;end$`))
+  const play = await link({...env, STORE_URL:'https://play.google.com/store/apps/details?id=app.grocerylist.local'})
+  const fallback = new URL(decodeURIComponent(play.match(/fallback_url=([^;]+);/)[1]))
+  assert.equal(fallback.searchParams.get('referrer'), 'invite='+code)
+  assert.equal(await link(env, {}), undefined, 'the app is only on Android')
+})
+test('passes on a look or a check, and nothing malformed', async () => {
+  assert.deepEqual(await (await post({known:2})).json(), {name:'home', revision:3, items:[]})
+  await post({item:'a', done:true, op, link:'other', extra:1})
+  assert.deepEqual(calls.map(c => c.body), [{link:code, known:2}, {link:code, known:-1, item:'a', checked:true, change:op}])
+  assert.equal(calls[0].headers.apikey, 'public')
+  for (const bad of ['', 'x', {known:'1'}, {item:'a', done:'yes', op}, {item:'a', done:true}, {item:'x'.repeat(200), done:true, op}])
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad))
+  assert.equal(calls.length, 2)
+  assert.equal((await ask(`/grocery/join/${code}/list`)).status, 405)
+})
+test('says why it failed', async () => {
+  answer = () => Response.json(null)
+  assert.equal((await post({})).status, 410)
+  answer = () => Response.json({message:'too many changes'}, {status:400})
+  assert.equal((await post({})).status, 429)
+  answer = () => Response.json({message:'private detail'}, {status:500})
+  assert.deepEqual([(await post({})).status, await (await post({})).text()], [502, ''])
+  answer = () => { throw new Error('offline') }
+  assert.equal((await post({})).status, 502)
+})
+test('shows only the code until the list is connected', async () => {
+  const page = await ask('/grocery/join/'+code, {headers:pixel}, {})
+  assert.ok((await page.text()).includes(code))
+  assert.doesNotMatch(page.headers.get('Content-Security-Policy'), /script-src/)
+  assert.equal((await ask(`/grocery/join/${code}/list`, {method:'POST', body:'{}'}, {})).status, 405)
+})
