@@ -123,6 +123,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
     LaunchedEffect(app.backup.restored) { if (app.backup.restored > 0) app.reloadPersonal() }
+    // Asked once setup is over. Someone arriving from a store alert or an invite is asked after their next trip instead.
+    LaunchedEffect(tour) {
+        if (!tour && app.openListSignal == 0 && household.invite.isBlank()) app.sharing.offer()
+    }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false

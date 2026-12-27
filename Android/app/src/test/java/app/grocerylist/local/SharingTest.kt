@@ -1,8 +1,12 @@
 package app.grocerylist.local
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import org.json.JSONObject
 import org.junit.After
@@ -166,7 +170,7 @@ class SharingTest {
     }
 }
 
-/** The real activity: asking after a trip, and the switch in settings. */
+/** The real activity: asking during setup, and the switch in settings. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -195,13 +199,13 @@ class SharingScreenTest {
         shadowOf(Looper.getMainLooper()).idle()
         done()
     }
-    private fun start(configured: Boolean = true) {
+    private fun start(configured: Boolean = true, newUser: Boolean = false, intent: Intent? = null) {
         Sharing.server = if (configured) server else null
-        Fixture.open { _, db -> db.saveList(listOf(Item("milk", true), Item("eggs"))) }
+        Fixture.open { _, db -> if (!newUser) db.saveList(listOf(Item("milk", true), Item("eggs"))) }
         Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
-        controller = Robolectric.buildActivity(GroceryActivity::class.java)
+        controller = Robolectric.buildActivity(GroceryActivity::class.java, intent)
         Fixture.context.getSharedPreferences("GroceryActivity", 0).edit()
-            .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+            .putBoolean("walkthroughSeen", !newUser).putBoolean("historyNoticeSeen", true).commit()
         controller.setup()
         until { !app.inventoryBusy }
     }
@@ -210,21 +214,61 @@ class SharingScreenTest {
         until { !app.inventoryBusy }
     }
 
-    @Test fun asksAfterTheFirstTripAndSharingStaysOffUntilTapped() {
+    private val question = "share what you buy?"
+
+    @Test fun asksNewPeopleWhenSetupEndsAndStaysOffUntilTapped() {
+        start(newUser = true)
+        screen.onNodeWithText("add an item", substring = true).assertExists()
+        screen.onNodeWithText(question).assertDoesNotExist()
+        screen.onNodeWithText("skip").performClick()
+        screen.onNodeWithText(question).assertIsDisplayed()
+        assertFalse(app.sharing.on)
+        screen.onNodeWithText("no thanks").performClick()
+        screen.onNodeWithText("settings").assertIsDisplayed()
+        assertFalse(app.sharing.on)
+    }
+
+    @Test fun asksPeopleWhoAlreadyFinishedSetup() {
         start()
-        screen.onNodeWithText("share what you buy?").assertDoesNotExist()
+        screen.onNodeWithText(question).assertIsDisplayed()
+        assertFalse(app.sharing.on)
+    }
+
+    @Test fun purchasesBeforeAnAnswerAreNotKept() {
+        start()
         buy()
-        screen.onNodeWithText("share what you buy?").assertIsDisplayed()
-        assertFalse(app.sharing.on)
-        screen.onNodeWithText("no thanks").performScrollTo().performClick()
-        screen.onNodeWithText("eggs").assertIsDisplayed()
-        assertFalse(app.sharing.on)
+        screen.onNodeWithText(question).assertIsDisplayed()
+        assertEquals(0, app.sharing.waiting)
+        screen.onNodeWithText("share", substring = false).performClick()
+        until { app.sharing.on }
+        assertEquals(0, app.sharing.waiting)
+    }
+
+    @Test fun yesAndNoAreEquallyEasyToTap() {
+        start()
+        val no = screen.onNodeWithText("no thanks").assertIsDisplayed().assertHasClickAction().getBoundsInRoot()
+        val yes = screen.onNodeWithText("share", substring = false).assertIsDisplayed().assertHasClickAction().getBoundsInRoot()
+        assertEquals(no.width.value, yes.width.value, 1f)
+        assertEquals(no.height.value, yes.height.value, 1f)
+        assertEquals(no.top.value, yes.top.value, 1f)
+    }
+
+    @Test fun waitsWhenOpenedFromAStoreAlert() {
+        start(intent = Intent(OPEN_ARRIVAL_LIST))
+        screen.onNodeWithText(question).assertDoesNotExist()
+        buy()
+        screen.onNodeWithText(question).assertIsDisplayed()
+    }
+
+    @Test fun waitsWhileAnInviteIsOpen() {
+        start(intent = Intent(Intent.ACTION_VIEW, Uri.parse("grocerylist://join/" + java.util.UUID.randomUUID())))
+        assertTrue(app.household.invite.isNotBlank())
+        screen.onNodeWithText(question).assertDoesNotExist()
     }
 
     @Test fun goingBackIsNotAYes() {
         start()
-        buy()
-        screen.onNodeWithText("share what you buy?").assertIsDisplayed()
+        screen.onNodeWithText(question).assertIsDisplayed()
         app.runOnUiThread { app.onBackPressedDispatcher.onBackPressed() }
         until { !app.sharing.asking }
         assertFalse(app.sharing.on)
@@ -233,7 +277,7 @@ class SharingScreenTest {
     @Test fun pastPurchasesNeedTheirOwnTick() {
         start()
         buy()
-        screen.onNodeWithText("share", substring = false).performScrollTo().performClick()
+        screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
         assertEquals(0, app.sharing.waiting)
     }
@@ -242,7 +286,7 @@ class SharingScreenTest {
         start()
         buy()
         screen.onNodeWithText("also share purchases", substring = true).performScrollTo().performClick()
-        screen.onNodeWithText("share", substring = false).performScrollTo().performClick()
+        screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
         assertEquals(1, app.sharing.waiting)
     }

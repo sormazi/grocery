@@ -1,6 +1,10 @@
 # Opt-in purchase sharing
 
-Off for everyone until they tap **share**. The app asks once, after a confirmed trip, and the switch is in settings. Builds without the three properties below never mention it.
+Off for everyone until they tap **share**. The app asks everyone once when setup ends, or the next time it opens if they already finished setup. Someone who arrives from a store alert or an invite is asked after their next trip. The switch is in settings.
+
+It cannot be on without asking: Google Play's [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311) wants a disclosure and a tap to accept before collection that people would not expect, and leaving the screen does not count as a yes. Keep the two buttons equal.
+
+Builds without the three properties below never mention it.
 
 ## What leaves the phone
 Per item: a random row id, a product from `Android/app/src/main/res/raw/products.txt` and the Monday of that week. Per request: a random secret for that phone and a state, if one was picked. The server stores only a hash of the secret. Names that do not end in a listed product are dropped on the phone, and the server drops them again.
