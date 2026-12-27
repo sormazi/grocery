@@ -18,6 +18,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var uid by mutableStateOf(prefs.getString("uid",null))
     var house by mutableStateOf(prefs.getString("house",null))
     var members by mutableStateOf(emptyList<Pair<String,String>>())
+    /** Members with this list open right now, and when each member last changed it. */
+    var present by mutableStateOf(emptySet<String>())
+        private set
+    var lastChange by mutableStateOf(emptyMap<String,Long>())
+        private set
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
     var busy by mutableStateOf(false)
@@ -61,10 +66,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         generation++
         socket?.cancel()
         socket=null
+        present=emptySet()
         main.removeCallbacks(heartbeat)
     }
 
-    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]"))
+    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName))
         private set
     override val activeList get() = lists.firstOrNull { it.id==house }
         ?: ListSummary(house,"shared list",false,ownerId)
@@ -73,7 +79,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
     }
     override fun createList(name:String,temporary:Boolean) = named("create",name,temporary)
-    override fun renameList(name:String) = named("rename",name,false)
+    override fun renameList(name:String) {
+        if (house!=null) return named("rename",name,false)
+        val clean=name.trim()
+        if (validateListName(clean)!=null) { message="use 1–48 characters"; return }
+        app.personalName=clean
+        lists=lists.map { if (it.id==null) it.copy(name=clean) else it }
+    }
     private fun named(command:String,name:String,temporary:Boolean) {
         val clean=name.trim()
         if (clean.length !in 1..48 || clean.any { it.isISOControl() }) {
@@ -114,7 +126,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (clear) {
             discard(cacheNames(uid))
             editor.clear()
-            lists=summaries("[]")
+            lists=summaries("[]",app.personalName)
             uid=null
             emailSent=false
             invite=""
@@ -123,6 +135,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (house==next && !clear) return
         house=next
         members=emptyList()
+        lastChange=emptyMap()
         ownerId=activeList.ownerId
         disconnect()
         if (file!=oldFile) {
@@ -177,7 +190,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     if (directory==null) { message="refresh lists"; return@onSuccess }
                     offline=false
                     val counts=lists.associate { it.id to it.unchecked }
-                    lists=summaries(directory.toString()).map { it.copy(unchecked=counts[it.id]) }
+                    lists=summaries(directory.toString(),app.personalName).map { it.copy(unchecked=counts[it.id]) }
                     prefs.edit().putString("lists",directory.toString()).apply()
                     val allowed=lists.map { "shared-$uid-${it.id}.db" }.toSet()
                     discard(cacheNames(uid).filterNot { it in allowed })
@@ -193,9 +206,19 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         app.startActivity(Intent.createChooser(send,"invite member"))
                     }
                     switch(next,false)
-                    if (next==current) refreshInactive()
+                    if (next==current) { refreshInactive(); refreshActivity() }
                 }
             }
+        }
+    }
+
+    private fun refreshActivity() {
+        if (house==null) return
+        val local=file
+        Memory.queue.execute {
+            val seen=runCatching { Memory(app.applicationContext,local).use { it.readableDatabase.lastChanges() } }
+                .getOrNull() ?: return@execute
+            main.post { if (!app.isDestroyed && local==file) lastChange=seen }
         }
     }
 
@@ -262,7 +285,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=api.rpc("sync",current,after=cursor,ops=pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=api.subscribe(current,{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
+                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) present=it } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
                             main.post { if (generation==epoch) { disconnect(); reconnect() } }
                         })
                         main.post {

@@ -116,7 +116,7 @@ internal class Reminders(private val context: Context) {
         val prefs=context.getSharedPreferences("house",0)
         val uid=prefs.getString("uid",null)
         val active=prefs.getString("house",null)
-        val entries=summaries(prefs.getString("lists",null) ?: "[]").toMutableList()
+        val entries=summaries(prefs.getString("lists",null) ?: "[]",context.personalName).toMutableList()
         if (entries.none { it.id==active }) entries.add(ListSummary(active,"shared list",false,null))
         val names=linkedMapOf<String,MutableSet<String>>()
         entries.sortedByDescending { it.id==active }.forEach { entry ->

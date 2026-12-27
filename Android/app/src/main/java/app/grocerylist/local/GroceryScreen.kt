@@ -56,6 +56,7 @@ private val typography = Typography(
     labelLarge = TextStyle(fontFamily = mono, fontSize = 14.sp)
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
     val context = LocalContext.current
@@ -96,6 +97,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(tourStep) { if (tourStep == 0 || tourStep == 1) listState.scrollToItem(0) }
     var home by rememberSaveable { mutableStateOf(false) }
     var homeLists by rememberSaveable { mutableStateOf(false) }
+    var kitchen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showLists by rememberSaveable { mutableStateOf(false) }
     var inviteCandidate by rememberSaveable { mutableStateOf<String?>(null) }
@@ -127,6 +129,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             showLists = false
             home = false
             homeLists = false
+            kitchen = false
             tourStep = TOUR_CLOSED
             editId = null
         }
@@ -162,17 +165,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     },
                     onReviewInvite = { inviteCandidate = it }
                 )
+            } else if (kitchen) {
+                Kitchen(app) { kitchen = false }
             } else Box {
                 Column(
                     Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
                         .then(if (tour) Modifier.clearAndSetSemantics {} else Modifier),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("grocery", Modifier.weight(1f), color = ink, fontFamily = pixel, fontSize = 18.sp)
-                        Text("$localOpen open", style = MaterialTheme.typography.labelLarge)
-                    }
-                    ActiveListSelector(currentList, onClick = { showLists = true })
+                    ListHeader(app, localOpen, { showLists = true }, Modifier.padding(top = 12.dp).target(TARGET_LISTS))
                     if (!tour && household.configured && household.invite.isNotBlank()) {
                         TextButton(onClick = { inviteCandidate = household.invite }) {
                             Text("> invited to a shared list · review")
@@ -284,13 +285,16 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     if (!tour && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty() && !app.historyNotice) {
-                        Restock(app)
+                        RestockCard(app)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
-                            Text("stores (${app.stores.size})")
+                            Text("stores")
                         }
-                        TextButton(onClick = { focus.clearFocus(); home = true }, modifier = Modifier.target(TARGET_SETTINGS)) {
+                        TextButton(onClick = { focus.clearFocus(); kitchen = true }, modifier = Modifier.target(TARGET_KITCHEN)) {
+                            Text("kitchen")
+                        }
+                        TextButton(onClick = { focus.clearFocus(); home = true }) {
                             Text("settings")
                         }
                         if (app.canUndo || app.undoTrip) TextButton(onClick = app::undo, enabled = !app.inventoryBusy) {
@@ -327,7 +331,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 activeOpen = localOpen,
                 onDismiss = { showLists = false },
                 onReviewInvite = { inviteCandidate = it },
-                onManageMembers = { showLists = false; home = true; homeLists = true },
                 onSignIn = { showLists = false; home = true; homeLists = true }
             )
         }
@@ -580,13 +583,11 @@ private fun Home(
     onReplayTour: () -> Unit,
     onReviewInvite: (String) -> Unit
 ) {
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var backup by rememberSaveable { mutableStateOf(false) }
     BackHandler {
         when {
             listsVisible -> onListsVisibleChange(false)
             backup -> backup = false
-            selected != null -> selected = null
             else -> onClose()
         }
     }
@@ -595,7 +596,7 @@ private fun Home(
             Text("settings", Modifier.weight(1f), fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = { onListsVisibleChange(!listsVisible) }) {
                 Text(
-                    if (listsVisible) "< inventory"
+                    if (listsVisible) "< settings"
                     else if (app.household.invite.isNotBlank()) "> lists · invite"
                     else "> lists"
                 )
@@ -607,37 +608,14 @@ private fun Home(
         } else if (backup) {
             BackupScreen(app.backup, Modifier.weight(1f)) { backup = false }
         } else {
-            Row {
-                TextButton(onClick = onReplayTour) { Text("> how to use") }
-                TextButton(onClick = { backup = true }) { Text("> backup/restore") }
-            }
-            if (app.stock.isEmpty()) Text("confirm purchases to see them here.")
-            LazyColumn(Modifier.weight(1f)) {
-                for (room in rooms) {
-                    val group = app.stock.filter { it.room == room }
-                    if (group.isEmpty()) continue
-                    item { Text(room, Modifier.padding(vertical = 16.dp), fontFamily = pixel, fontSize = 11.sp) }
-                    items(group, key = Stock::id) { entry ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                            selected = if (selected == entry.id) null else entry.id
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(entry.name, Modifier.weight(1f))
-                            Text(entry.level)
-                        }
-                        if (selected == entry.id) StockEditor(app, entry) { selected = null }
-                        if (entry.level != "have" && app.items.none { normalized(it.name) == entry.name }) {
-                            TextButton(onClick = { app.restock(entry.name) }) { Text("[+] add to list") }
-                        }
-                        HorizontalDivider(color = ink.copy(alpha = 0.12f))
-                    }
-                }
-            }
+            TextButton(onClick = onReplayTour) { Text("> how to use") }
+            TextButton(onClick = { backup = true }) { Text("> backup/restore") }
         }
     }
 }
 
 @Composable
-private fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) {
+internal fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) {
     var name by rememberSaveable(entry.id) { mutableStateOf(entry.name) }
     var room by rememberSaveable(entry.id) { mutableStateOf(entry.room) }
     var level by rememberSaveable(entry.id) { mutableStateOf(entry.level) }
@@ -667,36 +645,5 @@ private fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) {
             close()
         }) { Text("> save") }
         TextButton(enabled = !app.inventoryBusy, onClick = { app.correctStock(entry, null); close() }) { Text("remove") }
-    }
-}
-
-@Composable
-private fun Restock(app: GroceryActivity) {
-    val rows = app.suggestions.filter { row -> app.items.none { normalized(it.name) == row.name } }
-    if (rows.isEmpty()) return
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(rows) {
-        delay(450)
-        visible = true
-        delay(350)
-        app.feedback(rows, "shown")
-    }
-    AnimatedVisibility(visible, enter = slideInVertically { it }) {
-        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-            HorizontalDivider()
-            Text("> running low?", fontFamily = mono)
-            rows.forEach { row ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable {
-                    app.feedback(listOf(row), "accept")
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("[+] " + row.name, Modifier.weight(1f))
-                    Text("usually every ${row.days}d", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            Row {
-                if (rows.size > 1) TextButton(onClick = { app.feedback(rows, "accept") }) { Text("[+] add all") }
-                TextButton(onClick = { app.feedback(rows, "dismiss") }) { Text("dismiss") }
-            }
-        }
     }
 }

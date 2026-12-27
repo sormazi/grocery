@@ -46,7 +46,7 @@ internal const val TARGET_ADD = 0
 internal const val TARGET_ITEM = 1
 internal const val TARGET_MIC = 2
 internal const val TARGET_LISTS = 3
-internal const val TARGET_SETTINGS = 4
+internal const val TARGET_KITCHEN = 4
 internal const val TARGET_LIST = 5
 internal const val TARGET_STORES = 6
 
@@ -97,32 +97,32 @@ internal val tourSteps = listOf(
     ),
     TourStep(
         "switch lists",
-        "Tap the active list below the title to switch between your personal list and shared lists. Personal stays on this phone; shared lists sync with members.",
+        "Tap the list name at the top to switch between your personal list and shared lists, or to rename one. Personal stays on this phone; shared lists sync with members.",
         "personal list · 3 open\nshared · camping · 2 open",
         TARGET_LISTS
     ),
     TourStep(
         "create a shared list",
-        "In lists, choose > new list. Make a temporary list for a trip or event; temporary lists skip restock predictions and can be deleted when done.",
+        "In lists, choose new list. Make a temporary list for a trip or event; temporary lists skip restock predictions and can be deleted when done.",
         "> new list · beach trip · temporary",
         TARGET_LISTS
     ),
     TourStep(
         "invite and join",
-        "Invite members from a shared list using Android share. When someone sends a link or code, open lists and review it before joining. Shared: list items, home inventory and purchase history. Personal: stores, reminders and device settings.",
+        "Tap the list name, then invite someone. The same card shows who is in the list now and lets the owner remove people. When someone sends a link or code, open lists and review it before joining. Shared: list items, home inventory and purchase history. Personal: stores, reminders and device settings.",
         "grocerylist://join/…",
         TARGET_LISTS
     ),
     TourStep(
         "home inventory",
-        "Settings holds home inventory. Confirming purchases moves checked items there; undo brings a trip back. You can edit rooms and levels anytime.",
+        "Kitchen holds what you have at home. Confirming purchases moves checked items there; undo brings a trip back. You can edit rooms and levels anytime.",
         "kitchen · milk · have",
-        TARGET_SETTINGS
+        TARGET_KITCHEN
     ),
     TourStep(
         "predict restocks",
-        "When purchase history shows a rhythm, a > running low? suggestion appears above the checklist. Temporary lists skip predictions. Sample preview only.",
-        "> running low?\n[+] milk · usually every 7d",
+        "When purchase history shows a rhythm, a running low card appears at the bottom. Swipe it up to add an item or say you still have it. Temporary lists skip predictions. Sample preview only.",
+        "milk · you buy it about every 7 days",
         TARGET_LIST
     ),
     TourStep(
