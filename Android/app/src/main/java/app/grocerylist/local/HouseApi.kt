@@ -17,6 +17,31 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+private const val PRESENCE_REF = "presence"
+
+/** One person can have the list open on two phones, so each connection is counted. */
+internal class Presence {
+    private val connections = mutableMapOf<String,MutableSet<String>>()
+    val users get() = connections.keys.toSet()
+
+    fun receive(event:String,payload:JSONObject) {
+        if (event=="presence_state") {
+            connections.clear()
+            join(payload)
+        } else {
+            payload.optJSONObject("joins")?.let(::join)
+            payload.optJSONObject("leaves")?.let { left -> refs(left) { user,ref ->
+                connections[user]?.let { it.remove(ref); if (it.isEmpty()) connections.remove(user) }
+            } }
+        }
+    }
+    private fun join(users:JSONObject) = refs(users) { user,ref -> connections.getOrPut(user) { mutableSetOf() }.add(ref) }
+    private fun refs(users:JSONObject,each:(String,String)->Unit) {
+        for (user in users.keys()) users.getJSONObject(user).optJSONArray("metas")?.objects().orEmpty()
+            .forEach { each(user,it.optString("phx_ref")) }
+    }
+}
+
 internal class AccountError(val display:String): Exception()
 
 internal class HouseApi(context:Context) {
@@ -108,10 +133,17 @@ internal class HouseApi(context:Context) {
         post("/rest/v1/rpc/grocery_v2",JSONObject().put("options",options).put("command",command).put("house",house)
             .put("arg",arg).put("after_seq",after).put("ops",ops),token())
 
-    fun subscribe(house:String,changed:()->Unit,lost:()->Unit):WebSocket {
+    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()
+        val presence = Presence()
         return client.newWebSocket(req,object: WebSocketListener() {
+            // Reports this phone as active. Losing this must never cost the list its live updates.
+            private fun track(webSocket:WebSocket) {
+                val payload = JSONObject().put("type","presence").put("event","track").put("payload",JSONObject())
+                webSocket.send(JSONObject().put("topic","realtime:house-$house").put("event","presence")
+                    .put("payload",payload).put("ref",PRESENCE_REF).toString())
+            }
             override fun onOpen(webSocket:WebSocket,response:Response) {
                 val filters = JSONArray()
                 fun watch(table:String, filter:String?) {
@@ -121,6 +153,7 @@ internal class HouseApi(context:Context) {
                 watch("households","id=eq.$house")
                 watch("house_members",null)
                 val config = JSONObject().put("postgres_changes",filters)
+                    .put("presence",JSONObject().put("enabled",true).put("key",uid))
                 val payload = JSONObject().put("config",config).put("access_token",jwt)
                 webSocket.send(JSONObject().put("topic","realtime:house-$house").put("event","phx_join")
                     .put("payload",payload).put("ref","1").toString())
@@ -128,10 +161,16 @@ internal class HouseApi(context:Context) {
             override fun onMessage(webSocket:WebSocket,text:String) {
                 val body = JSONObject(text)
                 val payload = body.optJSONObject("payload")
+                if (body.optString("ref")==PRESENCE_REF || payload?.optString("extension")=="presence") return
                 when(body.optString("event")) {
+                    "presence_state","presence_diff" -> payload?.let {
+                        presence.receive(body.getString("event"),it)
+                        present(presence.users)
+                    }
                     "postgres_changes" -> changed()
                     "phx_reply","system" -> if (payload?.optString("status")=="error") webSocket.cancel()
-                        else if (body.optString("ref")=="1" || body.optString("event")=="system") changed()
+                        else if (body.optString("ref")=="1") { track(webSocket); changed() }
+                        else if ( body.optString("event")=="system") changed()
                     "phx_error","phx_close" -> webSocket.cancel()
                 }
             }

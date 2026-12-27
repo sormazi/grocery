@@ -1,29 +1,38 @@
 package app.grocerylist.local
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +40,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +68,8 @@ internal fun emailLooksValid(value: String): Boolean =
     Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$").matches(value.trim())
 
 internal fun listDisplayName(list: ListSummary): String = when {
-    list.id == null -> "personal list"
+    list.id == null && list.name == PERSONAL -> "personal list"
+    list.id == null -> list.name
     list.temporary -> "shared · ${list.name} · temporary"
     else -> "shared · ${list.name}"
 }
@@ -77,24 +90,58 @@ internal fun friendlyMessage(message: String): String = when (message) {
 internal fun shouldOfferRetry(message: String): Boolean =
     message.isNotBlank() && message != OTP_SENT_MESSAGE && message != "personal items copied"
 
+/** Marks what the app noticed by itself: people here now, items running low. */
+internal val notice = Color(0xFFFF8A66)
+internal val muted = Color(0xFFB0B0B0)
+
+internal fun ago(then: Long?, now: Long): String {
+    val minutes = ((now - (then ?: return "no changes yet")) / 60_000).coerceAtLeast(0)
+    return "last change " + when {
+        minutes < 2 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 120 -> "1 hour ago"
+        minutes < 48 * 60 -> "${minutes / 60} hours ago"
+        else -> "${minutes / (24 * 60)} days ago"
+    }
+}
+
 @Composable
-internal fun ActiveListSelector(active: ListSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MemberBadge(name: String, here: Boolean) {
+    Box(
+        Modifier.size(32.dp).background(charcoal, RoundedCornerShape(6.dp))
+            .border(if (here) 2.dp else 1.dp, if (here) notice else Color(0xFF8A8A8A), RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center
+    ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+internal fun ListHeader(app: GroceryActivity, open: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val household = app.household
+    val list = household.directory.activeList
+    val members = if (list.id == null) emptyList() else household.members
+    val here = members.filter { it.first in household.present && it.first != household.uid }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "current list: ${listDisplayName(active)} · change list"
+        modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
+                    if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now"
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            "> ${listDisplayName(active)}",
-            Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.width(8.dp))
-        Text("[lists]", fontFamily = pixel, fontSize = 9.sp)
+        Column(Modifier.weight(1f)) {
+            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("[lists] · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (members.size > 1) {
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // People here now come first, so they are never hidden behind the count.
+                members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
+                    MemberBadge(name.ifBlank { id }, here.any { it.first == id })
+                }
+                if (members.size > 3) Text("+${members.size - 3}", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 
@@ -138,7 +185,6 @@ internal fun ListSheet(
     activeOpen: Int,
     onDismiss: () -> Unit,
     onReviewInvite: (String) -> Unit,
-    onManageMembers: () -> Unit,
     onSignIn: () -> Unit
 ) {
     val household = app.household
@@ -149,13 +195,14 @@ internal fun ListSheet(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var createName by rememberSaveable { mutableStateOf("") }
     var createTemporary by rememberSaveable { mutableStateOf(false) }
-    var showRename by rememberSaveable { mutableStateOf(false) }
-    var renameName by rememberSaveable { mutableStateOf("") }
     var confirm by rememberSaveable { mutableStateOf("") }
+    var removing by rememberSaveable { mutableStateOf("") }
     val createError = validateListName(createName)
-    val renameError = validateListName(renameName)
-    val sharedActive = active.id != null
     val ownsActive = household.uid != null && (household.owner || active.ownerId == household.uid)
+
+    LaunchedEffect(household.house) {
+        if (household.uid != null && household.house != null && !household.busy) household.run("status")
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -170,7 +217,7 @@ internal fun ListSheet(
                 .padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("lists", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
+            Text("lists", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
             if (!household.configured) {
                 Text(
                     "shared lists are unavailable in this build · your personal list works offline.",
@@ -190,30 +237,30 @@ internal fun ListSheet(
                 }
             }
 
-            lists.forEach { entry ->
-                val isActive = entry.id == active.id
+            ActiveListCard(
+                app, active, ownsActive,
+                onRemove = { removing = it },
+                onEnd = { confirm = if (ownsActive) "delete" else "leave" }
+            )
+
+            lists.filter { it.id != active.id }.forEach { entry ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clickable(enabled = !household.busy) {
                             onDismiss()
-                            if (!isActive) directory.selectList(entry.id)
+                            directory.selectList(entry.id)
                         }
                         .semantics(mergeDescendants = true) {
                             contentDescription = "${listDisplayName(entry)}, " +
-                                listOpenCountText(entry, isActive, activeOpen) +
-                                if (isActive) ", selected" else ""
+                                listOpenCountText(entry, false, activeOpen)
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (isActive) "[x]" else "[ ]")
-                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(listDisplayName(entry), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (entry.temporary) {
-                            Text("temporary · predictions off", style = MaterialTheme.typography.bodyMedium)
-                        }
+                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text(listOpenCountText(entry, isActive, activeOpen), style = MaterialTheme.typography.bodyMedium)
+                    Text(listOpenCountText(entry, false, activeOpen), style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
@@ -242,7 +289,7 @@ internal fun ListSheet(
                 })
             } else {
                 if (!showCreate) {
-                    TextButton(enabled = !household.busy, onClick = { showCreate = true }) { Text("> new list") }
+                    OutlineButton("new list", !household.busy) { showCreate = true }
                 } else {
                     HorizontalDivider()
                     Text("new list", fontFamily = pixel, fontSize = 9.sp)
@@ -298,67 +345,6 @@ internal fun ListSheet(
                     }
                 }
 
-                if (sharedActive) {
-                    HorizontalDivider()
-                    Text(listDisplayName(active), Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
-                    if (ownsActive) {
-                        TextButton(enabled = !household.busy, onClick = {
-                            renameName = active.name
-                            showRename = !showRename
-                        }) { Text("> rename") }
-                        if (showRename) {
-                            OutlinedTextField(
-                                value = renameName,
-                                onValueChange = { renameName = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("list name") },
-                                singleLine = true,
-                                enabled = !household.busy,
-                                isError = renameName.isNotBlank() && renameError != null,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = {
-                                    val clean = renameName.trim()
-                                    if (!household.busy && renameError == null && clean != active.name) {
-                                        directory.renameList(clean)
-                                        showRename = false
-                                        onDismiss()
-                                    }
-                                })
-                            )
-                            if (renameName.isNotBlank() && renameError != null) {
-                                Text(renameError, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    enabled = !household.busy && renameError == null &&
-                                        renameName.trim() != active.name,
-                                    onClick = {
-                                        directory.renameList(renameName.trim())
-                                        showRename = false
-                                        onDismiss()
-                                    }
-                                ) { Text("> save name") }
-                                TextButton(enabled = !household.busy, onClick = { showRename = false }) {
-                                    Text("cancel")
-                                }
-                            }
-                        }
-                    }
-                    TextButton(enabled = !household.busy, onClick = {
-                        onDismiss()
-                        onManageMembers()
-                    }) { Text("> manage members") }
-                    if (ownsActive) {
-                        TextButton(enabled = !household.busy, onClick = { confirm = "delete" }) {
-                            Text("> delete shared list")
-                        }
-                    } else {
-                        TextButton(enabled = !household.busy, onClick = { confirm = "leave" }) {
-                            Text("> leave shared list")
-                        }
-                    }
-                }
-
                 HorizontalDivider()
                 JoinCodeEntry(enabled = !household.busy, onReview = {
                     onDismiss()
@@ -366,6 +352,21 @@ internal fun ListSheet(
                 })
             }
         }
+    }
+
+    household.members.firstOrNull { it.first == removing }?.let { (id, name) ->
+        AlertDialog(
+            onDismissRequest = { removing = "" },
+            title = { Text("remove ${name.ifBlank { "member" }}?") },
+            text = { Text("they lose access to this list. shared items stay for everyone else, and their personal data stays on their phone. to bring them back, send a new invite.") },
+            confirmButton = {
+                TextButton(enabled = !household.busy, onClick = {
+                    removing = ""
+                    household.run("remove", id)
+                }) { Text("remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = "" }) { Text("cancel") } }
+        )
     }
 
     if (confirm.isNotBlank()) {
@@ -393,6 +394,103 @@ internal fun ListSheet(
                 TextButton(enabled = !household.busy, onClick = { confirm = "" }) { Text("cancel") }
             }
         )
+    }
+}
+
+private fun listKind(list: ListSummary) = when {
+    list.id == null -> "only you, on this phone"
+    list.temporary -> "shared, temporary, predictions off"
+    else -> "shared"
+}
+
+@Composable
+internal fun OutlineButton(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled, RoundedCornerShape(8.dp)) { Text(text, color = if (enabled) ink else muted) }
+
+@Composable
+internal fun NoticeButton(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Button(
+        onClick, modifier.heightIn(min = 48.dp), enabled, RoundedCornerShape(8.dp),
+        ButtonDefaults.buttonColors(containerColor = notice, contentColor = Color.Black)
+    ) { Text(text) }
+
+/** The open list: rename it in place, see who is here, invite and remove people. */
+@Composable
+private fun ActiveListCard(
+    app: GroceryActivity, list: ListSummary, owns: Boolean, onRemove: (String) -> Unit, onEnd: () -> Unit
+) {
+    val household = app.household
+    val shared = list.id != null
+    val focus = LocalFocusManager.current
+    var name by rememberSaveable(list.id, list.name) { mutableStateOf(list.name) }
+    val changed = name.trim() != list.name
+    val error = validateListName(name)
+    val canSave = changed && error == null && !(shared && household.busy)
+    fun save() {
+        if (!canSave) return
+        household.directory.renameList(name.trim())
+        focus.clearFocus()
+    }
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, Color(0xFF6A6A6A), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!shared || owns) {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("list name, tap to rename", fontFamily = mono) }, singleLine = true,
+                isError = changed && error != null,
+                supportingText = if (changed && error != null) ({ Text(error) }) else null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() })
+            )
+            if (changed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NoticeButton("save name", canSave) { save() }
+                OutlineButton("cancel") { name = list.name; focus.clearFocus() }
+            }
+        } else {
+            Text(list.name, Modifier.semantics { heading() }, fontSize = 20.sp)
+            Text("only the owner can rename this list.", color = muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (!shared || list.temporary) Text(listKind(list), color = muted, style = MaterialTheme.typography.bodyMedium)
+        if (!shared) return@Column
+
+        if (household.members.isEmpty()) Text(
+            if (household.offline) "members unavailable offline." else "loading members…",
+            color = muted, style = MaterialTheme.typography.bodyMedium
+        )
+        val now = remember(household.lastChange) { System.currentTimeMillis() }
+        household.members.forEach { (id, email) ->
+            val you = id == household.uid
+            val here = !you && id in household.present
+            val label = email.ifBlank { id.take(8) }
+            HorizontalDivider(color = ink.copy(alpha = .12f))
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                MemberBadge(label, here)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {}) {
+                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            "you".takeIf { you }, "owner".takeIf { id == list.ownerId },
+                            if (you) null else if (here) "here now" else ago(household.lastChange[id], now)
+                        ).joinToString(", "),
+                        color = if (here) notice else muted, style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (owns && !you) TextButton(
+                    enabled = !household.busy, onClick = { onRemove(id) },
+                    modifier = Modifier.semantics { contentDescription = "remove $label" }
+                ) { Text("remove") }
+            }
+        }
+        if (owns) {
+            NoticeButton("invite someone", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
+            Text("sends a link that works once, for 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        TextButton(enabled = !household.busy, onClick = onEnd) {
+            Text(if (owns) "delete this list" else "leave this list")
+        }
     }
 }
 

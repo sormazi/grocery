@@ -32,7 +32,7 @@ class UiLogicTest {
         assertEquals(
             setOf(
                 TARGET_ADD, TARGET_ITEM, TARGET_MIC, TARGET_LISTS,
-                TARGET_SETTINGS, TARGET_LIST, TARGET_STORES
+                TARGET_KITCHEN, TARGET_LIST, TARGET_STORES
             ),
             tourSteps.map { it.target }.toSet()
         )
@@ -116,5 +116,58 @@ class UiLogicTest {
         assertFalse(shouldOfferRetry(OTP_SENT_MESSAGE))
         assertTrue(shouldOfferRetry("connection unavailable · retry"))
         assertTrue(shouldOfferRetry("invite expired or already used"))
+    }
+
+    @Test fun renamedPersonalListShowsItsNewNameEverywhere() {
+        assertEquals("pantry", listDisplayName(ListSummary(null, "pantry", false, null)))
+        assertEquals(listOf("pantry"), summaries("[]", "pantry").map { it.name })
+        assertEquals("personal", summaries("[]").single().name)
+    }
+
+    @Test fun lastChangeReadsNaturally() {
+        val now = 1_000_000_000_000L
+        val minute = 60_000L
+        assertEquals("no changes yet", ago(null, now))
+        assertEquals("last change just now", ago(now + minute, now))
+        assertEquals("last change 5 min ago", ago(now - 5 * minute, now))
+        assertEquals("last change 1 hour ago", ago(now - 60 * minute, now))
+        assertEquals("last change 47 hours ago", ago(now - 47 * 60 * minute, now))
+        assertEquals("last change 2 days ago", ago(now - 48 * 60 * minute, now))
+    }
+
+    @Test fun restockCardSkipsListedItemsAndNeverRepeatsOne() {
+        val stock = listOf(
+            Stock("a", "tea", "kitchen", "low"), Stock("b", "chilli crisp", "kitchen", "out"),
+            Stock("c", "milk", "kitchen", "have"), Stock("d", "soap", "bathroom", "out")
+        )
+        val nudges = listOf(Nudge("coffee", 12, .8, 13), Nudge("tea", 9, .7, 9), Nudge("milk", 7, .7, 8))
+        val rows = lowItems(nudges, stock, listOf(Item("Milk"), Item("soap")))
+        assertEquals(listOf("coffee", "chilli crisp", "tea"), rows.map { it.name })
+        assertEquals("you buy it about every 12 days. it has been 13.", rows[0].why)
+        assertNull(rows[2].nudge)
+        assertTrue(lowItems(emptyList(), emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test fun rhythmBarOnlyMarksDaysPastTheUsualGap() {
+        assertEquals(RHYTHM_CELLS, usualCells(12, 12))
+        assertEquals(RHYTHM_CELLS - 1, usualCells(12, 13))
+        assertEquals(6, usualCells(7, 14))
+    }
+
+    @Test fun presenceCountsPhonesNotJustPeople() {
+        fun people(vararg refs: Pair<String, String>) = org.json.JSONObject().apply {
+            refs.groupBy({ it.first }, { it.second }).forEach { (user, list) ->
+                put(user, org.json.JSONObject().put("metas", org.json.JSONArray(list.map { org.json.JSONObject().put("phx_ref", it) })))
+            }
+        }
+        val presence = Presence()
+        presence.receive("presence_state", people("sam" to "1", "leo" to "2", "leo" to "3"))
+        assertEquals(setOf("sam", "leo"), presence.users)
+        presence.receive("presence_diff", org.json.JSONObject().put("leaves", people("leo" to "2")))
+        assertEquals(setOf("sam", "leo"), presence.users)
+        presence.receive("presence_diff", org.json.JSONObject().put("joins", people("priya" to "4")).put("leaves", people("leo" to "3")))
+        assertEquals(setOf("sam", "priya"), presence.users)
+        presence.receive("presence_state", people("sam" to "9"))
+        assertEquals(setOf("sam"), presence.users)
     }
 }

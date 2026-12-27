@@ -45,8 +45,7 @@ internal fun HouseholdScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var showCodeEntry by rememberSaveable { mutableStateOf(false) }
-    var confirmAction by rememberSaveable { mutableStateOf("") }
-    var confirmArgument by rememberSaveable { mutableStateOf("") }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var retryCommand by rememberSaveable { mutableStateOf("") }
     var retryArgument by remember { mutableStateOf("") }
     var retryHasArgument by rememberSaveable { mutableStateOf(false) }
@@ -180,7 +179,7 @@ internal fun HouseholdScreen(
             Text("signed in", style = MaterialTheme.typography.bodyMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = !busy, onClick = { runHousehold("logout") }) { Text("sign out") }
-                TextButton(enabled = !busy, onClick = { confirmAction = "delete_account" }) { Text("delete account") }
+                TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("delete account") }
             }
 
             if (activeList.id == null) {
@@ -196,53 +195,8 @@ internal fun HouseholdScreen(
                     "shared list items, home inventory and purchase history are shared with members. saved stores, reminders and device settings stay personal.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Text("members", fontFamily = pixel, fontSize = 9.sp)
-                if (household.members.isEmpty()) {
-                    Text(
-                        when {
-                            busy -> "loading members…"
-                            household.offline -> "members unavailable offline."
-                            else -> "no members loaded yet."
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                household.members.forEach { (memberId, name) ->
-                    val isYou = memberId == household.uid
-                    val label = name.ifBlank { memberId.take(8) }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "$label${if (isYou) " · you" else ""}${if (memberId == household.ownerId || memberId == activeList.ownerId) " · owner" else ""}",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        if (ownsActive && !isYou) {
-                            TextButton(enabled = !busy, onClick = {
-                                confirmArgument = memberId
-                                confirmAction = "remove"
-                            }) { Text("remove") }
-                        }
-                    }
-                }
-                if (ownsActive) {
-                    TextButton(enabled = !busy, onClick = { runHousehold("invite") }) {
-                        Text("> invite members · link expires in 24h")
-                    }
-                    if (household.members.any { it.first != household.uid }) {
-                        Text("remove other members before deleting this list or your account.",
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    TextButton(enabled = !busy, onClick = { confirmAction = "delete_list" }) {
-                        Text("> delete shared list")
-                    }
-                } else {
-                    TextButton(enabled = !busy, onClick = { confirmAction = "leave" }) {
-                        Text("> leave shared list")
-                    }
-                }
+                Text("tap the list name on the main screen to rename it or manage members.",
+                    style = MaterialTheme.typography.bodyMedium)
 
                 HorizontalDivider()
                 Text("copy personal data into this shared list", fontFamily = pixel, fontSize = 9.sp)
@@ -331,45 +285,19 @@ internal fun HouseholdScreen(
         }
     }
 
-    if (confirmAction.isNotBlank()) {
-        val title = when (confirmAction) {
-            "remove" -> "remove member?"
-            "leave" -> "leave shared list?"
-            "delete_list" -> "delete shared list?"
-            else -> "delete account?"
-        }
-        val body = when (confirmAction) {
-            "remove" -> "This member will lose access to this shared list. shared items remain for everyone else; their personal data stays on their phone."
-            "leave" -> "You will lose access to this shared list's items, home inventory and purchase history. your personal data stays on this phone."
-            "delete_list" -> "Everyone in this shared list loses access. shared list items, home inventory and purchase history are removed. personal data on each phone stays."
-            else -> "This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays."
-        }
-        val confirmLabel = when (confirmAction) {
-            "remove" -> "remove"
-            "leave" -> "leave"
-            "delete_list" -> "delete"
-            else -> "delete account"
-        }
+    if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { confirmAction = ""; confirmArgument = "" },
-            title = { Text(title) },
-            text = { Text(body) },
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("delete account?") },
+            text = { Text("This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays.") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
-                    val action = confirmAction
-                    val argument = confirmArgument
-                    confirmAction = ""
-                    confirmArgument = ""
-                    when (action) {
-                        "remove" -> runHousehold("remove", argument)
-                        "leave" -> runHousehold("leave")
-                        "delete_list" -> directory.deleteList()
-                        "delete_account" -> runHousehold("delete")
-                    }
-                }) { Text(confirmLabel) }
+                    confirmDelete = false
+                    runHousehold("delete")
+                }) { Text("delete account") }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { confirmAction = ""; confirmArgument = "" }) { Text("cancel") }
+                TextButton(enabled = !busy, onClick = { confirmDelete = false }) { Text("cancel") }
             }
         )
     }

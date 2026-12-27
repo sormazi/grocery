@@ -33,8 +33,15 @@ internal fun inviteCode(value: String): String? {
         ?.takeIf { it.equals(raw, true) }
 }
 
-internal fun summaries(json: String): List<ListSummary> = buildList {
-    add(ListSummary(null, "personal", false, null))
+internal const val PERSONAL = "personal"
+
+/** The personal list has no server row, so its name stays on this phone. */
+internal var android.content.Context.personalName: String
+    get() = getSharedPreferences("grocery_ui", 0).getString("personalName", null) ?: PERSONAL
+    set(value) = getSharedPreferences("grocery_ui", 0).edit().putString("personalName", value).apply()
+
+internal fun summaries(json: String, personal: String = PERSONAL): List<ListSummary> = buildList {
+    add(ListSummary(null, personal, false, null))
     org.json.JSONArray(json).objects().forEach {
         add(ListSummary(it.getString("id"), it.getString("name"),
             it.getBoolean("temporary"), it.getString("owner")))

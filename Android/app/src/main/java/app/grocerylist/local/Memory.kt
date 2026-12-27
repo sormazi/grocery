@@ -68,7 +68,7 @@ internal class Memory(private val context: Context, private val file:String = ac
     }
 }
 
-internal data class Nudge(val name: String, val days: Int, val score: Double)
+internal data class Nudge(val name: String, val days: Int, val score: Double, val ago: Int = days)
 private const val DAY_MS = 86400000L
 
 internal class Pattern {
@@ -89,7 +89,7 @@ internal class Pattern {
         val variation = gaps.map { kotlin.math.abs(it - typical) / typical }.average()
         val score = .77 + .03 * (gaps.size-3) - variation * .65 -
             (age/typical - 1) * .12 + (if (early) -.08 else if (learned) .05 else 0.0)
-        return if (score >= .60) Nudge(name, Math.round(typical).toInt(), score) else null
+        return if (score >= .60) Nudge(name, Math.round(typical).toInt(), score, Math.round(age).toInt()) else null
     }
 }
 

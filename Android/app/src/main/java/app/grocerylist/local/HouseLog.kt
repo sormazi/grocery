@@ -43,6 +43,12 @@ internal fun SQLiteDatabase.receive(changes: JSONArray): Boolean {
     return true
 }
 
+/** When each member last changed this list, by their own phone's clock. */
+internal fun SQLiteDatabase.lastChanges(): Map<String,Long> = rawQuery("""SELECT actor,payload FROM journal
+    WHERE seq IN (SELECT max(seq) FROM journal WHERE actor IS NOT NULL GROUP BY actor)""",null).use { rows ->
+    buildMap { while (rows.moveToNext()) put(rows.getString(0),JSONObject(rows.getString(1)).getLong("time")) }
+}
+
 internal fun SQLiteDatabase.rebuild() {
     val state = replay()
     saveList(state.list)
