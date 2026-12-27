@@ -48,17 +48,26 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             } else main.postDelayed(this,25000)
         }
     }
-    companion object { private val network = Executors.newSingleThreadExecutor() }
+    companion object {
+        private val network = Executors.newSingleThreadExecutor()
+        /** The shared list on screen. It updates live, so it needs no notifications. */
+        @Volatile var visible:String? = null
+            private set
+    }
+    internal val push = Push(app.applicationContext)
 
     fun resume() {
         lastRefresh=0L
         active = true
+        visible = house
+        house?.let(push::clear)
         if (house!=null) sync()
         if (uid!=null && !busy) run("status")
     }
 
     fun pause() {
         active = false
+        visible = null
         disconnect()
     }
 
@@ -77,6 +86,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     override fun selectList(id:String?) {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
+    }
+    /** Opens the list of a tapped notification, waiting out a save or request already under way. */
+    fun open(id:String,tries:Int=20) {
+        if (app.isDestroyed || house==id) return
+        if (busy || app.inventoryBusy) {
+            if (tries>0) main.postDelayed({ open(id,tries-1) },250)
+        } else selectList(id)
     }
     override fun createList(name:String,temporary:Boolean) = named("create",name,temporary)
     override fun renameList(name:String) {
@@ -170,7 +186,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         api.verify(email,arg!!.trim())
                         api.rpc("status",null)
                     }
-                    "logout" -> { api.logout(); JSONObject() }
+                    "logout" -> { push.forget(api); api.logout(); JSONObject() }
                     else -> api.rpc(command,current,arg,options=options)
                 }
             }
@@ -206,7 +222,12 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         app.startActivity(Intent.createChooser(send,"invite member"))
                     }
                     switch(next,false)
-                    if (next==current) { refreshInactive(); refreshActivity() }
+                    if (next==current) {
+                        refreshInactive()
+                        refreshActivity()
+                        if (lists.size>1) push.register(api,network)
+                        if (members.size>1) app.offerListAlerts()
+                    }
                 }
             }
         }

@@ -484,12 +484,39 @@ private fun ActiveListCard(
                 ) { Text("remove") }
             }
         }
+        if (BuildConfig.PUSH) ListAlerts(app, list.id!!)
         if (owns) {
             NoticeButton("invite someone", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
             Text("sends a link that works once, for 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         TextButton(enabled = !household.busy, onClick = onEnd) {
             Text(if (owns) "delete this list" else "leave this list")
+        }
+    }
+}
+
+@Composable
+internal fun ListAlerts(app: GroceryActivity, list: String) {
+    val push = app.household.push
+    var wanted by remember(list) { mutableStateOf(!push.muted(list)) }
+    val on = wanted && app.listAlertsAllowed
+    HorizontalDivider(color = ink.copy(alpha = .12f))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = on, role = Role.Checkbox) {
+            wanted = it
+            push.mute(list, !it)
+            if (it && !app.listAlertsAllowed) app.allowListAlerts()
+        },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(if (on) "[x]" else "[ ]")
+        Column(Modifier.padding(start = 10.dp)) {
+            Text("notify me")
+            Text(
+                if (wanted && !on) "notifications are off for grocery. tap to allow them."
+                else "when someone else changes this list",
+                color = muted, style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }
