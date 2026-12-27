@@ -3,10 +3,12 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Built by overture.py. Every request still goes through the Worker's checks.
+  "assets": { "directory":"tiles", "binding":"TILES", "run_worker_first":true },
   "durable_objects": { "bindings": [{ "name":"QUOTA", "class_name":"StoreQuota" }] },
   "migrations": [{ "tag":"v1", "new_sqlite_classes":["StoreQuota"] }],
-  // Google's free limit is 5000 a month for each of the two calls. This stops at 4500.
-  "vars": { "MONTHLY_LIMIT":"4500", "DEVICE_DAILY_LIMIT":"30", "DAILY_JOINS":"50", "REVOKED":"", "APK_SIGNER":"961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659" },
+  // PROVIDER is "overture" or "google". Google's free limit is 5000 a month for each of the two calls. This stops at 4500.
+  "vars": { "PROVIDER":"overture", "MONTHLY_LIMIT":"4500", "DEVICE_DAILY_LIMIT":"30", "DAILY_JOINS":"50", "REVOKED":"", "APK_SIGNER":"961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659" },
   "workers_dev": true,
   "preview_urls": false,
   "observability": {

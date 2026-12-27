@@ -671,7 +671,7 @@ internal fun NoticeStores(app: GroceryActivity) {
         } else if (!asking) TextButton(onClick = { asking = true }) { Text("> turn on") }
         if (asking && !app.noticing) {
             Text("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists.")
-            Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server, which asks Google Maps. Your items are not sent.")
+            Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server, which looks up stores near you. Your items are not sent.")
             Row {
                 TextButton(onClick = { asking = false; app.noticeStores(true) }) { Text("> agree") }
                 TextButton(onClick = { asking = false }) { Text("> not now") }

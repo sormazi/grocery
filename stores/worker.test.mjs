@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import worker, { handler, StoreQuota } from './worker.mjs';
 
 const db = new DatabaseSync(':memory:');
-const env = { MONTHLY_LIMIT: '3', DEVICE_DAILY_LIMIT: '30', DAILY_JOINS: '2', GOOGLE_PLACES_KEY: 'secret' };
+const env = { MONTHLY_LIMIT: '3', DEVICE_DAILY_LIMIT: '30', DAILY_JOINS: '2', PROVIDER: 'google', GOOGLE_PLACES_KEY: 'secret' };
 const quota = new StoreQuota({ storage: { transactionSync: f => f(), sql: {
   exec(query, ...args) { const rows = db.prepare(query).all(...args); return { toArray: () => rows }; }
 } } }, env);
@@ -57,6 +57,58 @@ assert.equal((await send(near)).status, 502);
 const before = calls.length;
 assert.equal((await send(near)).status, 429, 'monthly cap, failed calls included');
 assert.equal(calls.length, before);
+
+// Overture reads our own files, so the same requests must work with no key and no outside call.
+const squareOf = (lat, lon) => { // written apart from the server's own walk, and the same as square() in overture.py
+  const x = Math.floor((lon + 180) / 360 * 65536), y = Math.floor((lat + 90) / 180 * 65536);
+  return Array.from({ length: 16 }, (_, i) => (x >> (15 - i) & 1) + 2 * (y >> (15 - i) & 1)).join('');
+};
+assert.equal(squareOf(40.7308, -73.988), '2122301323302212', 'checked in overture_test.py too');
+const row = (n, lat, lon, sells, name) => ({ square: squareOf(lat, lon), id: `${squareOf(lat, lon)}-${String(n).padStart(12, '0')}`, lat, lon, sells, name });
+const files = {};
+function lay(rows, depth) {
+  for (const key of Object.keys(files)) delete files[key];
+  for (const r of rows) (files[r.square.slice(0, depth) + '.txt'] ??= []).push([r.id, r.lat, r.lon, r.sells, r.name].join('\t'));
+  files['index.json'] = [JSON.stringify({ squares: Object.keys(files).map(f => f.slice(0, -4)) })];
+}
+const reads = [];
+const tiles = { fetch: async url => { const name = url.slice('https://tiles/'.length); reads.push(name);
+  return files[name] ? new Response(files[name].join('\n')) : new Response(null, { status: 404 }); } };
+const fresh = async () => (await import('./overture.mjs?' + Math.random()));
+const spread = [];
+for (let n = 0; n < 400; n++) spread.push(row(n, 40.73 + Math.sin(n * 7) * .06, -73.99 + Math.cos(n * 13) * .08, n % 9 ? '0' : '05', 'Shop ' + n));
+const far = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), a.lat - b.lat) * 111195;
+for (const depth of [8, 10, 12]) {
+  lay(spread, depth);
+  const overture = await fresh();
+  for (const [kinds, letter] of [[['grocery'], '0'], [['liquor'], '5']]) {
+    const found = await overture.near({ lat: 40.73, lon: -73.99, kinds }, { TILES: tiles });
+    const expected = spread.filter(r => r.sells.includes(letter) && far(r, near) <= 5000).sort((a, b) => far(a, near) - far(b, near));
+    assert.deepEqual(found.stores.map(r => r.id), expected.slice(0, 20).map(r => r.id), `closest stores at depth ${depth}`);
+    assert.equal(found.full, expected.length >= 20);
+  }
+}
+lay([row(1, -17.8, 179.99, '1', 'West'), row(2, -17.8, -179.99, '1', 'East')], 12);
+assert.equal((await (await fresh()).near({ lat: -17.8, lon: 179.995, kinds: ['pharmacy'] }, { TILES: tiles })).stores.length, 2, 'across the date line');
+
+lay([row(1, 40.73, -73.99, '036', 'Corner Market')], 12);
+const outside = calls.length;
+Object.assign(env, { PROVIDER: 'overture', TILES: tiles, MONTHLY_LIMIT: '100', DAILY_JOINS: '2' });
+delete env.GOOGLE_PLACES_KEY;
+result = await (await send(near)).json();
+assert.deepEqual(result, { stores: [{ id: squareOf(40.73, -73.99) + '-000000000001', lat: 40.73, lon: -73.99 }], full: false });
+const corner = { op: 'describe', id: result.stores[0].id };
+assert.deepEqual(await (await send(corner)).json(), { name: 'Corner Market', credit: 'Overture Maps', kinds: ['grocery', 'electronics', 'general'] });
+assert.deepEqual((await (await send({ ...corner, id: corner.id.slice(0, -1) + '2' })).json()).kinds, [], 'a store the data dropped');
+assert.deepEqual((await (await send({ ...corner, id: 'ChIJ_one-1' })).json()).kinds, []);
+env.PROVIDER = 'google';
+assert.equal((await send(near)).status, 403, 'Google needs its key');
+env.GOOGLE_PLACES_KEY = 'secret';
+assert.equal((await (await send(corner)).json()).name, 'Corner Market', 'stores found before the switch still work');
+assert.equal(calls.length, outside, 'Overture never calls out');
+env.PROVIDER = 'other';
+assert.equal((await send(near)).status, 403);
+env.PROVIDER = 'google';
 
 const day = Date.UTC(2027, 0, 1, 7), at = (id, t) => quota.reserve(id, t, 'near', t);
 env.MONTHLY_LIMIT = '1';

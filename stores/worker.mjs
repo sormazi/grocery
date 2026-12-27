@@ -1,20 +1,24 @@
 import { Buffer } from 'node:buffer';
 import { verify, createHash } from 'node:crypto';
 import { attestedKey } from '../relay/attest.mjs';
-import * as provider from './google.mjs';
+import * as google from './google.mjs';
+import * as overture from './overture.mjs';
 export { StoreQuota } from './quota.mjs';
+
+const providers = { google, overture };
+const { kinds } = overture;
 
 const ops = {
   near: q => Number.isFinite(q.lat) && Math.abs(q.lat) <= 90 && Number.isFinite(q.lon) && Math.abs(q.lon) <= 180 &&
-    Array.isArray(q.kinds) && q.kinds.length > 0 && q.kinds.length <= provider.kinds.length &&
-    q.kinds.every(kind => provider.kinds.includes(kind)),
+    Array.isArray(q.kinds) && q.kinds.length > 0 && q.kinds.length <= kinds.length &&
+    q.kinds.every(kind => kinds.includes(kind)),
   describe: q => typeof q.id === 'string' && /^[\w-]{1,512}$/.test(q.id)
 };
 
 export const handler = keyFor => async (request, env) => {
   const fail = status => new Response(null, { status });
   if (request.method !== 'POST' || new URL(request.url).pathname !== '/stores') return fail(404);
-  if (!env.QUOTA || !env.GOOGLE_PLACES_KEY) return fail(403);
+  if (!env.QUOTA || !Object.hasOwn(providers, env.PROVIDER) || !providers[env.PROVIDER].ready(env)) return fail(403);
   const size = Number(request.headers.get('content-length'));
   if (!Number.isInteger(size) || size <= 0 || size > 2000) return fail(400);
   const time = request.headers.get('x-time');
@@ -36,7 +40,9 @@ export const handler = keyFor => async (request, env) => {
   });
   if (!quota.ok) return fail(quota.status);
   try {
-    const result = await provider[query.op](query, env.GOOGLE_PLACES_KEY);
+    // Phones keep a store for weeks, so one found through Overture is still described by it after a switch.
+    const provider = query.op === 'describe' && overture.owns(query.id) ? overture : providers[env.PROVIDER];
+    const result = await provider[query.op](query, env);
     return Response.json(result, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     // Never log the query: it holds a location.
