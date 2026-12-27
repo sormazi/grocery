@@ -209,6 +209,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     if (command=="status") offline=true
                 }.onSuccess { response ->
                     if (command=="otp") { emailSent=true; message="check your email for a sign-in code."; return@onSuccess }
+                    if (command=="delete") app.sharing.stop()
                     if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val directory=response.optJSONArray("lists")

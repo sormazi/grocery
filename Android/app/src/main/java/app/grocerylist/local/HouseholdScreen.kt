@@ -134,14 +134,14 @@ internal fun HouseholdScreen(
             if (activeList.id == null) {
                 Text("personal list", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "create or join a shared list from lists. shared lists share list items, home inventory and purchase history; saved stores, reminders and device settings stay personal.",
+                    "create or join a shared list from lists.\n\nshared: list items, home inventory and purchase history. members see them, and the people who run grocery can read them on our server.\n\nonly on this phone: saved stores, reminders and device settings.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
                 Text(listDisplayName(activeList), Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
                 Text("you · ${if (ownsActive) "owner" else "member"}", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "shared list items, home inventory and purchase history are shared with members. saved stores, reminders and device settings stay personal.",
+                    "shared: list items, home inventory and purchase history. members see them, and the people who run grocery can read them on our server.\n\nonly on this phone: saved stores, reminders and device settings.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text("tap the list name on the main screen to rename it or manage members.",
@@ -221,7 +221,8 @@ internal fun HouseholdScreen(
             onDismissRequest = { confirmDelete = false },
             title = { Text("delete account?") },
             text = { Text("this permanently deletes your account. owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays." +
-                if (app.cloud.on) " its online backup is deleted." else "") },
+                (if (app.cloud.on) " its online backup is deleted." else "") +
+                if (app.sharing.on) " purchases you chose to share are deleted." else "") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     confirmDelete = false

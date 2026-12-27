@@ -204,6 +204,13 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
     LaunchedEffect(app.backup.restored) { if (app.backup.restored > 0) app.reloadPersonal() }
+    // Stays up after a yes to confirm it, and through a rotation.
+    var sharingStep by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(app.sharing.asking) { if (app.sharing.asking) sharingStep = true }
+    // Asked once setup is over. Someone arriving from a store alert or an invite is asked after their next trip instead.
+    LaunchedEffect(tour) {
+        if (!tour && app.openListSignal == 0 && household.invite.isBlank()) app.sharing.offer()
+    }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
@@ -796,11 +803,13 @@ private fun Home(
     onReplayTour: () -> Unit,
     onReviewInvite: (String) -> Unit
 ) {
+    var sharing by rememberSaveable { mutableStateOf(false) }
     // One step at a time, the same as the phone's own back.
     val up = {
         when {
             listsVisible -> onListsVisibleChange(false)
             backup -> onBackupChange(false)
+            sharing -> sharing = false
             else -> onClose()
         }
     }
