@@ -41,7 +41,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -55,6 +60,7 @@ internal val mono = FontFamily.Monospace
 internal val pixel = FontFamily(Font(R.font.press_start))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
+    headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
     bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
     bodyMedium = TextStyle(fontFamily = mono, fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = TextStyle(fontFamily = mono, fontSize = 14.sp)
@@ -62,6 +68,7 @@ private val typography = Typography(
 
 private const val PURCHASED = "purchased"
 private const val CONFIRM = "confirm"
+private const val EMPTY = "empty"
 
 private enum class Page { List, Kitchen, Settings }
 
@@ -288,37 +295,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Appearing(householdStatus.takeIf { !tour && it.isNotBlank() }, Modifier.arrive(part(1))) {
                         Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
-                    Row(
-                        Modifier.padding(bottom = 12.dp).target(TARGET_ADD).arrive(part(1)).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
-                        TextField(
-                            value = draft, onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { add() }),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
-                            )
-                        )
-                        IconButton(onClick = add, modifier = Modifier.semantics { contentDescription = "Add item" }) {
-                            Text("+", color = ink, fontSize = 22.sp)
-                        }
-                        TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                            enabled = !app.sending, modifier = Modifier.target(TARGET_MIC).semantics {
-                                contentDescription = if (app.currentVoice == null) "Dictate items" else "Stop recording"
-                            }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
-                    }
                     Appearing(Unit.takeIf { !tour && app.historyNotice }, Modifier.arrive(part(1))) {
                         Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("grocery now saves list and purchase history on this phone to predict restocks. erase it in stores.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text("grocery now saves list and purchase history on this phone to predict restocks. erase it in settings.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             TextButton(onClick = app::acknowledgeHistory) { Text("ok") }
                         }
-                    }
-                    Appearing(app.status.takeIf { it.isNotEmpty() }, Modifier.arrive(part(1))) {
-                        Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
@@ -369,18 +350,27 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                         }
                         rows(active)
+                        if (!tour && active.isEmpty() && app.review.isEmpty()) item(key = EMPTY) {
+                            Text(
+                                if (checked.isEmpty()) "nothing on this list yet. type an item below, or tap mic and say a few."
+                                else "everything is checked off. open purchased and confirm, and it moves to home.",
+                                Modifier.animateItem(coming(), gliding(), going()).padding(vertical = 16.dp),
+                                color = muted, style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                         if (checked.isNotEmpty()) {
                             item(key = PURCHASED) {
                                 TextButton(onClick = {
                                     if (!expanded) expect(listOf(CONFIRM) + checked.map(Item::id), 0)
                                     expanded = !expanded
-                                }, Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(PURCHASED) })) { Text("> purchased (${checked.size})") }
+                                }, Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(PURCHASED) }).semantics {
+                                    stateDescription = if (expanded) "expanded" else "collapsed"
+                                }) { Text("> purchased (${checked.size})") }
                             }
                             if (expanded) {
                                 item(key = CONFIRM) {
-                                    TextButton(modifier = Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(CONFIRM) }), onClick = app::confirmPurchases, enabled = !app.inventoryBusy) {
-                                        Text("> confirm purchases")
-                                    }
+                                    NoticeButton("confirm purchases", !app.inventoryBusy,
+                                        Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(CONFIRM) }).padding(vertical = 4.dp), app::confirmPurchases)
                                 }
                                 rows(checked)
                             }
@@ -391,9 +381,35 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         !app.sending && app.currentVoice == null && app.review.isEmpty() && !app.historyNotice
                     Column(Modifier.arrive(part(3))) {
                     Appearing(low.takeIf { offerRestock && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
+                    Appearing(app.status.ifEmpty { app.moved }.takeIf { it.isNotEmpty() }) {
+                        Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                    }
                     // In a row of its own, so the buttons below never move aside for it.
-                    Appearing((if (app.undoTrip) "undo" else "undo add").takeIf { next == null && (app.canUndo || app.undoTrip) }, Modifier.align(Alignment.End)) {
+                    Appearing(app.undoLabel?.takeIf { next == null }, Modifier.align(Alignment.End)) {
                         TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
+                    }
+                    Row(
+                        Modifier.padding(top = 12.dp).target(TARGET_ADD).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
+                        TextField(
+                            value = draft, onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { add() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+                            )
+                        )
+                        IconButton(onClick = add, enabled = draft.isNotBlank(), modifier = Modifier.semantics { contentDescription = "Add item" }) {
+                            Text("+", fontSize = 22.sp)
+                        }
+                        TextButton(onClick = { focus.clearFocus(); app.dictate() },
+                            enabled = !app.sending, modifier = Modifier.target(TARGET_MIC).semantics {
+                                contentDescription = if (app.sending) "Adding what you said" else if (app.currentVoice == null) "Dictate items" else "Stop recording"
+                            }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
                     FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
@@ -422,18 +438,18 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
             AppDialog(
-                onDismissRequest = { editId = null }, title = { Text("Edit item") },
+                onDismissRequest = { editId = null }, title = { Text("edit item") },
                 text = {
                     Column {
-                        OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("Item") })
+                        OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("item") })
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = { app.edit(item, editName); editId = null }, enabled = editName.isNotBlank()) {
-                        Text("Save")
+                        Text("save")
                     }
                 },
-                dismissButton = { TextButton(onClick = { editId = null }) { Text("Cancel") } }
+                dismissButton = { TextButton(onClick = { editId = null }) { Text("cancel") } }
             )
         }
         if (showStores) StoreDialog(app) { showStores = false }
@@ -484,39 +500,66 @@ private fun NoticeBar(text: String, onShow: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
+/** What is missing comes first, each with its fix. The rest only matters to someone who goes looking for it. */
 @Composable
 private fun ReminderSetup(app: GroceryActivity) {
-    Text("store reminders")
-    Text("notifications: ${if (app.alertsEnabled) "enabled" else "missing"}")
-    Text("precise location: ${if (app.preciseEnabled) "enabled" else "missing"}")
-    Text("background location: ${if (app.backgroundEnabled) "enabled" else "missing"}")
-    if (!app.alertsEnabled || !app.preciseEnabled) {
-        TextButton(onClick = app::enableReminders) { Text("enable reminders") }
+    val ready = app.alertsEnabled && app.preciseEnabled && app.backgroundEnabled
+    var more by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Title("store reminders")
+        if (ready) Text("ready. you'll hear from grocery when you arrive at a saved store.")
+        else {
+            Text("reminders need: " + listOfNotNull(
+                "notifications".takeIf { !app.alertsEnabled },
+                "precise location".takeIf { !app.preciseEnabled },
+                "location all the time".takeIf { !app.backgroundEnabled }
+            ).joinToString(", ") + ".", color = notice)
+            if (!app.alertsEnabled || !app.preciseEnabled)
+                TextButton(onClick = app::enableReminders) { Text("> enable reminders") }
+            if (!app.alertsEnabled) TextButton(onClick = app::notificationSettings) { Text("> notification settings") }
+            if (!app.preciseEnabled || !app.backgroundEnabled) {
+                Text("in Location permissions, turn on precise location and choose Allow all the time.")
+                TextButton(onClick = app::backgroundSettings) { Text("> location settings") }
+            }
+        }
+        Fold("sound and test alert", more) { more = !more }
+        Appearing(Unit.takeIf { more }) {
+            Column {
+                TextButton(onClick = app::testArrivalAlert) { Text("> test arrival alert") }
+                TextButton(onClick = app::notificationSettings) { Text("> arrival sound settings") }
+                Text("to hear it during Do Not Disturb, allow the Store arrivals channel there.")
+                TextButton(onClick = app::prioritySettings) { Text("> do not disturb settings") }
+            }
+        }
     }
-    if (!app.alertsEnabled) TextButton(onClick = app::notificationSettings) { Text("notification settings") }
-    if (!app.preciseEnabled || !app.backgroundEnabled) {
-        Text("In Location permissions, turn on precise location and choose Allow all the time.")
-        TextButton(onClick = app::backgroundSettings) { Text("location settings") }
-    }
-    Text("Optional: allow the Store arrivals channel through Priority Do Not Disturb.")
-    TextButton(onClick = app::prioritySettings) { Text("priority dnd settings") }
 }
 
 @Composable
+private fun Title(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
+
+/** Opens and closes what is below it. */
+@Composable
+private fun Fold(text: String, open: Boolean, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.semantics { stateDescription = if (open) "expanded" else "collapsed" }) {
+        Text(if (open) "v $text" else "> $text")
+    }
+
+private const val FIND = "find"
+private const val PLACE = "place"
+
+@Composable
 private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
-    var selectedLabel by rememberSaveable { mutableStateOf<String?>(null) }
-    var showFinder by rememberSaveable { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
+    var adding by rememberSaveable { mutableStateOf("") }
     AppDialog(
         onDismissRequest = close, title = { Text("stores (${app.stores.size})") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (app.stores.isEmpty()) item { Text("no saved stores") }
+                if (app.stores.isEmpty()) item {
+                    Text("no saved stores yet. save one, and grocery reminds you of your list when you arrive.")
+                }
                 items(app.stores, key = Store::id) { store ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.animateItem(coming(), gliding(), going()), verticalAlignment = Alignment.CenterVertically) {
                         Text(store.name, Modifier.weight(1f))
                         IconButton(onClick = { app.removeStore(store) },
                             modifier = Modifier.semantics { contentDescription = "Remove ${store.name}" }) {
@@ -524,71 +567,81 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                         }
                     }
                 }
-                if (Nearby.available) item { NoticeStores(app) }
                 item {
+                    Appearing(app.removedStore) {
+                        TextButton(onClick = app::undoRemoveStore) { Text("undo remove ${it.name}") }
+                    }
                     app.oneTimeStore?.let { pending ->
                         Text("once · ${pending.name}")
                         TextButton(onClick = app::cancelOneTimeReminder) { Text("> cancel reminder") }
                     }
-                    TextButton(onClick = {
-                        showFinder = !showFinder
-                        if (showFinder) app.discoverStores()
-                    }) { Text(if (showFinder) "hide finder" else "find a store", fontFamily = pixel, fontSize = 10.sp) }
-                    if (showFinder) StoreFinderPanel(app)
                 }
                 item {
-                    OutlinedTextField(name, { name = it }, label = { Text("Store name") }, singleLine = true)
-                    TextButton(onClick = { app.saveStore(name) }, enabled = name.isNotBlank() && !app.saving) {
-                        Text("Save current location")
+                    Title("add a store")
+                    Fold("find one nearby", adding == FIND) {
+                        adding = if (adding == FIND) "" else FIND
+                        if (adding == FIND) app.discoverStores()
                     }
-                    OutlinedTextField(
-                        address, { address = it; selectedLabel = null; app.clearMatches() },
-                        label = { Text("Street address or coordinates") }, singleLine = true,
-                        enabled = !app.saving
-                    )
-                    TextButton(
-                        onClick = {
-                            keyboard?.hide()
-                            focus.clearFocus(force = true)
-                            selectedLabel = null
-                            app.findStore(address)
-                        },
-                        enabled = address.isNotBlank() && !app.saving
-                    ) { Text("Find address") }
-                    val selected = app.matches.firstOrNull { it.label == selectedLabel }
-                        ?: app.matches.singleOrNull()
-                    if (app.matches.size > 1) Text("Choose a matching address.")
-                    app.matches.forEach { match ->
-                        TextButton(onClick = { selectedLabel = match.label }) {
-                            Text(if (match == selected) "[x] ${match.label}" else "[ ] ${match.label}")
-                        }
-                    }
-                    if (app.matches.isNotEmpty()) {
-                        if (name.isBlank()) Text("Enter a store name to save this location.")
-                        Button(
-                            onClick = {
-                                selected?.let {
-                                    if (app.saveMatch(name, it)) {
-                                        address = ""
-                                        name = ""
-                                        selectedLabel = null
-                                    }
-                                }
-                            },
-                            enabled = name.isNotBlank() && selected != null
-                        ) { Text("Save store") }
-                    }
-                    if (app.status.isNotEmpty()) Text(app.status)
-                    TextButton(onClick = app::testArrivalAlert) { Text("Test arrival alert") }
-                    TextButton(onClick = app::notificationSettings) { Text("Arrival sound settings") }
-                    ReminderSetup(app)
-                    MemoryControls(app)
+                    Appearing(Unit.takeIf { adding == FIND }) { Column { StoreFinderPanel(app) } }
+                    Fold("save this place or an address", adding == PLACE) { adding = if (adding == PLACE) "" else PLACE }
+                    Appearing(Unit.takeIf { adding == PLACE }) { Column { PlaceForm(app) } }
+                    if (app.status.isNotEmpty()) Text(app.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-
+                if (Nearby.available) item { NoticeStores(app) }
+                item { ReminderSetup(app) }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } }
+        confirmButton = { TextButton(onClick = close) { Text("done") } }
     )
+}
+
+@Composable
+private fun PlaceForm(app: GroceryActivity) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    var selectedLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(name, { name = it }, label = { Text("store name") }, singleLine = true)
+    TextButton(onClick = { app.saveStore(name) }, enabled = name.isNotBlank() && !app.saving) {
+        Text("> save where i am now")
+    }
+    OutlinedTextField(
+        address, { address = it; selectedLabel = null; app.clearMatches() },
+        label = { Text("or street address or coordinates") }, singleLine = true,
+        enabled = !app.saving
+    )
+    TextButton(
+        onClick = {
+            keyboard?.hide()
+            focus.clearFocus(force = true)
+            selectedLabel = null
+            app.findStore(address)
+        },
+        enabled = address.isNotBlank() && !app.saving
+    ) { Text("> find address") }
+    val selected = app.matches.firstOrNull { it.label == selectedLabel } ?: app.matches.singleOrNull()
+    if (app.matches.size > 1) Text("choose a matching address.")
+    app.matches.forEach { match ->
+        TextButton(onClick = { selectedLabel = match.label }, Modifier.semantics { this.selected = match == selected }) {
+            Text(if (match == selected) "[x] ${match.label}" else "[ ] ${match.label}")
+        }
+    }
+    if (app.matches.isNotEmpty()) {
+        if (name.isBlank()) Text("enter a store name above to save this address.")
+        Button(
+            onClick = {
+                selected?.let {
+                    if (app.saveMatch(name, it)) {
+                        address = ""
+                        name = ""
+                        selectedLabel = null
+                    }
+                }
+            },
+            enabled = name.isNotBlank() && selected != null
+        ) { Text("save store") }
+    }
 }
 
 
@@ -597,6 +650,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
 internal fun NoticeStores(app: GroceryActivity) {
     var asking by rememberSaveable { mutableStateOf(false) }
     Column {
+        Title("nearby stores")
         Text("notice stores automatically: ${if (app.noticing) "on" else "off"}")
         if (app.noticing) {
             if (!app.alertsEnabled || !app.preciseEnabled || !app.backgroundEnabled)
@@ -612,7 +666,6 @@ internal fun NoticeStores(app: GroceryActivity) {
             }
         }
         if (app.mutedStores > 0) TextButton(onClick = app::unmuteStores) { Text("> unmute ${app.mutedStores} stores") }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
     }
 }
 
@@ -668,7 +721,7 @@ private fun StoreFinderPanel(app: GroceryActivity) {
             candidate == best -> "best match"
             else -> ""
         }
-        TextButton(onClick = { selected = candidate.store.id }, modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = { selected = candidate.store.id }, modifier = Modifier.fillMaxWidth().semantics { this.selected = candidate == picked }) {
             Column(Modifier.fillMaxWidth()) {
                 Text("${if (candidate == picked) "[x]" else "[ ]"} ${candidate.store.name}")
                 Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}")
@@ -688,7 +741,7 @@ private fun StoreFinderPanel(app: GroceryActivity) {
         }
     }
     if (candidates.isNotEmpty()) {
-        Text("Estimates only. Check with the store for stock.")
+        Text("estimates only. check with the store for stock.")
         TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
             Text("© OpenStreetMap contributors")
         }
@@ -702,8 +755,8 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
         names.forEach { name ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f))
-                TextButton(onClick = { choose(name, true) }) { Text("[+]") }
-                TextButton(onClick = { choose(name, false) }) { Text("dismiss") }
+                TextButton(onClick = { choose(name, true) }, Modifier.semantics { contentDescription = "Add $name" }) { Text("add") }
+                TextButton(onClick = { choose(name, false) }, Modifier.semantics { contentDescription = "Dismiss $name" }) { Text("dismiss") }
             }
         }
     }
@@ -713,17 +766,18 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
 private fun MemoryControls(app: GroceryActivity) {
     var erase by remember { mutableStateOf(false) }
     if (app.household.house != null) {
-        Text("shared history · managed in settings")
+        Text("this list's history is shared with its members.", Modifier.padding(horizontal = 12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
         return
     }
-    Text("list history")
-    Text(if (app.cloud.on) "history stays on this phone and in your online backup. erasing keeps your list and home items, and the next online save replaces every older copy."
-        else "history stays on this phone. erasing keeps your list and home items.")
-    Text("backup files you saved keep their own copy. new activity starts a fresh history.")
+    if (erase) Text("erasing can't be undone. it forgets what you bought and when, so predictions start over. your list, home items and saved backup files stay." +
+        if (app.cloud.on) " the next online save replaces every older copy." else "",
+        Modifier.padding(horizontal = 12.dp), color = notice, style = MaterialTheme.typography.bodyMedium)
+    else Text("kept to predict what runs low.", Modifier.padding(horizontal = 12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
     TextButton(onClick = {
         if (erase) app.eraseHistory()
         erase = !erase
-    }) { Text(if (erase) "confirm erase" else "erase history") }
+    }) { Text(if (erase) "erase for good" else "> erase history") }
+    if (erase) TextButton(onClick = { erase = false }) { Text("keep it") }
 }
 
 @Composable
@@ -737,24 +791,20 @@ private fun Home(
     onReplayTour: () -> Unit,
     onReviewInvite: (String) -> Unit
 ) {
-    BackHandler {
+    // One step at a time, the same as the phone's own back.
+    val up = {
         when {
             listsVisible -> onListsVisibleChange(false)
             backup -> onBackupChange(false)
             else -> onClose()
         }
     }
+    BackHandler(onBack = up)
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-            Text("settings", Modifier.weight(1f), fontFamily = pixel, fontSize = 18.sp)
-            TextButton(onClick = { onListsVisibleChange(!listsVisible) }) {
-                Text(
-                    if (listsVisible) "< settings"
-                    else if (app.household.invite.isNotBlank()) "> lists · invite"
-                    else "> lists"
-                )
-            }
-            TextButton(onClick = onClose) { Text("back") }
+            Text(if (listsVisible) "account" else if (backup) "backup" else "settings", Modifier.weight(1f).semantics { heading() },
+                fontFamily = pixel, fontSize = 18.sp)
+            TextButton(onClick = up) { Text("back") }
         }
         AnimatedContent(if (listsVisible) "lists" else if (backup) "backup" else "", Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = { handOver() }, label = "settings") { part ->
@@ -764,8 +814,13 @@ private fun Home(
                 } else if (part == "backup") {
                     BackupScreen(app.backup, Modifier.weight(1f), online = { CloudPanel(app) }) { onBackupChange(false) }
                 } else {
-                    TextButton(onClick = onReplayTour) { Text("> how to use") }
+                    TextButton(onClick = { onListsVisibleChange(true) }) {
+                        Text(if (app.household.invite.isNotBlank()) "> account and shared lists · invite" else "> account and shared lists")
+                    }
                     TextButton(onClick = { onBackupChange(true) }) { Text("> backup/restore" + if (!app.cloud.on) "" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving") }
+                    TextButton(onClick = onReplayTour) { Text("> how to use") }
+                    Title("list history", Modifier.padding(horizontal = 12.dp))
+                    MemoryControls(app)
                     Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -784,17 +839,17 @@ internal fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) 
         val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(entry.last))
         Text("bought ${entry.count}× · last $date", style = MaterialTheme.typography.bodyMedium)
     }
-    OutlinedTextField(name, { name = it.lowercase() }, singleLine = true, isError = duplicate)
-    if (duplicate) Text("already in home")
+    OutlinedTextField(name, { name = it.lowercase() }, singleLine = true, isError = duplicate, label = { Text("name") })
+    if (duplicate) Text("you already have an item with this name. use another name, or remove one.")
     Row {
         levels.forEach { value ->
-            TextButton(onClick = { level = value }) { Text(if (level == value) "[$value]" else value) }
+            TextButton(onClick = { level = value }, Modifier.semantics { selected = level == value }) { Text(if (level == value) "[$value]" else value) }
         }
     }
     rooms.chunked(2).forEach { pair ->
         Row {
             pair.forEach { value ->
-                TextButton(onClick = { room = value }) { Text(if (room == value) "[$value]" else value) }
+                TextButton(onClick = { room = value }, Modifier.semantics { selected = room == value }) { Text(if (room == value) "[$value]" else value) }
             }
         }
     }

@@ -263,11 +263,14 @@ internal fun ListSheet(
                 }
             }
 
-            ActiveListCard(
-                app, active, ownsActive,
-                onRemove = { removing = it },
-                onEnd = { confirm = if (ownsActive) "delete" else "leave" }
-            )
+            if (household.configured && household.invite.isNotBlank()) {
+                Text("invitation", fontFamily = pixel, fontSize = 9.sp)
+                Text("you've been invited to a shared list.", style = MaterialTheme.typography.bodyMedium)
+                TextButton(enabled = !household.busy, onClick = {
+                    val invite = household.invite
+                    close { onReviewInvite(invite) }
+                }) { Text("> review invite") }
+            }
 
             lists.filter { it.id != active.id }.forEach { entry ->
                 Row(
@@ -293,15 +296,11 @@ internal fun ListSheet(
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
 
-            if (household.configured && household.invite.isNotBlank()) {
-                HorizontalDivider()
-                Text("invitation", fontFamily = pixel, fontSize = 9.sp)
-                Text("you've been invited to a shared list.", style = MaterialTheme.typography.bodyMedium)
-                TextButton(enabled = !household.busy, onClick = {
-                    val invite = household.invite
-                    close { onReviewInvite(invite) }
-                }) { Text("> review invite") }
-            }
+            ActiveListCard(
+                app, active, ownsActive,
+                onRemove = { removing = it },
+                onEnd = { confirm = if (ownsActive) "delete" else "leave" }
+            )
 
             if (!household.configured) {
                 // Personal use stays fully available without a backend or account.
@@ -318,7 +317,6 @@ internal fun ListSheet(
                 if (!showCreate) {
                     OutlineButton("new list", !household.busy) { showCreate = true }
                 } else {
-                    HorizontalDivider()
                     Text("new list", fontFamily = pixel, fontSize = 9.sp)
                     OutlinedTextField(
                         value = createName,
@@ -372,7 +370,6 @@ internal fun ListSheet(
                     }
                 }
 
-                HorizontalDivider()
                 JoinCodeEntry(enabled = !household.busy, onReview = {
                     close { onReviewInvite(it) }
                 })
@@ -516,7 +513,7 @@ private fun ActiveListCard(
             Text("sends a link that works once, for 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         TextButton(enabled = !household.busy, onClick = onEnd) {
-            Text(if (owns) "delete this list" else "leave this list")
+            Text(if (owns) "delete this list" else "leave this list", color = muted)
         }
     }
 }
