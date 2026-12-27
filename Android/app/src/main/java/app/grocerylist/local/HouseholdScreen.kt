@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,11 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -42,9 +36,6 @@ internal fun HouseholdScreen(
     val household = app.household
     val directory = household.directory
     val activeList = directory.activeList
-    var email by rememberSaveable { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var showCodeEntry by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var retryCommand by rememberSaveable { mutableStateOf("") }
     var retryArgument by remember { mutableStateOf("") }
@@ -60,11 +51,6 @@ internal fun HouseholdScreen(
             household.run("status")
         }
     }
-    LaunchedEffect(household.emailSent) {
-        if (household.emailSent) showCodeEntry = true
-    }
-
-    val emailValid = remember(email) { emailLooksValid(email) }
     val busy = household.busy
     val ownsActive = household.uid != null && (household.owner || activeList.ownerId == household.uid)
 
@@ -78,14 +64,6 @@ internal fun HouseholdScreen(
             else -> ""
         }
         household.run(command, argument, emailAddress)
-    }
-
-    fun sendCode() {
-        if (emailValid && !busy) runHousehold("otp", emailAddress = email.trim())
-    }
-
-    fun verifyCode() {
-        if (emailValid && code.isNotBlank() && !busy) runHousehold("verify", code.trim(), email.trim())
     }
 
     fun loadImportPreview() {
@@ -125,56 +103,7 @@ internal fun HouseholdScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
         } else if (household.uid == null) {
-            Text(
-                "we'll email you a one-time sign-in code.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "email address" },
-                label = { Text("email") },
-                singleLine = true,
-                isError = email.isNotBlank() && !emailValid,
-                enabled = !busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { sendCode() })
-            )
-            if (email.isNotBlank() && !emailValid) {
-                Text("enter a valid email address", style = MaterialTheme.typography.bodyMedium)
-            }
-            TextButton(enabled = emailValid && !busy, onClick = ::sendCode) {
-                Text(
-                    when {
-                        busy && lastAction == "otp" -> "sending…"
-                        household.emailSent -> "> resend code"
-                        else -> "> send code"
-                    }
-                )
-            }
-            if (household.emailSent) {
-                Text("check your email for a sign-in code.", style = MaterialTheme.typography.bodyMedium)
-            }
-            if (!showCodeEntry && !household.emailSent) {
-                TextButton(enabled = !busy, onClick = { showCodeEntry = true }) {
-                    Text("> already have a code")
-                }
-            } else {
-                OutlinedTextField(
-                    value = code,
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    onValueChange = { code = it.trim().take(4096) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("email code") },
-                    singleLine = true,
-                    enabled = !busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { verifyCode() })
-                )
-                TextButton(enabled = emailValid && code.isNotBlank() && !busy, onClick = ::verifyCode) {
-                    Text(if (busy && lastAction == "verify") "signing in…" else "> sign in")
-                }
-            }
+            SignInForm(household, lastAction, ::runHousehold)
         } else {
             Text("signed in", style = MaterialTheme.typography.bodyMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +218,8 @@ internal fun HouseholdScreen(
         AppDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("delete account?") },
-            text = { Text("This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays.") },
+            text = { Text("This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays." +
+                if (app.cloud.on) " its online backup is deleted." else "") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     confirmDelete = false

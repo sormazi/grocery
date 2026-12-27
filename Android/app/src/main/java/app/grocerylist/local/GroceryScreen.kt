@@ -77,6 +77,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
         mutableIntStateOf(if (entry == OnboardingEntry.Tour) TOUR_START else TOUR_CLOSED)
     }
     var showWhatsNew by rememberSaveable { mutableStateOf(entry == OnboardingEntry.WhatsNew) }
+    // Only a new install gets this: anyone with a list, stores or a finished tour already knows the app.
+    var setup by rememberSaveable { mutableStateOf(entry == OnboardingEntry.Tour && app.cloud.configured && !app.cloud.on &&
+        !uiPrefs.getBoolean("backupNoticeSeen", false)) }
+    var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("backupNoticeSeen", false)) }
     val tour = tourStep >= 0
     val targets = remember { mutableStateMapOf<Int, Rect>() }
     val listState = rememberLazyListState()
@@ -102,10 +106,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
     }
     fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
-    BackHandler(enabled = tour) { backTour() }
+    BackHandler(enabled = tour && !setup) { backTour() }
     LaunchedEffect(tourStep) { if (tourStep == 0 || tourStep == 1) listState.scrollToItem(0) }
     var home by rememberSaveable { mutableStateOf(false) }
     var homeLists by rememberSaveable { mutableStateOf(false) }
+    var homeBackup by rememberSaveable { mutableStateOf(false) }
+    val closeNotice = {
+        backupNotice = false
+        uiPrefs.edit().putBoolean("backupNoticeSeen", true).apply()
+    }
     var kitchen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showLists by rememberSaveable { mutableStateOf(false) }
@@ -191,6 +200,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             home = false
             homeLists = false
             kitchen = false
+            setup = false
             tourStep = TOUR_CLOSED
             editId = null
         }
@@ -212,6 +222,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
+            if (setup) {
+                SetupScreen(app, Modifier.arrive(0).fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) { restored ->
+                    setup = false
+                    closeNotice()
+                    if (restored) closeTour()
+                }
+                return@Surface
+            }
             val page = if (home) Page.Settings else if (kitchen) Page.Kitchen else Page.List
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
             if (shownPage == Page.Settings) Box {
@@ -219,7 +237,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     app = app,
                     listsVisible = homeLists,
                     onListsVisibleChange = { homeLists = it },
-                    onClose = { home = false; homeLists = false },
+                    backup = homeBackup,
+                    onBackupChange = { homeBackup = it },
+                    onClose = { home = false; homeLists = false; homeBackup = false },
                     onReplayTour = {
                         home = false
                         homeLists = false
@@ -253,6 +273,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             onShow = { markWhatsNewSeen(); tourStep = TOUR_START },
                             onDismiss = { markWhatsNewSeen() }
                         )
+                    }
+                    Appearing(Unit.takeIf { !tour && !showWhatsNew && !app.historyNotice && backupNotice && app.cloud.configured && !app.cloud.on },
+                        Modifier.arrive(part(1))) {
+                        Box(Modifier.padding(bottom = 12.dp)) {
+                            BackupNotice(onShow = { closeNotice(); home = true; homeBackup = true }, onDismiss = closeNotice)
+                        }
                     }
                     val householdStatus = when {
                         household.busy -> "" // the line under the list name shows it
@@ -697,7 +723,9 @@ private fun MemoryControls(app: GroceryActivity) {
         return
     }
     Text("list history")
-    Text("history stays on this phone. erasing keeps your list and home items. backup files you saved keep their own copy. new activity starts a fresh history.")
+    Text(if (app.cloud.on) "history stays on this phone and in your online backup. erasing keeps your list and home items, and the next online save replaces every older copy."
+        else "history stays on this phone. erasing keeps your list and home items.")
+    Text("backup files you saved keep their own copy. new activity starts a fresh history.")
     TextButton(onClick = {
         if (erase) app.eraseHistory()
         erase = !erase
@@ -709,15 +737,16 @@ private fun Home(
     app: GroceryActivity,
     listsVisible: Boolean,
     onListsVisibleChange: (Boolean) -> Unit,
+    backup: Boolean,
+    onBackupChange: (Boolean) -> Unit,
     onClose: () -> Unit,
     onReplayTour: () -> Unit,
     onReviewInvite: (String) -> Unit
 ) {
-    var backup by rememberSaveable { mutableStateOf(false) }
     BackHandler {
         when {
             listsVisible -> onListsVisibleChange(false)
-            backup -> backup = false
+            backup -> onBackupChange(false)
             else -> onClose()
         }
     }
@@ -739,10 +768,10 @@ private fun Home(
                 if (part == "lists") {
                     HouseholdScreen(app, onReviewInvite, Modifier.weight(1f))
                 } else if (part == "backup") {
-                    BackupScreen(app.backup, Modifier.weight(1f)) { backup = false }
+                    BackupScreen(app.backup, Modifier.weight(1f), online = { CloudPanel(app) }) { onBackupChange(false) }
                 } else {
                     TextButton(onClick = onReplayTour) { Text("> how to use") }
-                    TextButton(onClick = { backup = true }) { Text("> backup/restore") }
+                    TextButton(onClick = { onBackupChange(true) }) { Text("> backup/restore" + if (app.cloud.on) " · on" else "") }
                     Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }

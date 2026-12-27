@@ -101,7 +101,7 @@ internal val tourSteps = listOf(
     ),
     TourStep(
         "switch lists",
-        "Tap the list name at the top to switch between your personal list and shared lists, or to rename one. Personal stays on this phone; shared lists sync with members.",
+        "Tap the list name at the top to switch between your personal list and shared lists, or to rename one. Personal is only yours; shared lists sync with members.",
         "personal list · 3 open\nshared · camping · 2 open",
         TARGET_LISTS
     ),

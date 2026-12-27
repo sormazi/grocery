@@ -244,6 +244,7 @@ class GroceryActivity : ComponentActivity() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
         household.pause()
         nearby.refresh() // the list may now need another kind of store
+        CloudBackup.schedule(applicationContext)
         super.onStop()
     }
 
@@ -293,10 +294,13 @@ class GroceryActivity : ComponentActivity() {
     internal fun dismissNearStore() { nearStore = null; intent.removeExtra(NEAR_NAME) }
 
     internal val backup by viewModels<BackupModel>()
+    internal val cloud by viewModels<CloudModel>()
 
     private var reloading = false
     /** Shows personal rows written by a restore, then lets home items change again. Shared lists are unaffected. */
     internal fun reloadPersonal() {
+        stores = data.stores
+        registerSavedStores()
         if (listFile != "memory.db") return backup.reloaded()
         if (reloading) return
         reloading = true
@@ -368,7 +372,10 @@ class GroceryActivity : ComponentActivity() {
         impressions.clear()
         suggestions = emptyList()
         trip = null
-        refreshMemory { delete("events", null, null) }
+        refreshMemory {
+            delete("events", null, null)
+            CloudBackup.replaceCopies(applicationContext)
+        }
     }
 
     private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {

@@ -49,7 +49,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         }
     }
     companion object {
-        private val network = Executors.newSingleThreadExecutor()
+        /** One queue for the whole process, shared with online backups, so sign-in tokens are never refreshed twice at once. */
+        internal val network = Executors.newSingleThreadExecutor()
         /** The shared list on screen. It updates live, so it needs no notifications. */
         @Volatile var visible:String? = null
             private set
@@ -141,6 +142,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         val editor=prefs.edit()
         if (clear) {
             discard(cacheNames(uid))
+            app.cloud.signedOut()
             editor.clear()
             lists=summaries("[]",app.personalName)
             uid=null

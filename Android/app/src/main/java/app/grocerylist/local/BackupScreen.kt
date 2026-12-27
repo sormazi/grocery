@@ -26,6 +26,8 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
+private fun savedStores(count: Int) = if (count == 1) "1 saved store" else "$count saved stores"
+
 /** Survives rotation and the document picker. The recovery phrase lives in memory only, until the user leaves the screen. */
 internal class BackupModel(app: Application) : AndroidViewModel(app) {
     private val app get() = getApplication<Application>()
@@ -40,6 +42,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     var last by mutableLongStateOf(prefs.getLong("lastBackup", 0))
         private set
     var phrase by mutableStateOf("")
+    private var openedWith: String? = null
     private var visit = 0
     /** Sealed bytes waiting for the user to pick where they go. */
     private var sealed: ByteArray? = null
@@ -50,7 +53,11 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         private set
     var created by mutableLongStateOf(0)
         private set
+    /** Saved stores in an online copy that this phone does not have yet. */
+    var newStores by mutableStateOf(emptyList<Store>())
+        private set
     private var archive: Snapshot? = null
+    private var afterRestore: ((String?) -> Unit)? = null
     private var base: Snapshot? = null
     var restored by mutableIntStateOf(0)
         private set
@@ -125,14 +132,30 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         }) { chosen = it }
     }
 
+    /** An online copy. [restored] gets the phrase that opened it, or null when it had none. */
+    fun found(copy: ByteArray, restored: (String?) -> Unit) {
+        if (busy.isNotEmpty()) return
+        cancel()
+        afterRestore = restored
+        if (Archive.packed(copy)) return read("reading backup…", null) { Archive.unpack(copy) }
+        try { Archive.check(copy); chosen = copy } catch (e: BackupError) { message = e.display }
+    }
+
     fun unlock() {
         val file = chosen ?: return
         val phrase = phrase
-        work("unlocking…", "could not read this backup", {
-            val (snapshot, time) = decodeSnapshot(Archive.open(file, phrase))
-            Triple(snapshot, time, database { previewRestore(snapshot) })
-        }) { (snapshot, time, result) ->
-            archive = snapshot
+        read("unlocking…", phrase) { Archive.open(file, phrase) }
+    }
+
+    private fun read(label: String, phrase: String?, open: () -> ByteArray) {
+        work(label, "could not read this backup", {
+            val content = open()
+            val (snapshot, time) = decodeSnapshot(content)
+            Triple(snapshot to decodeStores(content), time, database { previewRestore(snapshot) })
+        }) { (saved, time, result) ->
+            archive = saved.first
+            newStores = GroceryData(app).missing(saved.second)
+            openedWith = phrase
             created = time
             base = result.first
             preview = result.second
@@ -143,12 +166,18 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         val from = archive ?: return
         val expected = base ?: return
         if (busy.isNotEmpty()) return
+        val stores = newStores
+        val after = afterRestore
+        val used = openedWith
         preview = null
         stale = true
         work(RESTORING, "nothing was changed · try again", { database { restore(from, expected).also { runCatching(::sortAgain) } } }, { stale = false }) {
             cancel()
+            if (stores.isNotEmpty()) GroceryData(app).run { this.stores += missing(stores) }
             restored++
-            message = "restored ${it.list} list items · ${it.home} home items · ${it.history} history entries"
+            message = "restored ${it.list} list items · ${it.home} home items · ${it.history} history entries" +
+                if (stores.isEmpty()) "" else " · ${savedStores(stores.size)}"
+            after?.invoke(used)
         }
     }
 
@@ -157,6 +186,9 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         preview = null
         archive = null
         base = null
+        newStores = emptyList()
+        afterRestore = null
+        openedWith = null
         message = ""
     }
 
@@ -166,7 +198,10 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, close: () -> Unit) {
+internal fun BackupScreen(
+    model: BackupModel, modifier: Modifier = Modifier, files: Boolean = true,
+    online: @Composable () -> Unit = {}, close: () -> Unit
+) {
     val activity = LocalActivity.current
     DisposableEffect(model) {
         onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
@@ -192,7 +227,7 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = close) { Text("< settings") }
+        TextButton(onClick = close) { Text(if (files) "< settings" else "< back") }
         Text("back up & restore", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
         if (model.busy.isNotEmpty()) note(model.busy)
         if (model.message.isNotEmpty()) note(model.message)
@@ -200,13 +235,15 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
         if (preview != null) {
             note("backup from ${date(model.created)}")
             note("will add ${preview.list} list items · ${preview.home} home items · ${preview.history} history entries (${preview.purchases} purchases)")
+            if (model.newStores.isNotEmpty()) note("and ${savedStores(model.newStores.size)}.")
             if (preview.present > 0) note("${preview.present} already on this phone.")
             if (preview.kept > 0) note("${preview.kept} differ. this phone's version stays.")
             if (preview.erased > 0) note("${preview.erased} were removed on this phone and stay removed.")
             note("nothing on this phone is replaced or deleted. shared lists are not touched.")
-            if (preview.changes == 0) note("nothing new to restore.")
+            val changes = preview.changes + model.newStores.size
+            if (changes == 0) note("nothing new to restore.")
             Row {
-                TextButton(enabled = idle && preview.changes > 0, onClick = model::confirm) { Text("> confirm restore") }
+                TextButton(enabled = idle && changes > 0, onClick = model::confirm) { Text("> confirm restore") }
                 TextButton(enabled = idle, onClick = model::cancel) { Text("cancel") }
             }
         } else if (model.chosen != null) {
@@ -217,6 +254,9 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
                 TextButton(enabled = idle, onClick = model::cancel) { Text("cancel") }
             }
         } else {
+            online()
+            if (!files) return@Column
+            Text("backup file", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
             note("saves your personal list, home items and history in one locked file. shared lists, stores and device settings are not included.")
             note(if (model.last == 0L) "no backup saved from this phone yet." else "last backup ${date(model.last)}")
             phraseField()

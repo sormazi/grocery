@@ -82,7 +82,8 @@ private const val KIND = "grocery-personal"
 private const val FORMAT = 1
 private val retiredKinds = setOf("event", "checklist", "stock")
 
-internal fun Snapshot.encode(created: Long): ByteArray = JSONObject().put("kind", KIND).put("format", FORMAT)
+/** Online copies also carry [stores]. A backup file has none, and older versions ignore the extra key. */
+internal fun Snapshot.encode(created: Long, stores: List<Store>? = null): ByteArray = JSONObject().put("kind", KIND).put("format", FORMAT)
     .put("id", UUID.randomUUID().toString()).put("created", created)
     .put("checklist", JSONArray(checklist.map { it.json() }))
     .put("stock", JSONArray(stock.map { it.json() }))
@@ -92,6 +93,9 @@ internal fun Snapshot.encode(created: Long): ByteArray = JSONObject().put("kind"
             .put("previous", it.previous).put("trip", it.trip).put("stock", it.stock).put("value", it.value)
     }))
     .put("retired", JSONArray(retired.map { JSONObject().put("kind", it.kind).put("id", it.id).put("into", it.into) }))
+    .put("stores", stores?.let { rows -> JSONArray(rows.map {
+        JSONObject().put("id", it.id).put("name", it.name).put("lat", it.lat).put("lon", it.lon)
+    }) })
     .toString().toByteArray()
 
 /** Strict: anything unexpected is rejected before the database is touched. */
@@ -127,6 +131,14 @@ internal fun decodeSnapshot(content: ByteArray): Pair<Snapshot, Long> {
     }
 }
 
+internal fun decodeStores(content: ByteArray): List<Store> = try {
+    JSONObject(String(content)).optJSONArray("stores")?.objects().orEmpty().map {
+        Store(it.getString("name"), it.getDouble("lat"), it.getDouble("lon"), it.getString("id")).also { store ->
+            require(store.id.isNotEmpty() && store.lat in -90.0..90.0 && store.lon in -180.0..180.0)
+        }
+    }
+} catch (_: Exception) { throw BackupError(DAMAGED) }
+
 private const val DAMAGED = "backup file is damaged"
 
 /** PBKDF2-HMAC-SHA256 and AES-256-GCM from the platform. The whole header is authenticated. */
@@ -136,6 +148,8 @@ internal object Archive {
     private const val ROUNDS = 600_000
     private const val HEADER = 41
     private val magic = "GROCERYB".toByteArray()
+    /** An online copy without a phrase: this and gzip, nothing secret. Never written to a file. */
+    private val open = "GROCERYU".toByteArray()
     private val random = SecureRandom()
 
     const val MIN_PHRASE = 12
@@ -160,12 +174,19 @@ internal object Archive {
 
     fun seal(content: ByteArray, phrase: String): ByteArray {
         require(clean(phrase).length >= MIN_PHRASE)
-        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(content) } }.toByteArray()
+        val packed = zip(content)
         if (content.size > CONTENT_LIMIT || packed.size > FILE_LIMIT - 64) throw BackupError("history is too large to back up")
         val header = ByteBuffer.allocate(HEADER).put(magic).put(1).putInt(ROUNDS)
             .put(ByteArray(28).also(random::nextBytes)).array()
         return header + cipher(Cipher.ENCRYPT_MODE, phrase, header).doFinal(packed)
     }
+
+    private fun zip(content: ByteArray) =
+        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(content) } }.toByteArray()
+
+    fun pack(content: ByteArray): ByteArray = open + zip(content)
+    fun packed(copy: ByteArray) = copy.size > open.size && copy.copyOf(open.size).contentEquals(open)
+    fun unpack(copy: ByteArray): ByteArray = unzip(copy.copyOfRange(open.size, copy.size))
 
     fun check(file: ByteArray) {
         if (file.size > FILE_LIMIT) throw BackupError("file is too large to be a grocery backup")
@@ -181,9 +202,12 @@ internal object Archive {
         } catch (_: GeneralSecurityException) {
             throw BackupError("wrong recovery phrase or damaged file")
         }
-        return try { GZIPInputStream(ByteArrayInputStream(packed)).use { it.readAtMost(CONTENT_LIMIT) } }
-            catch (_: java.io.IOException) { null } ?: throw BackupError(DAMAGED)
+        return unzip(packed)
     }
+
+    private fun unzip(packed: ByteArray): ByteArray =
+        try { GZIPInputStream(ByteArrayInputStream(packed)).use { it.readAtMost(CONTENT_LIMIT) } }
+            catch (_: java.io.IOException) { null } ?: throw BackupError(DAMAGED)
 }
 
 /** Null when the stream holds more than [limit] bytes. */
