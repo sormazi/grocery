@@ -168,7 +168,7 @@ internal fun JoinCodeEntry(enabled: Boolean, onReview: (String) -> Unit, modifie
     var text by rememberSaveable { mutableStateOf("") }
     val token = remember(text) { parseInviteInput(text) }
     if (!expanded) {
-        TextButton(onClick = { expanded = true }, modifier = modifier, enabled = enabled) { Text("> join list") }
+        TextButton(onClick = { expanded = true }, modifier = modifier, enabled = enabled) { Text("> join with code") }
         return
     }
     OutlinedTextField(

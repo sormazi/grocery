@@ -2,11 +2,6 @@
 
 A no-nonsense grocery checklist that pings you whenever you arrive at the store.
 
-
-### Cloudflare voice deployment
-
-From relay/, deploy wrangler.jsonc with Wrangler 4. Store GEMINI_API_KEY and GROCERY_DEVICE_PUBLIC_KEY as Worker secrets. The Worker rejects requests until both are present. Set the Android build property groceryVoiceUrl to the deployed HTTPS URL followed by /infer. The first unauthorized mic attempt offers **copy public key**. Register that public key with **wrangler secret put GROCERY_DEVICE_PUBLIC_KEY**. This pilot trusts one device at a time. Replacing the public key removes the previous device's access. Signed requests expire after a minute. Replay detection is local to each Worker isolate.
-
 ## Automatic store detection
 Off until a build has a stores server and the user turns it on under **stores**. The server in `stores/` checks each phone the same way the voice server does and stops at 4,500 calls a month for each of its two calls. `PROVIDER` in `wrangler.jsonc` picks where stores come from. The app doesn't change with it.
 

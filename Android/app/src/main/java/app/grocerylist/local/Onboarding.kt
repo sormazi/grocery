@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,19 +127,24 @@ internal fun BoxScope.OnboardingOverlay(
             color = Color(0xFF161616),
             contentColor = ink
         ) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "${step + 1}/${tourSteps.size} · ${current.title}",
-                    Modifier.semantics { heading() },
-                    fontFamily = pixel,
-                    fontSize = 10.sp
-                )
-                Text(current.body, style = MaterialTheme.typography.bodyMedium)
-                current.demo?.let { demo ->
-                    Text(demo, color = muted, style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Only the text scrolls, so the buttons stay visible on short screens. Each step starts at the top.
+                key(step) {
+                    Column(
+                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "${step + 1}/${tourSteps.size} · ${current.title}",
+                            Modifier.semantics { heading() },
+                            fontFamily = pixel,
+                            fontSize = 10.sp
+                        )
+                        Text(current.body, style = MaterialTheme.typography.bodyMedium)
+                        current.demo?.let { demo ->
+                            Text(demo, color = muted, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 TourButtons(
                     onSkip = onSkip,
