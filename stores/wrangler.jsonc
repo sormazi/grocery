@@ -1,0 +1,17 @@
+{
+  "name": "grocery-stores",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name":"QUOTA", "class_name":"StoreQuota" }] },
+  "migrations": [{ "tag":"v1", "new_sqlite_classes":["StoreQuota"] }],
+  // Google's free limit is 5000 a month for each of the two calls. This stops at 4500.
+  "vars": { "MONTHLY_LIMIT":"4500", "DEVICE_DAILY_LIMIT":"30", "DAILY_JOINS":"50", "REVOKED":"", "APK_SIGNER":"961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659" },
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

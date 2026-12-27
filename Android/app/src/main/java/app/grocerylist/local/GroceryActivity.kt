@@ -164,6 +164,9 @@ class GroceryActivity : ComponentActivity() {
 
     private fun openedFromAlert() {
         finishWalkthrough()
+        nearStore = intent.getStringExtra(NEAR_NAME)?.let {
+            Triple(it, intent.getStringExtra(NEAR_TEXT).orEmpty(), intent.getStringExtra(NEAR_CREDIT).orEmpty())
+        }
         openListSignal++
     }
 
@@ -177,6 +180,9 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (backup.stale) reloadPersonal() else if (!saveBusy) refreshMemory()
         registerSavedStores()
+        noticing = nearby.enabled
+        mutedStores = nearby.muted.size
+        nearby.refresh()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -190,6 +196,7 @@ class GroceryActivity : ComponentActivity() {
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
         household.pause()
+        nearby.refresh() // the list may now need another kind of store
         super.onStop()
     }
 
@@ -220,6 +227,23 @@ class GroceryActivity : ComponentActivity() {
         canUndo=value.any { it.id in addedIds }
         refreshMemory()
     }
+
+    internal val nearby by lazy { Nearby(this) }
+    internal var noticing by mutableStateOf(false)
+        private set
+    internal var mutedStores by mutableStateOf(0)
+        private set
+    /** Name, likely items and data credit from a tapped nearby alert. */
+    internal var nearStore by mutableStateOf<Triple<String, String, String>?>(null)
+        private set
+    internal fun noticeStores(on: Boolean) {
+        nearby.enabled = on
+        noticing = nearby.enabled
+        if (!on) return
+        if (!alertsEnabled || !preciseEnabled) enableReminders() else nearby.refresh()
+    }
+    internal fun unmuteStores() { nearby.unmuteAll(); mutedStores = 0 }
+    internal fun dismissNearStore() { nearStore = null; intent.removeExtra(NEAR_NAME) }
 
     internal val backup by viewModels<BackupModel>()
 

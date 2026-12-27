@@ -21,6 +21,9 @@ android {
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
         buildConfigField 'String', 'VOICE_URL', groovy.json.JsonOutput.toJson(voiceUrl)
+        def storesUrl = providers.gradleProperty('groceryStoresUrl').getOrElse('')
+        if (storesUrl && !(storesUrl ==~ /https:\/\/[A-Za-z0-9.-]+\/stores/)) throw new GradleException('Invalid stores URL')
+        buildConfigField 'String', 'STORES_URL', groovy.json.JsonOutput.toJson(storesUrl)
     }
     buildTypes {
         release {

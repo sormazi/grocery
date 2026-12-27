@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import android.os.Looper
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -127,5 +128,34 @@ class ListsAndRestockTest {
         controller.recreate()
         until { !app.inventoryBusy }
         assertEquals("our flat", app.household.activeList.name)
+    }
+
+    @Test fun noticingStoresIsExplainedBeforeItTurnsOn() {
+        Nearby.available = true
+        try {
+            start()
+            // The stores dialog never settles under Robolectric, so its new part is shown alone.
+            app.runOnUiThread { app.setContent { androidx.compose.material3.Surface { NoticeStores(app) } } }
+            screen.onNodeWithText("notice stores automatically: off").assertIsDisplayed()
+            screen.onNodeWithText("> turn on").performClick()
+            screen.onNodeWithText("collects your location in the background, even when the app is closed", substring = true).assertIsDisplayed()
+            screen.onNodeWithText("> not now").performClick()
+            assertFalse(Nearby(app).enabled)
+            screen.onNodeWithText("> turn on").performClick()
+            screen.onNodeWithText("> agree").performClick()
+            screen.onNodeWithText("notice stores automatically: on").assertIsDisplayed()
+            screen.onNodeWithText("> turn off").performClick()
+            assertFalse(Nearby(app).enabled)
+        } finally { Nearby.available = BuildConfig.STORES_URL.isNotEmpty() }
+    }
+
+    @Test fun aNearbyAlertOpensToItsStore() {
+        start()
+        controller.newIntent(android.content.Intent(OPEN_ARRIVAL_LIST).putExtra(NEAR_NAME, "Corner Market")
+            .putExtra(NEAR_TEXT, "2 of 2 may be here: milk, eggs").putExtra(NEAR_CREDIT, "Google Maps"))
+        screen.onNodeWithText("Corner Market").assertIsDisplayed()
+        screen.onNodeWithText("Google Maps").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Dismiss Corner Market").performClick()
+        screen.onNodeWithText("Corner Market").assertDoesNotExist()
     }
 }

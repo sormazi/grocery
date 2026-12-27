@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -225,6 +226,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                     }
                     if (app.status.isNotEmpty()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
+                    if (!tour) NearStore(app)
                     LazyColumn(Modifier.weight(1f).target(TARGET_LIST), state = listState) {
                         if (tour && tourStep == 1 && active.isEmpty()) item(key = "tour-demo") {
                             Row(
@@ -415,6 +417,7 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
                         }
                     }
                 }
+                if (Nearby.available) item { NoticeStores(app) }
                 item {
                     app.oneTimeStore?.let { pending ->
                         Text("once · ${pending.name}")
@@ -481,6 +484,46 @@ private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
     )
 }
 
+
+/** The explanation comes before any permission request, as Google Play asks for background location. */
+@Composable
+internal fun NoticeStores(app: GroceryActivity) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Text("notice stores automatically: ${if (app.noticing) "on" else "off"}")
+        if (app.noticing) {
+            if (!app.alertsEnabled || !app.preciseEnabled || !app.backgroundEnabled)
+                Text("needs notifications and precise, all the time location. see store reminders below.", color = notice)
+            TextButton(onClick = { app.noticeStores(false) }) { Text("> turn off") }
+        } else if (!asking) TextButton(onClick = { asking = true }) { Text("> turn on") }
+        if (asking && !app.noticing) {
+            Text("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists.")
+            Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server, which asks Google Maps. Your items are not sent.")
+            Row {
+                TextButton(onClick = { asking = false; app.noticeStores(true) }) { Text("> agree") }
+                TextButton(onClick = { asking = false }) { Text("> not now") }
+            }
+        }
+        if (app.mutedStores > 0) TextButton(onClick = app::unmuteStores) { Text("> unmute ${app.mutedStores} stores") }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+    }
+}
+
+/** Shown after opening a nearby alert. */
+@Composable
+private fun NearStore(app: GroceryActivity) {
+    val (name, text, credit) = app.nearStore ?: return
+    Row(Modifier.fillMaxWidth().border(1.dp, notice, RoundedCornerShape(8.dp)).padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name)
+            Text(text, color = notice, style = MaterialTheme.typography.bodyMedium)
+            Text(credit, fontFamily = FontFamily.SansSerif, fontSize = 12.sp)
+        }
+        IconButton(onClick = app::dismissNearStore,
+            modifier = Modifier.semantics { contentDescription = "Dismiss $name" }) { Text("×", fontSize = 20.sp) }
+    }
+}
 
 @Composable
 private fun StoreFinderPanel(app: GroceryActivity) {

@@ -29,6 +29,10 @@ import com.google.android.gms.tasks.Task
 private const val ARRIVALS = "store-arrivals"
 private const val PING_ARRIVALS = "store-arrivals-pings"
 private const val ALARM_ARRIVALS = "store-arrivals-alarm"
+private const val NEARBY = "nearby-stores"
+internal const val NEAR_NAME = "nearName"
+internal const val NEAR_TEXT = "nearText"
+internal const val NEAR_CREDIT = "nearCredit"
 internal const val OPEN_ARRIVAL_LIST = "app.grocerylist.local.OPEN_ARRIVAL_LIST"
 internal fun Context.allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -112,7 +116,14 @@ internal class Reminders(private val context: Context) {
         manager.cancel(store.id, 1)
     }
 
-    fun notify(store: Store, items: List<Item>): Boolean {
+    /** Open items across every list on this phone, each with the lists it is on. */
+    internal class OpenItems(val names: Map<String, Set<String>>, private val single: Boolean) {
+        fun label(some: Map<String, Set<String>> = names) = some.map { (name,lists) ->
+            if (single) name else "$name · ${lists.joinToString()}"
+        }
+    }
+
+    fun openItems(items: List<Item> = GroceryData(context).items): OpenItems {
         val prefs=context.getSharedPreferences("house",0)
         val uid=prefs.getString("uid",null)
         val active=prefs.getString("house",null)
@@ -126,10 +137,37 @@ internal class Reminders(private val context: Context) {
                 else emptyList()
             rows.filterNot(Item::done).forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
         }
-        if (names.isEmpty()) return false
-        return post(store.id, 1, "${store.name} · ${names.size} open", names.map { (name,lists) ->
-            if (entries.size==1) name else "$name · ${lists.joinToString()}"
-        })
+        return OpenItems(names, entries.size==1)
+    }
+
+    fun notify(store: Store, items: List<Item>): Boolean {
+        val open = openItems(items)
+        if (open.names.isEmpty()) return false
+        return post(store.id, 1, "${store.name} · ${open.names.size} open", open.label())
+    }
+
+    fun cancelNearby() = manager.cancel("nearby", 4)
+
+    /** A guess, so it stays off the alarm channel that saved stores use. */
+    @SuppressLint("MissingPermission")
+    fun notifyNearby(shop: Shop, items: List<String>, open: Int, mute: PendingIntent): Boolean {
+        if (!manager.areNotificationsEnabled() ||
+            Build.VERSION.SDK_INT >= 33 && !context.allowed(POST_NOTIFICATIONS)) return false
+        manager.createNotificationChannel(NotificationChannel(NEARBY, "Nearby stores", NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { description = "Stores you haven't saved that may sell something on a list" })
+        if (manager.getNotificationChannel(NEARBY).importance == NotificationManager.IMPORTANCE_NONE) return false
+        val shown = items.take(5).joinToString { it.take(70) } + if (items.size > 5) " +${items.size - 5} more" else ""
+        val text = "${items.size} of $open may be here: $shown"
+        val open = PendingIntent.getActivity(context, 4, Intent(context, GroceryActivity::class.java)
+            .setAction(OPEN_ARRIVAL_LIST).putExtra(NEAR_NAME, shop.name).putExtra(NEAR_TEXT, text).putExtra(NEAR_CREDIT, shop.credit)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        manager.notify("nearby", 4, Notification.Builder(context, NEARBY)
+            .setSmallIcon(R.drawable.ic_grocery).setContentTitle("Near ${shop.name}")
+            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setSubText(shop.credit).setContentIntent(open).setAutoCancel(true).setTimeoutAfter(2 * 3_600_000L)
+            .addAction(Notification.Action.Builder(null, "Mute store", mute).build()).build())
+        return true
     }
 
     fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))
