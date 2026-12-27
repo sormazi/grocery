@@ -146,7 +146,7 @@ internal fun Kitchen(app: GroceryActivity, title: Modifier = Modifier, onClose: 
     val found = app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("at home", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
+            Text("home", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("back") }
         }
         if (app.stock.isEmpty()) {

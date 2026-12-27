@@ -125,7 +125,7 @@ class MotionTest {
 
     @Test fun oneScreenIsLeftAfterOpeningAndClosingAnother() {
         repeat(2) {
-            screen.onNodeWithText("at home").performClick()
+            screen.onNodeWithText("home").performClick()
             screen.onNodeWithText("milk").assertDoesNotExist()
             screen.onNodeWithText("back").performClick()
             screen.onNodeWithText("back").assertDoesNotExist()

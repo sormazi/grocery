@@ -107,7 +107,7 @@ class ListsAndRestockTest {
         screen.onNodeWithText("settings").performClick()
         screen.onNodeWithText("tea").assertDoesNotExist()
         screen.onNodeWithText("back").performClick()
-        screen.onNodeWithText("at home").performClick()
+        screen.onNodeWithText("home").performClick()
         screen.onNodeWithText("chilli crisp, out").assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("TEA")
         screen.onNodeWithText("coffee").assertDoesNotExist()
