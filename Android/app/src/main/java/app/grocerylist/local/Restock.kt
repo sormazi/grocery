@@ -2,6 +2,7 @@ package app.grocerylist.local
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,9 +55,11 @@ internal fun usualCells(days: Int, ago: Int): Int =
     if (ago <= days) RHYTHM_CELLS else (RHYTHM_CELLS * days / ago).coerceIn(1, RHYTHM_CELLS - 1)
 
 @Composable
-internal fun RestockCard(app: GroceryActivity) {
-    val rows = remember(app.suggestions, app.stock, app.items) { lowItems(app.suggestions, app.stock, app.items) }
-    val current = rows.firstOrNull() ?: return
+internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
+    // The last item stays in place while the card leaves.
+    var last by remember { mutableStateOf<LowItem?>(null) }
+    val current = rows.firstOrNull() ?: last ?: return
+    SideEffect { last = current }
     var open by rememberSaveable { mutableStateOf(false) }
     // Only an item whose card was really on screen counts as shown.
     LaunchedEffect(open, current.name) {
@@ -73,7 +77,7 @@ internal fun RestockCard(app: GroceryActivity) {
                 onDragStarted = { dragged = 0f },
                 onDragStopped = { if (dragged < -far) open = true else if (dragged > far) open = false }
             )
-            .animateContentSize().padding(horizontal = 16.dp)
+            .animateContentSize(glide()).padding(horizontal = 16.dp)
     ) {
         Column(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.clearAndSetSemantics {
@@ -105,7 +109,9 @@ internal fun RestockCard(app: GroceryActivity) {
                 val usual = usualCells(nudge.days, nudge.ago)
                 Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(RHYTHM_CELLS) {
-                        Box(Modifier.weight(1f).height(12.dp).background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
+                        val grown = remember { Animatable(0f) }
+                        LaunchedEffect(Unit) { delay(90L + 22 * it); grown.animateTo(1f, glide()) }
+                        Box(Modifier.weight(1f).height(12.dp).graphicsLayer { scaleY = grown.value }.background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
                     }
                 }
             }
@@ -132,7 +138,7 @@ private fun summary(rows: List<LowItem>) = when (rows.size) {
 /** Everything the household has bought. Browsable, but never in the way. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
+internal fun Kitchen(app: GroceryActivity, title: Modifier = Modifier, onClose: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (selected != null) selected = null else onClose() }
@@ -140,7 +146,7 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
     val found = app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("kitchen", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
+            Text("kitchen", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("back") }
         }
         if (app.stock.isEmpty()) {

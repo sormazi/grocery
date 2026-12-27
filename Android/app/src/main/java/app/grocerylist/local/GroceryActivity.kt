@@ -16,6 +16,8 @@ import android.net.Uri
 import android.location.Address
 import android.location.Geocoder
 import android.os.Build
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -83,6 +85,14 @@ class GroceryActivity : ComponentActivity() {
     private var pendingNearby = false
     private var stopObservingOneTimeStore: (() -> Unit)? = null
     private var discoveryLocationRequest: CancellationTokenSource? = null
+    /** This activity replaced another one to open a different list. */
+    internal var arriving = false
+        private set
+    /** Lets go of the previous list's picture once the screen has drawn over it. */
+    internal fun arrived() {
+        arriving = false
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+    }
     internal var openListSignal by mutableStateOf(0)
         private set
     private var priorityRequestPending = false
@@ -130,6 +140,10 @@ class GroceryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ListHandoff.shot?.let { if (it.width == resources.displayMetrics.widthPixels) window.setBackgroundDrawable(BitmapDrawable(resources, it)) }
+        ListHandoff.shot = null
+        arriving = ListHandoff.arriving
+        ListHandoff.arriving = false
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true

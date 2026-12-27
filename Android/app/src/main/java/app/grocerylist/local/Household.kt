@@ -88,7 +88,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
     }
     /** Opens the list of a tapped notification, waiting out a save or request already under way. */
-    fun open(id:String,tries:Int=20) {
+    fun open(id:String?,tries:Int=20) {
         if (app.isDestroyed || house==id) return
         if (busy || app.inventoryBusy) {
             if (tries>0) main.postDelayed({ open(id,tries-1) },250)
@@ -157,6 +157,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (file!=oldFile) {
             app.intent.data=null
             app.backup.leave()
+            ListHandoff.arriving=true
             app.recreate()
         }
     }

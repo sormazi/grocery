@@ -1,5 +1,10 @@
 package app.grocerylist.local
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,12 +41,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 
 internal const val OTP_SENT_MESSAGE = "check your email for a sign-in code."
@@ -115,26 +127,43 @@ internal fun MemberBadge(name: String, here: Boolean) {
 }
 
 @Composable
-internal fun ListHeader(app: GroceryActivity, open: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ListHeader(
+    app: GroceryActivity, open: Int, onClick: () -> Unit, modifier: Modifier = Modifier,
+    next: NextList? = null, onTitlePlaced: (LayoutCoordinates) -> Unit = {}
+) {
     val household = app.household
     val list = household.directory.activeList
-    val members = if (list.id == null) emptyList() else household.members
+    val members = if (list.id == null || next != null) emptyList() else household.members
     val here = members.filter { it.first in household.present && it.first != household.uid }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().heightIn(min = 56.dp).loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
+                    (if (household.busy) ", loading" else "") +
                     if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now"
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("[lists] · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
+            // While another list is opening, its name lands here and the old one is already gone.
+            val shown = next == null || next.landed
+            val count by animateFloatAsState(if (shown) 1f else 0f, tween(160), label = "count")
+            Text(
+                if (next?.landed == true) next.list.name else list.name,
+                Modifier.onGloballyPositioned(onTitlePlaced).graphicsLayer { alpha = if (shown) 1f else 0f },
+                fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                when {
+                    next == null -> "[lists] · $open open"
+                    next.list.unchecked == null -> "[lists]"
+                    else -> "[lists] · ${next.list.unchecked} open"
+                },
+                Modifier.graphicsLayer { alpha = count }, color = muted, style = MaterialTheme.typography.bodyMedium
+            )
         }
-        if (members.size > 1) {
-            Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(members.size > 1, enter = fadeIn(tween(240)), exit = ExitTransition.None) {
+            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // People here now come first, so they are never hidden behind the count.
                 members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
                     MemberBadge(name.ifBlank { id }, here.any { it.first == id })
@@ -144,6 +173,9 @@ internal fun ListHeader(app: GroceryActivity, open: Int, onClick: () -> Unit, mo
         }
     }
 }
+
+/** A list picked in the sheet that has not opened yet. */
+internal data class NextList(val list: ListSummary, val landed: Boolean = false)
 
 @Composable
 internal fun JoinCodeEntry(enabled: Boolean, onReview: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -184,6 +216,7 @@ internal fun ListSheet(
     app: GroceryActivity,
     activeOpen: Int,
     onDismiss: () -> Unit,
+    onPick: (ListSummary, Offset?) -> Unit,
     onReviewInvite: (String) -> Unit,
     onSignIn: () -> Unit
 ) {
@@ -198,6 +231,18 @@ internal fun ListSheet(
     var confirm by rememberSaveable { mutableStateOf("") }
     var removing by rememberSaveable { mutableStateOf("") }
     val createError = validateListName(createName)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<ListSummary?>(null) }
+    /** Slides the sheet away before [then], instead of dropping it in one frame. */
+    fun close(then: () -> Unit = {}) {
+        if (closing) return
+        closing = true
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            onDismiss()
+            if (!app.isDestroyed) then()
+        }
+    }
     val ownsActive = household.uid != null && (household.owner || active.ownerId == household.uid)
 
     LaunchedEffect(household.house) {
@@ -217,7 +262,11 @@ internal fun ListSheet(
                 .padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("lists", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("lists", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
+                // Beside the title, so nothing moves when it comes and goes.
+                if (household.configured && household.busy) Text("loading…", color = muted, style = MaterialTheme.typography.bodyMedium)
+            }
             if (!household.configured) {
                 Text(
                     "shared lists are unavailable in this build · your personal list works offline.",
@@ -225,7 +274,7 @@ internal fun ListSheet(
                 )
             } else {
                 when {
-                    household.busy -> Text("loading lists…", style = MaterialTheme.typography.bodyMedium)
+                    household.busy -> {}
                     household.offline -> Text(
                         "offline · changes stay on this phone and sync later.",
                         style = MaterialTheme.typography.bodyMedium
@@ -244,11 +293,16 @@ internal fun ListSheet(
             )
 
             lists.filter { it.id != active.id }.forEach { entry ->
+                var at by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clickable(enabled = !household.busy) {
-                            onDismiss()
-                            directory.selectList(entry.id)
+                            if (!closing) {
+                                val from = at?.takeIf { it.isAttached }?.positionOnScreen()
+                                picked = entry
+                                onPick(entry, from)
+                                close()
+                            }
                         }
                         .semantics(mergeDescendants = true) {
                             contentDescription = "${listDisplayName(entry)}, " +
@@ -257,7 +311,9 @@ internal fun ListSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(entry.name, Modifier.onGloballyPositioned { at = it }.graphicsLayer {
+                            alpha = if (picked == entry && motionOn) 0f else 1f
+                        }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(listOpenCountText(entry, false, activeOpen), style = MaterialTheme.typography.bodyMedium)
@@ -270,8 +326,8 @@ internal fun ListSheet(
                 Text("invitation", fontFamily = pixel, fontSize = 9.sp)
                 Text("you've been invited to a shared list.", style = MaterialTheme.typography.bodyMedium)
                 TextButton(enabled = !household.busy, onClick = {
-                    onDismiss()
-                    onReviewInvite(household.invite)
+                    val invite = household.invite
+                    close { onReviewInvite(invite) }
                 }) { Text("> review invite") }
             }
 
@@ -282,10 +338,9 @@ internal fun ListSheet(
                     "sign in to create or join shared lists. your personal list stays on this phone and works offline.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                TextButton(onClick = { onDismiss(); onSignIn() }) { Text("> sign in") }
+                TextButton(onClick = { close(onSignIn) }) { Text("> sign in") }
                 JoinCodeEntry(enabled = !household.busy, onReview = {
-                    onDismiss()
-                    onReviewInvite(it)
+                    close { onReviewInvite(it) }
                 })
             } else {
                 if (!showCreate) {
@@ -308,7 +363,7 @@ internal fun ListSheet(
                                 showCreate = false
                                 createName = ""
                                 createTemporary = false
-                                onDismiss()
+                                close()
                             }
                         })
                     )
@@ -334,7 +389,7 @@ internal fun ListSheet(
                                 showCreate = false
                                 createName = ""
                                 createTemporary = false
-                                onDismiss()
+                                close()
                             }
                         ) { Text("> create") }
                         TextButton(enabled = !household.busy, onClick = {
@@ -347,8 +402,7 @@ internal fun ListSheet(
 
                 HorizontalDivider()
                 JoinCodeEntry(enabled = !household.busy, onReview = {
-                    onDismiss()
-                    onReviewInvite(it)
+                    close { onReviewInvite(it) }
                 })
             }
         }
@@ -386,7 +440,7 @@ internal fun ListSheet(
             confirmButton = {
                 TextButton(enabled = !household.busy, onClick = {
                     confirm = ""
-                    onDismiss()
+                    close()
                     if (deleting) directory.deleteList() else household.run("leave")
                 }) { Text(if (deleting) "delete" else "leave") }
             },
