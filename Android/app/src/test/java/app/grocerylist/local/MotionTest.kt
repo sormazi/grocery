@@ -95,6 +95,64 @@ class MotionTest {
         assertEquals(listOf("bread", "eggs", "tea"), app.items.map { it.name })
     }
 
+    @Test fun aDeletedItemComesBackWhereItWas() {
+        screen.onNodeWithContentDescription("Check eggs").performClick()
+        until { !app.inventoryBusy }
+        screen.waitForIdle()
+        app.runOnUiThread { app.delete(app.items[1]) }
+        screen.onNodeWithText("undo delete").performClick()
+        screen.waitForIdle()
+        assertEquals(listOf("milk" to false, "eggs" to true, "tea" to false), app.items.map { it.name to it.done })
+        until { !app.inventoryBusy }
+        assertEquals(app.items, Fixture.open { _, db -> db.listItems() })
+        screen.onNodeWithText("undo delete").assertDoesNotExist()
+        // The same item can go and come back again.
+        app.runOnUiThread { app.delete(app.items[0]); app.undo() }
+        until { !app.inventoryBusy }
+        assertEquals(listOf("milk", "eggs", "tea"), Fixture.open { _, db -> db.listItems() }.map { it.name })
+        assertEquals("", app.status)
+    }
+
+    @Test fun anotherChangeEndsTheUndo() {
+        screen.onNodeWithContentDescription("Delete milk").performClick()
+        screen.onNodeWithText("undo delete").assertExists()
+        screen.onNodeWithContentDescription("Check tea").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("undo delete").assertDoesNotExist()
+        assertEquals(listOf("eggs", "tea"), app.items.map { it.name })
+    }
+
+    @Test fun anEmptyListSaysWhatToDoAndAFinishedTripSaysWhereItWent() {
+        listOf("milk", "eggs", "tea").forEach { screen.onNodeWithContentDescription("Check $it").performClick() }
+        screen.waitForIdle()
+        screen.onNodeWithText("everything is checked off", substring = true).assertIsDisplayed()
+        until { !app.inventoryBusy }
+        screen.onNodeWithText("> purchased (3)").performClick()
+        screen.onNodeWithText("confirm purchases").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("3 items are now at home.").assertIsDisplayed()
+        screen.onNodeWithText("nothing on this list yet", substring = true).assertIsDisplayed()
+        until { !app.inventoryBusy }
+        screen.onNodeWithText("undo purchase").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("3 items are now at home.").assertDoesNotExist()
+        assertEquals(3, app.items.size)
+    }
+
+    @Test fun typingIsWithinReachOfAThumb() {
+        assertTrue(screen.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top > top("tea"))
+        screen.onNodeWithContentDescription("Add item").assertIsNotEnabled()
+    }
+
+    @Test fun settingsGoBackOneStepAtATime() {
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("> account and shared lists").performClick()
+        screen.onNodeWithText("back").performClick()
+        screen.onNodeWithText("> how to use").assertIsDisplayed()
+        screen.onNodeWithText("back").performClick()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+    }
+
     @Test fun loadingDoesNotMoveTheList() {
         screen.waitForIdle()
         screen.mainClock.autoAdvance = false

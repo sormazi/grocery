@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +89,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
                 Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(40.dp, 4.dp)
                     .background(Color(0xFF8A8A8A), RoundedCornerShape(2.dp))
             )
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (open) "probably running low" else summary(rows), Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
@@ -150,13 +151,16 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
             Text("home", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("back") }
         }
-        if (app.stock.isEmpty()) {
+        if (app.stock.isEmpty() && app.removedHome == null) {
             Text("check items off your list and confirm the purchase. they'll show up here.", Modifier.arrive(1))
             return@Column
         }
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().arrive(1), singleLine = true,
             label = { Text("search ${app.stock.size} items") })
-        if (found.isEmpty()) Text("nothing called \"$query\".", Modifier.padding(vertical = 16.dp))
+        if (found.isEmpty() && query.isNotEmpty()) Text("nothing called \"$query\".", Modifier.padding(vertical = 16.dp))
+        Appearing(app.removedHome, Modifier.arrive(2)) {
+            TextButton(onClick = app::undoRemoveStock, enabled = !app.inventoryBusy) { Text("undo remove ${it.name}") }
+        }
         LazyColumn(Modifier.weight(1f).arrive(2)) {
             val low = found.filter { it.level != "have" }
             val groups = listOf("running low" to low) + rooms.map { room -> room to found.filter { it.room == room && it.level == "have" } }
@@ -173,6 +177,7 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
                                     Modifier.heightIn(min = 48.dp)
                                         .border(if (picked) 2.dp else 1.dp, if (entry.level != "have") notice else if (picked) ink else Color(0xFF5A5A5A), RoundedCornerShape(8.dp))
                                         .clickable(role = Role.Button) { selected = if (picked) null else entry.id }
+                                        .semantics { stateDescription = if (picked) "expanded" else "collapsed" }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) { Text(if (entry.level == "have") entry.name else "${entry.name}, ${entry.level}") }
