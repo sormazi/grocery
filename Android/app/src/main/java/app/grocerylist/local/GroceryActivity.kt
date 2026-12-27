@@ -244,8 +244,9 @@ class GroceryActivity : ComponentActivity() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
         household.pause()
         nearby.refresh() // the list may now need another kind of store
-        if (!isChangingConfigurations) cloud.settle()
         CloudBackup.schedule(applicationContext)
+        // After scheduling, so turning off also cancels that job.
+        if (!isChangingConfigurations) cloud.settle()
         super.onStop()
     }
 
