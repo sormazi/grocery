@@ -44,7 +44,7 @@ internal class Presence {
 
 internal class AccountError(val display:String): Exception()
 
-internal class HouseApi(context:Context) {
+internal class HouseApi(context:Context) : BackupServer {
     private val prefs = context.getSharedPreferences("house",0)
     private val url = BuildConfig.SUPABASE_URL
     private val key = BuildConfig.SUPABASE_PUBLISHABLE_KEY
@@ -85,11 +85,16 @@ internal class HouseApi(context:Context) {
         return access
     }
 
-    private fun post(path:String,body:JSONObject,bearer:String?=null):JSONObject {
+    /** Backups can be a few megabytes, so they get longer than a list change. */
+    private val slow by lazy { client.newBuilder().callTimeout(90,TimeUnit.SECONDS)
+        .readTimeout(60,TimeUnit.SECONDS).writeTimeout(60,TimeUnit.SECONDS).build() }
+    override fun call(function:String,body:JSONObject) = post("/rest/v1/rpc/$function",body,token(),slow)
+
+    private fun post(path:String,body:JSONObject,bearer:String?=null,http:OkHttpClient=client):JSONObject {
         val req = Request.Builder().url(url+path).header("apikey",key)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
         if (bearer!=null) req.header("Authorization","Bearer "+bearer)
-        client.newCall(req.build()).execute().use {
+        http.newCall(req.build()).execute().use {
             val response = it.body?.string().orEmpty()
             if (!it.isSuccessful) throw AccountError(when {
                 "remove members first" in response -> "remove other members first"

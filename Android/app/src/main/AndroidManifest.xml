@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -34,6 +35,7 @@
         </service>
         <!-- Google is contacted only once someone uses a shared list. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <service android:name=".CloudJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".ArrivalReceiver" android:exported="false" />
         <receiver android:name=".NearbyReceiver" android:exported="false">
             <intent-filter>

@@ -23,6 +23,14 @@ internal class GroceryData(context: Context) {
             JSONObject().put("id", id).put("name", name).put("lat", lat).put("lon", lon)
         }
 
+    /** Geofences are limited to 100, so a restore never goes past that. */
+    fun missing(saved: List<Store>): List<Store> {
+        val here = stores
+        val room = 100 - here.size - (if (oneTimeStore == null) 0 else 1)
+        return saved.filter { row -> here.none { it.id == row.id || (it.name == row.name && it.lat == row.lat && it.lon == row.lon) } }
+            .take(room.coerceAtLeast(0))
+    }
+
     var oneTimeStore: Store?
         get() = read("oneTimeStore") { Store(getString("name"), getDouble("lat"), getDouble("lon"), getString("id")) }.firstOrNull()
         set(value) = write("oneTimeStore", listOfNotNull(value)) {
