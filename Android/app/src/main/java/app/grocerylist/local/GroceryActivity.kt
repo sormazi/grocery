@@ -88,6 +88,25 @@ class GroceryActivity : ComponentActivity() {
     /** This activity replaced another one to open a different list. */
     internal var arriving = false
         private set
+    /** What comes in on the first screen: all of it, only the part that differs between lists, or nothing after a rotation. */
+    internal enum class Opening { App, List, Nothing }
+    internal var opening = Opening.Nothing
+        private set
+    private var drawable = false
+    /** The launch screen stays until the list can be drawn, then fades out where it is. */
+    private fun launchCalmly() {
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (drawable) decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return drawable
+            }
+        })
+        decor.postDelayed({ drawable = true; decor.invalidate() }, 2_000)
+        if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { splash ->
+            splash.animate().alpha(0f).setDuration(GOING.toLong()).withEndAction(splash::remove).start()
+        }
+    }
     /** Lets go of the previous list's picture once the screen has drawn over it. */
     internal fun arrived() {
         arriving = false
@@ -140,10 +159,13 @@ class GroceryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val pictured = ListHandoff.shot != null
         ListHandoff.shot?.let { if (it.width == resources.displayMetrics.widthPixels) window.setBackgroundDrawable(BitmapDrawable(resources, it)) }
         ListHandoff.shot = null
         arriving = ListHandoff.arriving
         ListHandoff.arriving = false
+        opening = if (arriving && pictured) Opening.List else if (arriving || savedInstanceState == null) Opening.App else Opening.Nothing
+        if (savedInstanceState == null) launchCalmly()
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
@@ -169,6 +191,7 @@ class GroceryActivity : ComponentActivity() {
                 items = initial
                 if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
                 setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
+                drawable = true
                 refreshMemory()
             }
         }

@@ -1,10 +1,9 @@
 package app.grocerylist.local
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,13 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -129,11 +123,11 @@ internal fun MemberBadge(name: String, here: Boolean) {
 @Composable
 internal fun ListHeader(
     app: GroceryActivity, open: Int, onClick: () -> Unit, modifier: Modifier = Modifier,
-    next: NextList? = null, onTitlePlaced: (LayoutCoordinates) -> Unit = {}
+    leaving: Boolean = false, place: Int? = null
 ) {
     val household = app.household
     val list = household.directory.activeList
-    val members = if (list.id == null || next != null) emptyList() else household.members
+    val members = if (list.id == null || leaving) emptyList() else household.members
     val here = members.filter { it.first in household.present && it.first != household.uid }
     Row(
         modifier.fillMaxWidth().heightIn(min = 56.dp).loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
@@ -144,25 +138,12 @@ internal fun ListHeader(
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            // While another list is opening, its name lands here and the old one is already gone.
-            val shown = next == null || next.landed
-            val count by animateFloatAsState(if (shown) 1f else 0f, tween(160), label = "count")
-            Text(
-                if (next?.landed == true) next.list.name else list.name,
-                Modifier.onGloballyPositioned(onTitlePlaced).graphicsLayer { alpha = if (shown) 1f else 0f },
-                fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                when {
-                    next == null -> "[lists] · $open open"
-                    next.list.unchecked == null -> "[lists]"
-                    else -> "[lists] · ${next.list.unchecked} open"
-                },
-                Modifier.graphicsLayer { alpha = count }, color = muted, style = MaterialTheme.typography.bodyMedium
-            )
+        val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
+        Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
+            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("[lists] · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
-        AnimatedVisibility(members.size > 1, enter = fadeIn(tween(240)), exit = ExitTransition.None) {
+        AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // People here now come first, so they are never hidden behind the count.
                 members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
@@ -173,9 +154,6 @@ internal fun ListHeader(
         }
     }
 }
-
-/** A list picked in the sheet that has not opened yet. */
-internal data class NextList(val list: ListSummary, val landed: Boolean = false)
 
 @Composable
 internal fun JoinCodeEntry(enabled: Boolean, onReview: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -216,7 +194,7 @@ internal fun ListSheet(
     app: GroceryActivity,
     activeOpen: Int,
     onDismiss: () -> Unit,
-    onPick: (ListSummary, Offset?) -> Unit,
+    onPick: (ListSummary) -> Unit,
     onReviewInvite: (String) -> Unit,
     onSignIn: () -> Unit
 ) {
@@ -233,7 +211,6 @@ internal fun ListSheet(
     val createError = validateListName(createName)
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<ListSummary?>(null) }
     /** Slides the sheet away before [then], instead of dropping it in one frame. */
     fun close(then: () -> Unit = {}) {
         if (closing) return
@@ -293,14 +270,11 @@ internal fun ListSheet(
             )
 
             lists.filter { it.id != active.id }.forEach { entry ->
-                var at by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clickable(enabled = !household.busy) {
                             if (!closing) {
-                                val from = at?.takeIf { it.isAttached }?.positionOnScreen()
-                                picked = entry
-                                onPick(entry, from)
+                                onPick(entry)
                                 close()
                             }
                         }
@@ -311,9 +285,7 @@ internal fun ListSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(entry.name, Modifier.onGloballyPositioned { at = it }.graphicsLayer {
-                            alpha = if (picked == entry && motionOn) 0f else 1f
-                        }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(listOpenCountText(entry, false, activeOpen), style = MaterialTheme.typography.bodyMedium)
@@ -409,7 +381,7 @@ internal fun ListSheet(
     }
 
     household.members.firstOrNull { it.first == removing }?.let { (id, name) ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { removing = "" },
             title = { Text("remove ${name.ifBlank { "member" }}?") },
             text = { Text("they lose access to this list. shared items stay for everyone else, and their personal data stays on their phone. to bring them back, send a new invite.") },
@@ -425,7 +397,7 @@ internal fun ListSheet(
 
     if (confirm.isNotBlank()) {
         val deleting = confirm == "delete"
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirm = "" },
             title = { Text(if (deleting) "delete shared list?" else "leave shared list?") },
             text = {
@@ -585,7 +557,7 @@ internal fun InviteDialog(
     onLater: () -> Unit,
     onDismissInvite: () -> Unit
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onLater,
         title = { Text("join shared list?") },
         text = {
