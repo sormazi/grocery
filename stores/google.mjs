@@ -1,4 +1,4 @@
-// The only file that knows Google. To change provider, export the same near() and describe().
+// The only file that knows Google. Used when PROVIDER is "google".
 const types = {
   grocery: ['grocery_store', 'supermarket', 'asian_grocery_store', 'warehouse_store'],
   pharmacy: ['pharmacy', 'drugstore'],
@@ -9,6 +9,7 @@ const types = {
   general: ['department_store', 'discount_store', 'warehouse_store']
 };
 export const kinds = Object.keys(types);
+export const ready = env => Boolean(env.GOOGLE_PLACES_KEY);
 
 async function call(path, key, fields, body) {
   const response = await fetch('https://places.googleapis.com/v1/' + path, {
@@ -21,7 +22,7 @@ async function call(path, key, fields, body) {
 }
 
 // Only ids and coordinates leave here, because the phone may keep only those (30 days).
-export async function near({ lat, lon, kinds }, key) {
+export async function near({ lat, lon, kinds }, { GOOGLE_PLACES_KEY: key }) {
   const { places = [] } = await call('places:searchNearby', key, 'places.id,places.location', {
     includedTypes: [...new Set(kinds.flatMap(kind => types[kind]))], maxResultCount: 20, rankPreference: 'DISTANCE',
     locationRestriction: { circle: { center: { latitude: lat, longitude: lon }, radius: 5000 } }
@@ -33,7 +34,7 @@ export async function near({ lat, lon, kinds }, key) {
 }
 
 // Shown right away with its credit and never stored.
-export async function describe({ id }, key) {
+export async function describe({ id }, { GOOGLE_PLACES_KEY: key }) {
   const place = await call('places/' + encodeURIComponent(id), key, 'displayName,types,businessStatus');
   const open = !place.businessStatus || place.businessStatus === 'OPERATIONAL';
   return {

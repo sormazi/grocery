@@ -16,3 +16,5 @@ xcuserdata/
 !.env.example
 .wrangler/
 .dev.vars*
+stores/tiles/
+__pycache__/
