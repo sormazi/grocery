@@ -155,7 +155,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             settling += item.id
             if (checked.isEmpty()) expect(listOf(PURCHASED), 0)
             scope.launch {
-                delay(300)
+                delay(COMING.toLong())
                 settling -= item.id
             }
         }
@@ -339,7 +339,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         fun androidx.compose.foundation.lazy.LazyListScope.rows(group: List<Item>) {
                             items(group, key = Item::id) { item ->
-                                val place = remember { if (fresh.remove(item.id)) 0 else arriving.remove(item.id) }
+                                val place = remember { if (fresh.remove(item.id)) ALONE else arriving.remove(item.id) }
                                 Column(Modifier.animateItem(fadeInSpec = null, placementSpec = gliding(), fadeOutSpec = going()).arrive(place)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(48.dp)
