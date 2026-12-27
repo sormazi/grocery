@@ -2,7 +2,7 @@ package app.grocerylist.local
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,7 +77,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
                 onDragStarted = { dragged = 0f },
                 onDragStopped = { if (dragged < -far) open = true else if (dragged > far) open = false }
             )
-            .animateContentSize(glide()).padding(horizontal = 16.dp)
+            .animateContentSize(gliding()).padding(horizontal = 16.dp)
     ) {
         Column(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.clearAndSetSemantics {
@@ -100,7 +100,9 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
                 )
             }
         }
-        if (open) Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (open) AnimatedContent(current, Modifier.arrive(0), transitionSpec = { handOver() }, contentKey = LowItem::name, label = "low") { current ->
+            val place = remember { if (transition.currentState == transition.targetState) null else 0 }
+            Column(Modifier.arrive(place).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 current.name, Modifier.semantics { heading() },
                 fontFamily = pixel, fontSize = 18.sp, lineHeight = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -109,9 +111,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
                 val usual = usualCells(nudge.days, nudge.ago)
                 Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(RHYTHM_CELLS) {
-                        val grown = remember { Animatable(0f) }
-                        LaunchedEffect(Unit) { delay(90L + 22 * it); grown.animateTo(1f, glide()) }
-                        Box(Modifier.weight(1f).height(12.dp).graphicsLayer { scaleY = grown.value }.background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
+                        Box(Modifier.weight(1f).height(12.dp).background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
                     }
                 }
             }
@@ -124,6 +124,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
                     if (current.nudge != null) app.feedback(listOf(current.nudge), "dismiss")
                     else current.stock?.let { app.correctStock(it, it.copy(level = "have")) }
                 }
+            }
             }
         }
     }
@@ -138,31 +139,31 @@ private fun summary(rows: List<LowItem>) = when (rows.size) {
 /** Everything the household has bought. Browsable, but never in the way. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Kitchen(app: GroceryActivity, title: Modifier = Modifier, onClose: () -> Unit) {
+internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (selected != null) selected = null else onClose() }
     val query = normalized(search)
     val found = app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("home", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
+        Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
+            Text("home", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("back") }
         }
         if (app.stock.isEmpty()) {
-            Text("check items off your list and confirm the purchase. they'll show up here.")
+            Text("check items off your list and confirm the purchase. they'll show up here.", Modifier.arrive(1))
             return@Column
         }
-        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().arrive(1), singleLine = true,
             label = { Text("search ${app.stock.size} items") })
         if (found.isEmpty()) Text("nothing called \"$query\".", Modifier.padding(vertical = 16.dp))
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f).arrive(2)) {
             val low = found.filter { it.level != "have" }
             val groups = listOf("running low" to low) + rooms.map { room -> room to found.filter { it.room == room && it.level == "have" } }
             for ((title, group) in groups) {
                 if (group.isEmpty()) continue
                 item(key = title) {
-                    Column {
+                    Column(Modifier.animateItem(coming(), gliding(), going())) {
                         Text(title, Modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() },
                             color = if (title == "running low") notice else ink, fontFamily = pixel, fontSize = 11.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,7 +178,7 @@ internal fun Kitchen(app: GroceryActivity, title: Modifier = Modifier, onClose: 
                                 ) { Text(if (entry.level == "have") entry.name else "${entry.name}, ${entry.level}") }
                             }
                         }
-                        group.firstOrNull { it.id == selected }?.let { entry ->
+                        Appearing(group.firstOrNull { it.id == selected }) { entry ->
                             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (app.items.none { normalized(it.name) == entry.name }) {
                                     NoticeButton("add to list") { app.restock(entry.name) }

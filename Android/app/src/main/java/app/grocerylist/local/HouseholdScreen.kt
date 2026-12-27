@@ -286,7 +286,7 @@ internal fun HouseholdScreen(
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("delete account?") },
             text = { Text("This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays.") },

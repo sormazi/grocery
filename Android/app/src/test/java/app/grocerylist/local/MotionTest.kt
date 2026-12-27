@@ -96,7 +96,9 @@ class MotionTest {
     }
 
     @Test fun loadingDoesNotMoveTheList() {
+        screen.waitForIdle()
         screen.mainClock.autoAdvance = false
+        screen.mainClock.advanceTimeBy(1_000) // the list has come in
         val before = top("milk")
         app.runOnUiThread { app.household.busy = true }
         screen.mainClock.advanceTimeBy(300)

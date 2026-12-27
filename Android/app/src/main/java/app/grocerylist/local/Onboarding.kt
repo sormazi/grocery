@@ -1,11 +1,15 @@
 package app.grocerylist.local
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -138,14 +142,16 @@ internal val tourSteps = listOf(
 internal fun BoxScope.OnboardingOverlay(
     app: GroceryActivity,
     step: Int,
-    target: Rect?,
+    spot: Rect?,
     onSkip: () -> Unit,
     onBack: () -> Unit,
     onNext: () -> Unit
 ) {
-    val current = tourSteps[step.coerceIn(tourSteps.indices)]
+    // The frame glides from one thing to the next.
+    val glide by animateRectAsState(spot ?: Rect.Zero, gliding(), label = "spot")
+    val target = if (spot == null) null else glide
     var overlayHeight by remember { mutableIntStateOf(0) }
-    val targetLow = (target?.center?.y ?: 0f) > overlayHeight / 2f
+    val targetLow = (spot?.center?.y ?: 0f) > overlayHeight / 2f
     BoxWithConstraints(Modifier.matchParentSize()) {
         val panelMaxHeight = maxHeight * .58f
         Canvas(
@@ -166,8 +172,11 @@ internal fun BoxScope.OnboardingOverlay(
                 drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(2.dp.toPx()))
             }
         }
+        AnimatedContent(step to targetLow, Modifier.matchParentSize(), transitionSpec = { handOver() }, label = "step") { (step, targetLow) ->
+        val current = tourSteps[step.coerceIn(tourSteps.indices)]
+        Box(Modifier.fillMaxSize()) {
         Surface(
-            modifier = Modifier.align(if (targetLow) Alignment.TopCenter else Alignment.BottomCenter)
+            modifier = Modifier.align(if (targetLow) Alignment.TopCenter else Alignment.BottomCenter).arrive(0)
                 .safeDrawingPadding().padding(16.dp).widthIn(max = 440.dp).fillMaxWidth()
                 .heightIn(max = panelMaxHeight),
             shape = RectangleShape,
@@ -199,6 +208,8 @@ internal fun BoxScope.OnboardingOverlay(
                     last = step == tourSteps.lastIndex
                 )
             }
+        }
+        }
         }
     }
 }
