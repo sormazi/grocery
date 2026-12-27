@@ -115,7 +115,9 @@ class SharingTest {
     @Test fun sendsLongHistoriesInBatches() {
         val sharing = sharing()
         sharing.accept("NY", List(450) { PastPurchase("t$it", "eggs", now - 24 * HOUR) }, now)
-        sharing.flush(now + 25 * HOUR); settle()
+        sharing.flush(now + 25 * HOUR)
+        repeat(4) { settle() } // each batch starts after the one before it is confirmed
+        assertEquals(0, sharing.waiting)
         assertEquals(listOf(200, 200, 50), server.calls.map { it.second.getJSONArray("purchases").length() })
         assertEquals(450, server.rows.map { it.getString("id") }.toSet().size)
     }
