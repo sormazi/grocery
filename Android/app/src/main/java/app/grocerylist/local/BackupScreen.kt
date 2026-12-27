@@ -192,7 +192,7 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = close) { Text("< inventory") }
+        TextButton(onClick = close) { Text("< settings") }
         Text("back up & restore", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
         if (model.busy.isNotEmpty()) note(model.busy)
         if (model.message.isNotEmpty()) note(model.message)

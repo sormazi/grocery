@@ -425,7 +425,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         TextButton(onClick = { focus.clearFocus(); pageFrom = buttons["kitchen"]; kitchen = true },
                             modifier = Modifier.target(TARGET_KITCHEN).onGloballyPositioned { if (shown == 1f) buttons["kitchen"] = it.boundsInRoot() }) {
-                            Text("kitchen")
+                            Text("at home")
                         }
                         TextButton(onClick = { focus.clearFocus(); pageFrom = buttons["settings"]; home = true },
                             modifier = Modifier.onGloballyPositioned { if (shown == 1f) buttons["settings"] = it.boundsInRoot() }) {

@@ -24,7 +24,7 @@ class UiLogicTest {
         assertEquals(
             listOf(
                 "add an item", "check things off", "speak your list", "switch lists",
-                "create a shared list", "invite and join", "home inventory",
+                "create a shared list", "invite and join", "at home",
                 "predict restocks", "store reminders"
             ),
             tourSteps.map { it.title }

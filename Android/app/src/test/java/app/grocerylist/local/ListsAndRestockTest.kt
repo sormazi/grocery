@@ -84,7 +84,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("add to list").performClick()
         until { app.items.any { it.name == "coffee" } }
-        screen.onNodeWithText("marked as out in your kitchen.").assertIsDisplayed()
+        screen.onNodeWithText("marked as out at home.").assertIsDisplayed()
         screen.onNodeWithText("still have it").performClick()
         until { !app.inventoryBusy && app.stock.single { it.name == "chilli crisp" }.level == "have" }
         card().assertDoesNotExist()
@@ -96,7 +96,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("still have it").performClick()
         until { app.suggestions.isEmpty() }
-        screen.onNodeWithText("marked as out in your kitchen.").assertIsDisplayed()
+        screen.onNodeWithText("marked as out at home.").assertIsDisplayed()
         assertEquals(listOf("milk", "eggs"), app.items.map { it.name })
         Memory.queue.submit {}.get()
         assertTrue(Memory(Fixture.context).use { it.suggestions(emptySet(), System.currentTimeMillis(), 0) }.isEmpty())
@@ -107,7 +107,7 @@ class ListsAndRestockTest {
         screen.onNodeWithText("settings").performClick()
         screen.onNodeWithText("tea").assertDoesNotExist()
         screen.onNodeWithText("back").performClick()
-        screen.onNodeWithText("kitchen").performClick()
+        screen.onNodeWithText("at home").performClick()
         screen.onNodeWithText("chilli crisp, out").assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("TEA")
         screen.onNodeWithText("coffee").assertDoesNotExist()

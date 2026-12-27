@@ -39,7 +39,7 @@ internal data class LowItem(val name: String, val why: String, val nudge: Nudge?
 internal fun lowItems(nudges: List<Nudge>, stock: List<Stock>, items: List<Item>): List<LowItem> {
     val listed = items.map { normalized(it.name) }.toSet()
     val marked = stock.filter { it.level != "have" }.sortedBy { it.level != "out" }
-        .map { LowItem(it.name, if (it.level == "out") "marked as out in your kitchen." else "marked as low in your kitchen.", stock = it) }
+        .map { LowItem(it.name, if (it.level == "out") "marked as out at home." else "marked as low at home.", stock = it) }
     val known = marked.map { it.name }.toSet()
     val predicted = nudges.filter { it.name !in known }.map {
         LowItem(it.name, "you buy it about every ${dayCount(it.days)}. it has been ${it.ago}.", nudge = it)
@@ -146,7 +146,7 @@ internal fun Kitchen(app: GroceryActivity, title: Modifier = Modifier, onClose: 
     val found = app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("kitchen", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
+            Text("at home", Modifier.weight(1f).then(title).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("back") }
         }
         if (app.stock.isEmpty()) {

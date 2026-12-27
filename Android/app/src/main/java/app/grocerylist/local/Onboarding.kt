@@ -114,9 +114,9 @@ internal val tourSteps = listOf(
         TARGET_LISTS
     ),
     TourStep(
-        "home inventory",
-        "Kitchen holds what you have at home. Confirming purchases moves checked items there; undo brings a trip back. You can edit rooms and levels anytime.",
-        "kitchen · milk · have",
+        "at home",
+        "At home holds the things you already have. Confirming purchases moves checked items there; undo brings a trip back. You can edit rooms and levels anytime.",
+        "at home · milk · have",
         TARGET_KITCHEN
     ),
     TourStep(
