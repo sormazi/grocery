@@ -42,6 +42,10 @@ internal class Memory(private val context: Context, private val file:String = ac
         if (file != "memory.db") return
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
         if (prefs.contains("items")) prefs.edit().remove("items").apply()
+        // Once only: after this, every room is either today's guess or someone's choice.
+        if (!db.isReadOnly && prefs.getInt("sorted", 0) < 1) {
+            runCatching(db::sortAgain).onSuccess { prefs.edit().putInt("sorted", 1).apply() }
+        }
     }
 
     fun suggestions(open: Set<String>, now: Long, started: Long): List<Nudge> {

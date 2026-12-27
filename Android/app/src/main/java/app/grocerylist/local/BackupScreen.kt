@@ -184,7 +184,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         val used = openedWith
         preview = null
         stale = true
-        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected) } }, { stale = false }) {
+        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected).also { runCatching(::sortAgain) } } }, { stale = false }) {
             cancel()
             if (stores.isNotEmpty()) GroceryData(app).run { this.stores += missing(stores) }
             restored++
