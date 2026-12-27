@@ -123,7 +123,7 @@ class CloudBackupTest {
         controller = Robolectric.buildActivity(GroceryActivity::class.java).setup()
         until { !app.inventoryBusy }
     }
-    private fun tap(text: String) { screen.onNodeWithText(text).performScrollTo().performClick(); idle() }
+    private fun tap(text: String) { screen.onNodeWithText(text).apply { runCatching { performScrollTo() } }.performClick(); idle() }
 
     // Saving
 
@@ -223,20 +223,20 @@ class CloudBackupTest {
         val saved = oldPhone()
         open()
         screen.onNodeWithText("welcome to grocery").assertIsDisplayed()
-        tap("> back up or restore with email")
+        tap("back up or restore with email")
         screen.onNodeWithText("email").assertExists()
         signIn()
         until { app.backup.preview != null }
         assertEquals("nothing is saved before the choice", 1, cloud.rows.size)
-        screen.onNodeWithText("and 1 saved store.").assertExists()
-        tap("> confirm restore")
+        screen.onNodeWithText("will add 2 list items · 1 home item · 1 history entry · 1 saved store").assertExists()
+        tap("restore")
         until { app.cloud.on && app.cloud.busy.isEmpty() && !app.inventoryBusy }
         assertEquals(saved.checklist, app.items)
         assertEquals("milk" to 1, app.stock.single().run { name to count })
         assertEquals(listOf(market), app.stores)
         assertEquals(2, cloud.rows.size)
         assertEquals(edit { snapshot() }, decodeSnapshot(Archive.unpack(cloud.rows.first().content)).first)
-        tap("> continue")
+        tap("go to my list")
         screen.onNodeWithText("eggs").assertIsDisplayed()
         assertTrue(app.walkthroughSeen)
     }
@@ -244,7 +244,7 @@ class CloudBackupTest {
     @Test fun aLockedBackupNeedsItsPhraseAndStaysLocked() {
         oldPhone(locked = true)
         open()
-        tap("> back up or restore with email")
+        tap("back up or restore with email")
         signIn()
         until { app.backup.chosen != null }
         app.backup.phrase = "wrong wrong wrong"
@@ -255,7 +255,7 @@ class CloudBackupTest {
         app.backup.phrase = phrase
         app.backup.unlock()
         until { app.backup.preview != null }
-        tap("> confirm restore")
+        tap("restore")
         until { app.cloud.on && app.cloud.busy.isEmpty() && !app.inventoryBusy }
         assertTrue(app.cloud.locked)
         assertEquals(2, app.items.size)
@@ -266,21 +266,21 @@ class CloudBackupTest {
     @Test fun skippingKeepsTheOldCopyAndStartsTheTour() {
         oldPhone()
         open()
-        tap("> back up or restore with email")
+        tap("back up or restore with email")
         signIn()
         until { app.backup.preview != null }
         tap("cancel")
-        tap("> skip and back up this phone")
+        tap("skip and back up this phone")
         until { app.cloud.on && app.cloud.busy.isEmpty() }
         assertEquals("old", cloud.rows.single().device)
         assertTrue(app.items.isEmpty())
-        tap("> continue")
+        tap("continue")
         screen.onNodeWithText("1/9 · add an item").assertExists()
     }
 
     @Test fun startingWithoutAnAccountGoesToTheTourAndSendsNothing() {
         open()
-        tap("> start without an account")
+        tap("start without an account")
         screen.onNodeWithText("welcome to grocery").assertDoesNotExist()
         assertFalse(app.walkthroughSeen)
         assertTrue(cloud.calls.isEmpty())
@@ -297,7 +297,9 @@ class CloudBackupTest {
         screen.onNodeWithText("new · back up your list with your email").assertIsDisplayed()
         screen.onNodeWithText("show").performClick(); idle()
         screen.onNodeWithText("online backup").assertIsDisplayed()
-        screen.onNodeWithText("> save backup file").assertExists()
+        screen.onNodeWithText("save backup file").assertDoesNotExist()
+        tap("> use a backup file instead")
+        screen.onNodeWithText("save backup file").assertExists()
     }
 
     @Test fun withoutTheFeatureNothingChanges() {
@@ -324,6 +326,48 @@ class CloudBackupTest {
         assertFalse(app.cloud.on)
         assertTrue(cloud.rows.isEmpty())
         assertEquals(1, app.items.size)
+    }
+
+    @Test fun turningOffAndRemovingThePhraseCanBeUndone() {
+        edit { saveList(listOf(Item("eggs"))) }
+        signIn(); CloudBackup.turnOn(context, phrase)
+        open(seen = true)
+        app.cloud.save()
+        until { cloud.rows.size == 1 && app.cloud.busy.isEmpty() }
+        fun wait() { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(CloudModel.UNDO_MS + 1_000L)); idle() }
+        app.cloud.turnOffSoon(); idle()
+        assertTrue(app.cloud.undoable.isNotEmpty())
+        assertEquals("nothing is deleted while undo is offered", 1, cloud.rows.size)
+        app.cloud.undo(); wait()
+        assertTrue(app.cloud.on)
+        assertEquals(1, cloud.rows.size)
+        app.cloud.removePhraseSoon(); wait()
+        until { app.cloud.busy.isEmpty() }
+        assertFalse(app.cloud.locked)
+        assertTrue(Archive.packed(cloud.rows.single().content))
+        // Leaving the app does not cancel what was asked for.
+        app.cloud.turnOffSoon()
+        controller!!.pause().stop()
+        idle()
+        assertTrue(cloud.rows.isEmpty())
+        assertNull(context.getSystemService(JobScheduler::class.java).getPendingJob(CloudBackup.JOB))
+        controller!!.start().resume()
+        assertFalse(app.cloud.on)
+    }
+
+    @Test fun aBackupWithNothingNewStillTurnsBackupOn() {
+        val saved = oldPhone()
+        edit { restore(saved, previewRestore(saved).first) }
+        GroceryData(context).stores = listOf(market)
+        signIn()
+        open(seen = true)
+        app.cloud.begin(app.backup)
+        until { app.backup.preview != null }
+        assertEquals(0, app.backup.preview!!.changes)
+        app.backup.nothingToAdd()
+        until { app.cloud.on && app.cloud.busy.isEmpty() }
+        assertFalse(app.cloud.deciding)
+        assertEquals(2, cloud.rows.size)
     }
 
     @Test fun signingOutStopsSavingButKeepsCopies() {
