@@ -38,13 +38,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  - Coming in: rises a little and fades in, from the top of the screen down. See [arrive].
  *  - Going away: fades out where it is, before anything else comes in.
  *  - Staying: glides to its new place.
- * res/anim/panel_*.xml has the same numbers for dialogs, whose windows the system animates. Bottom sheets
- * already slide with this curve and length.
+ * res/anim/panel_*.xml has the same numbers for dialogs, whose windows the system animates.
+ * UX.md sets 300 ms as the most a change may take: one thing leaving and another coming in add up to that.
+ * Bottom sheets are Material's own and slide for 300 ms on this curve.
  */
-internal const val COMING = 300
-internal const val GOING = 120
-private const val STEP = 24
-private const val LAST_STEP = 12
+internal const val COMING = 220
+internal const val GOING = 80
+private const val STEP = 12
+private const val LAST_STEP = 8
 private val rise = 16.dp
 
 /** False when the phone's "remove animations" setting is on. Compose then finishes its own animations at once. */
@@ -55,11 +56,14 @@ internal fun <T> gliding(): TweenSpec<T> = tween(COMING, easing = FastOutSlowInE
 internal fun <T> coming(): TweenSpec<T> = tween(COMING, GOING, FastOutSlowInEasing)
 internal fun <T> going(): TweenSpec<T> = tween(GOING, easing = FastOutSlowInEasing)
 
+/** The place of something that comes in by itself, with nothing leaving before it. */
+internal const val ALONE = -1
+
 /** Comes in when it is first shown. [place] counts down the screen from 0; null means it is simply there. */
 internal fun Modifier.arrive(place: Int?): Modifier = if (place == null) this else composed {
     val here = remember { Animatable(if (motionOn) 0f else 1f) }
     LaunchedEffect(Unit) {
-        here.animateTo(1f, tween(COMING, GOING + STEP * place.coerceIn(0, LAST_STEP), FastOutSlowInEasing))
+        here.animateTo(1f, tween(COMING, if (place == ALONE) 0 else GOING + STEP * place.coerceAtMost(LAST_STEP), FastOutSlowInEasing))
     }
     graphicsLayer {
         alpha = here.value
