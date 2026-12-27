@@ -181,6 +181,7 @@ class GroceryActivity : ComponentActivity() {
         if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
+        findReferredInvite(this) { if (!isDestroyed && household.invite.isBlank()) household.offer(it) }
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }

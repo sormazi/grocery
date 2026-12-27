@@ -189,6 +189,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
             directory.acceptInvite(code)
         }
     }
+    LaunchedEffect(household.arrived) {
+        household.arrived?.let { inviteCandidate = it }
+        household.arrived = null
+    }
     LaunchedEffect(household.invite) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
@@ -455,6 +459,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 busy = household.busy,
                 onConfirm = {
                     inviteCandidate = null
+                    if (tour) closeTour()
                     if (household.uid == null) {
                         joinAfterSignIn = code
                         directory.acceptInvite(code)

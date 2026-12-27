@@ -15,6 +15,14 @@ For public email login configure a verified sender under Supabase Auth SMTP, set
 
 The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with an unused code can redeem it for 24 hours. Generating a new invite replaces the previous one.
 
+The invite page can show the live list. Until it is set up it only shows the code.
+
+1. Run supabase/guest/schema.sql in the SQL editor. It is kept out of migrations so that a merge cannot apply it. It adds one function, grocery_guest, that visitors can call with a valid invite code. It returns the list's name and items, and can check or uncheck an item. It never returns members, stock or purchases. A list accepts 500 browser changes a day. Undo it with supabase/guest/rollback.sql.
+2. From invites/, run `npx wrangler secret put SUPABASE_URL` and `npx wrangler secret put SUPABASE_KEY` with the project URL and the publishable key (never the service key), then `npx wrangler deploy`.
+3. Once the app is on Play, set STORE_URL to https://play.google.com/store/apps/details?id=app.grocerylist.local in wrangler.jsonc. People without the app then go to Play, and the app offers the invite after the install.
+
+An invite works in the browser for as long as the code itself: 24 hours, until someone joins with it, or until a new one is made. Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
+
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
 
 ## Shared list notifications
