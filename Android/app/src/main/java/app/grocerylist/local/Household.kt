@@ -31,6 +31,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     /** An invite this launch came from, until the screen has offered it. */
     var arrived by mutableStateOf<String?>(null)
     var emailSent by mutableStateOf(false)
+    /** Where and when the last sign-in code went. */
+    var codeEmail by mutableStateOf("")
+        private set
+    var codeSentAt by mutableLongStateOf(0L)
+        private set
     var offline by mutableStateOf(false)
     private var lastRefresh = 0L
     private var active = false
@@ -123,7 +128,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         val code=inviteCode(linkOrCode) ?: run { message="invalid invitation"; return }
         invite=code
         prefs.edit().putString("pendingInvite",code).apply()
-        if (uid!=null) run("join",code) else message="sign in to join"
+        if (uid!=null) run("join",code) else message=SIGN_IN_TO_JOIN
     }
     fun link(intent: Intent) {
         val uri=intent.dataString ?: return
@@ -153,6 +158,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             lists=summaries("[]",app.personalName)
             uid=null
             emailSent=false
+            codeEmail=""
+            codeSentAt=0
             invite=""
         }
         editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
@@ -208,7 +215,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                     if (command=="status") offline=true
                 }.onSuccess { response ->
-                    if (command=="otp") { emailSent=true; message="check your email for a sign-in code."; return@onSuccess }
+                    if (command=="otp") { emailSent=true; codeEmail=email; codeSentAt=System.currentTimeMillis(); message=OTP_SENT_MESSAGE; return@onSuccess }
                     if (command=="delete") app.sharing.stop()
                     if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
                     uid=prefs.getString("uid",null)
@@ -229,14 +236,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     if (command=="invite" && !response.isNull("invite")) {
                         val url=INVITE_URL+response.getString("invite")
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
-                        app.startActivity(Intent.createChooser(send,"invite member"))
+                        app.startActivity(Intent.createChooser(send,"invite"))
                     }
                     switch(next,false)
                     if (next==current) {
                         refreshInactive()
                         refreshActivity()
                         if (lists.size>1) push.register(api,network)
-                        if (members.size>1) app.offerListAlerts()
                     }
                 }
             }

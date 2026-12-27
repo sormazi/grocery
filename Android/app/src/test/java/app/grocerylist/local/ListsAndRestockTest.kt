@@ -74,7 +74,7 @@ class ListsAndRestockTest {
         card().assertContentDescriptionContains("coffee and chilli crisp", substring = true)
         screen.onNodeWithText("add to list").assertDoesNotExist()
         card().performTouchInput { swipe(center, center.copy(y = center.y - 300f)) }
-        screen.onNodeWithText("you buy it about every 12 days. it has been 13.").assertIsDisplayed()
+        screen.onNodeWithText("usually every 12 days. it has been 13.").assertIsDisplayed()
         card().performTouchInput { swipe(center, center.copy(y = center.y + 300f)) }
         screen.onNodeWithText("add to list").assertDoesNotExist()
     }
@@ -84,7 +84,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("add to list").performClick()
         until { app.items.any { it.name == "coffee" } }
-        screen.onNodeWithText("marked as out at home.").assertIsDisplayed()
+        screen.onNodeWithText("out at home.").assertIsDisplayed()
         screen.onNodeWithText("still have it").performClick()
         until { !app.inventoryBusy && app.stock.single { it.name == "chilli crisp" }.level == "have" }
         card().assertDoesNotExist()
@@ -96,7 +96,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("still have it").performClick()
         until { app.suggestions.isEmpty() }
-        screen.onNodeWithText("marked as out at home.").assertIsDisplayed()
+        screen.onNodeWithText("out at home.").assertIsDisplayed()
         assertEquals(listOf("milk", "eggs"), app.items.map { it.name })
         Memory.queue.submit {}.get()
         assertTrue(Memory(Fixture.context).use { it.suggestions(emptySet(), System.currentTimeMillis(), 0) }.isEmpty())
@@ -120,8 +120,9 @@ class ListsAndRestockTest {
     @Test fun personalListCanBeRenamedAndKeepsItsItems() {
         start()
         screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()
+        screen.onNodeWithText("> list settings").performScrollTo().performClick()
         screen.onNode(hasText("personal") and hasSetTextAction()).performTextReplacement("our flat")
-        screen.onNodeWithText("save name").performClick()
+        screen.onNodeWithText("save").performClick()
         until { app.household.activeList.name == "our flat" }
         assertEquals("our flat", Fixture.context.personalName)
         assertEquals(listOf("milk", "eggs"), app.items.map { it.name })
@@ -134,17 +135,14 @@ class ListsAndRestockTest {
         Nearby.available = true
         try {
             start()
-            // The stores dialog never settles under Robolectric, so its new part is shown alone.
             app.runOnUiThread { app.setContent { androidx.compose.material3.Surface { NoticeStores(app) } } }
-            screen.onNodeWithText("notice stores automatically: off").assertIsDisplayed()
-            screen.onNodeWithText("> turn on").performClick()
+            screen.onNodeWithText("nearby stores").assertIsOff().performClick()
             screen.onNodeWithText("collects your location in the background, even when the app is closed", substring = true).assertIsDisplayed()
-            screen.onNodeWithText("> not now").performClick()
+            screen.onNodeWithText("not now").performClick()
             assertFalse(Nearby(app).enabled)
-            screen.onNodeWithText("> turn on").performClick()
-            screen.onNodeWithText("> agree").performClick()
-            screen.onNodeWithText("notice stores automatically: on").assertIsDisplayed()
-            screen.onNodeWithText("> turn off").performClick()
+            screen.onNodeWithText("nearby stores").performClick()
+            screen.onNodeWithText("agree").performClick()
+            screen.onNodeWithText("nearby stores").assertIsOn().performClick()
             assertFalse(Nearby(app).enabled)
         } finally { Nearby.available = BuildConfig.STORES_URL.isNotEmpty() }
     }

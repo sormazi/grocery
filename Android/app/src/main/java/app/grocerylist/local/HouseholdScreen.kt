@@ -2,236 +2,89 @@ package app.grocerylist.local
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
+/** Signing in, out, and deleting the account. [reason] is what signing in is for, when something asked for it. */
 @Composable
-internal fun HouseholdScreen(
-    app: GroceryActivity,
-    onReviewInvite: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
+internal fun AccountScreen(app: GroceryActivity, reason: String, modifier: Modifier = Modifier) {
     val household = app.household
-    val directory = household.directory
-    val activeList = directory.activeList
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    var retryCommand by rememberSaveable { mutableStateOf("") }
-    var retryArgument by remember { mutableStateOf("") }
-    var retryHasArgument by rememberSaveable { mutableStateOf(false) }
-    var retryEmail by rememberSaveable { mutableStateOf("") }
-    var lastAction by rememberSaveable { mutableStateOf("") }
-    var preview by remember { mutableStateOf<PersonalImportPreview?>(null) }
-    var previewBusy by remember { mutableStateOf(false) }
-    var previewError by remember { mutableStateOf("") }
-
-    LaunchedEffect(household.house) {
-        if (household.configured && household.uid != null && household.house != null && !household.busy) {
-            household.run("status")
-        }
-    }
-    val busy = household.busy
-    val ownsActive = household.uid != null && (household.owner || activeList.ownerId == household.uid)
-
-    fun runHousehold(command: String, argument: String? = null, emailAddress: String = "") {
-        retryCommand = command
-        retryArgument = argument.orEmpty()
-        retryHasArgument = argument != null
-        retryEmail = emailAddress
-        lastAction = when (command) {
-            "otp", "verify" -> command
-            else -> ""
-        }
-        household.run(command, argument, emailAddress)
-    }
-
-    fun loadImportPreview() {
-        if (previewBusy) return
-        previewBusy = true
-        previewError = ""
-        preview = null
-        Memory.queue.execute {
-            val result = runCatching {
-                val file = Memory.activeFile(app)
-                val payload = Memory(app.applicationContext, "memory.db").use {
-                    it.readableDatabase.exportPersonal()
-                }
-                Memory(app.applicationContext, file).use {
-                    it.readableDatabase.preview(file, payload)
-                }
-            }
-            app.runOnUiThread {
-                if (app.isDestroyed) return@runOnUiThread
-                previewBusy = false
-                result.onSuccess { preview = it }
-                    .onFailure { previewError = "could not read personal data · try again" }
-            }
-        }
-    }
-
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("your personal list always works offline without an account.", style = MaterialTheme.typography.bodyMedium)
-
-        if (household.offline) {
-            Text("offline · changes stay on this phone and sync later.", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (busy) {
-            Text(
-                when (lastAction) {
-                    "otp" -> "sending…"
-                    "verify" -> "signing in…"
-                    else -> "working…"
-                },
-                style = MaterialTheme.typography.bodyMedium
-            )
-        } else if (household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE) {
-            Text(friendlyMessage(household.message), style = MaterialTheme.typography.bodyMedium)
-            if (shouldOfferRetry(household.message) && retryCommand.isNotBlank()) {
-                TextButton(onClick = {
-                    lastAction = when (retryCommand) {
-                        "otp", "verify" -> retryCommand
-                        else -> ""
-                    }
-                    household.run(retryCommand, retryArgument.takeIf { retryHasArgument }, retryEmail)
-                }) { Text("retry") }
-            }
-        }
-
-        if (!household.configured) {
-            Text(
-                "shared lists and email sign-in are unavailable in this build. local shopping still works.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        } else if (household.uid == null) {
-            SignInForm(household, lastAction, ::runHousehold)
-        } else {
-            Text("signed in", style = MaterialTheme.typography.bodyMedium)
-            if (activeList.id == null) {
-                Text("personal list", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "create or join a shared list from lists.\n\nshared: list items, home inventory and purchase history. members see them, and the people who run grocery can read them on our server.\n\nonly on this phone: saved stores, reminders and device settings.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                Text(listDisplayName(activeList), Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
-                Text("you · ${if (ownsActive) "owner" else "member"}", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "shared: list items, home inventory and purchase history. members see them, and the people who run grocery can read them on our server.\n\nonly on this phone: saved stores, reminders and device settings.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text("tap the list name on the main screen to rename it or manage members.",
-                    style = MaterialTheme.typography.bodyMedium)
-
-            Spacer(Modifier.height(12.dp))
-                Text("copy personal data into this shared list", fontFamily = pixel, fontSize = 9.sp)
-                Text(
-                    "your personal list stays personal unless you preview and confirm a copy. stores, reminders and device settings stay personal.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (preview == null) {
-                    TextButton(enabled = !previewBusy && !app.inventoryBusy, onClick = ::loadImportPreview) {
-                        Text(if (previewBusy) "reading personal data…" else "> preview personal copy")
-                    }
-                    if (previewError.isNotBlank()) {
-                        Text(previewError, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(enabled = !previewBusy, onClick = ::loadImportPreview) { Text("retry preview") }
-                    }
-                } else {
-                    val currentPreview = preview!!
-                    Text(
-                        "will copy ${currentPreview.listItems} list items · ${currentPreview.homeItems} home items · ${currentPreview.purchases} purchases",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        "purchase history is included when tied to current home items. stores, reminders and device settings stay personal.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text("${currentPreview.overlaps} matching entries will be skipped.",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            enabled = (currentPreview.listItems + currentPreview.homeItems + currentPreview.purchases) > 0 &&
-                                !app.inventoryBusy,
-                            onClick = {
-                                app.importPersonal(currentPreview)
-                                preview = null
-                            }
-                        ) { Text("> confirm copy") }
-                        TextButton(onClick = { preview = null; previewError = "" }) { Text("cancel") }
-                    }
-                }
-            }
-        }
-
-        if (household.configured && household.invite.isNotBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Text("invitation pending", fontFamily = pixel, fontSize = 9.sp)
-            Text("you've been invited to a shared list. review it before joining.",
-                style = MaterialTheme.typography.bodyMedium)
-            TextButton(enabled = !busy, onClick = { onReviewInvite(household.invite) }) {
-                Text("> review invite")
-            }
-            TextButton(enabled = !busy, onClick = directory::dismissInvite) { Text("dismiss") }
-        }
-
-        if (household.configured) {
-            Spacer(Modifier.height(12.dp))
-            Text("join a shared list", fontFamily = pixel, fontSize = 9.sp)
-            JoinCodeEntry(enabled = !busy, onReview = onReviewInvite)
-            if (household.uid == null) {
-                Text("you'll sign in before joining.", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-
-        // Last, and apart: neither is what anyone comes here for.
-        if (household.configured && household.uid != null) {
-            Spacer(Modifier.height(12.dp))
-            TextButton(enabled = !busy, onClick = { runHousehold("logout") }) { Text("sign out") }
-            TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("delete account", color = muted) }
+        if (!household.configured) Note("sign-in isn't available in this version.")
+        else if (household.uid == null)
+            SignInForm(household, reason.ifEmpty { "sign in to share lists. your personal list works without it." })
+        else {
+            StatusNote(if (household.busy) "working…" else friendlyMessage(household.message).ifEmpty { "signed in" })
+            TextButton(enabled = !household.busy, onClick = { household.run("logout") }) { Text("> sign out") }
+            if (app.cloud.on) Note("signing out stops backups. saved ones stay online.", quiet = true)
+            TextButton(enabled = !household.busy, onClick = { confirmDelete = true }) { Text("> delete account", color = muted) }
         }
     }
+    if (confirmDelete) AppDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("delete account?") },
+        text = {
+            Text("this can't be undone. lists you own are deleted too, so remove their other members first." +
+                (if (app.cloud.on || app.cloud.paused) " online backups are deleted." else "") +
+                (if (app.sharing.on) " purchases you shared are deleted." else "") + " your personal list stays on this phone.")
+        },
+        confirmButton = {
+            TextButton(enabled = !household.busy, onClick = {
+                confirmDelete = false
+                household.run("delete")
+            }) { Text("delete") }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("cancel") } }
+    )
+}
 
-    if (confirmDelete) {
-        AppDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("delete account?") },
-            text = { Text("this permanently deletes your account. owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays." +
-                (if (app.cloud.on) " its online backup is deleted." else "") +
-                if (app.sharing.on) " purchases you chose to share are deleted." else "") },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = {
-                    confirmDelete = false
-                    runHousehold("delete")
-                }) { Text("delete account") }
-            },
-            dismissButton = {
-                TextButton(enabled = !busy, onClick = { confirmDelete = false }) { Text("cancel") }
+/** Copies the personal list into the open shared one, after showing what that adds. */
+@Composable
+internal fun CopyPersonal(app: GroceryActivity) {
+    var preview by remember { mutableStateOf<PersonalImportPreview?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    fun load() {
+        if (busy) return
+        busy = true
+        error = ""
+        Memory.queue.execute {
+            val result = runCatching {
+                val file = Memory.activeFile(app)
+                val payload = Memory(app.applicationContext, "memory.db").use { it.readableDatabase.exportPersonal() }
+                Memory(app.applicationContext, file).use { it.readableDatabase.preview(file, payload) }
             }
-        )
+            app.runOnUiThread {
+                if (app.isDestroyed) return@runOnUiThread
+                busy = false
+                result.onSuccess { preview = it }.onFailure { error = "couldn't read your personal list. try again." }
+            }
+        }
+    }
+    val found = preview
+    if (found == null) {
+        TextButton(enabled = !busy && !app.inventoryBusy, onClick = ::load) { Text(if (busy) "checking…" else "> copy personal items") }
+        if (error.isNotEmpty()) StatusNote(error)
+        return
+    }
+    val total = found.listItems + found.homeItems + found.purchases
+    Note(if (total == 0) "nothing new to copy."
+        else "members will see ${found.listItems} list items, ${found.homeItems} home items and ${found.purchases} purchases." +
+            if (found.overlaps > 0) " ${found.overlaps} already here are skipped." else "")
+    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (total > 0) OutlineButton("copy", !app.inventoryBusy) { app.importPersonal(found); preview = null }
+        TextButton(onClick = { preview = null }) { Text("cancel") }
     }
 }

@@ -34,6 +34,10 @@ android {
         def cloudBackup = providers.gradleProperty('GROCERY_CLOUD_BACKUP').getOrElse('')
         if (!(cloudBackup in ['', 'true', 'false'])) throw new GradleException('GROCERY_CLOUD_BACKUP is true or false')
         buildConfigField 'boolean', 'CLOUD_BACKUP', "${cloudBackup == 'true'}"
+        // The email code length set in the Supabase project (6 to 8). 0 means unknown: a typed code is then only sent by itself at 8 digits.
+        def otpLength = providers.gradleProperty('GROCERY_OTP_LENGTH').getOrElse('0')
+        if (!(otpLength in ['0', '6', '7', '8'])) throw new GradleException('GROCERY_OTP_LENGTH is 6, 7 or 8')
+        buildConfigField 'int', 'OTP_LENGTH', otpLength
         def voiceUrl = providers.gradleProperty('groceryVoiceUrl').getOrElse('')
         if (voiceUrl && !(voiceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/infer/)) throw new GradleException('Invalid voice URL')
         // Push is off without Firebase's google-services.json. These are the values its own plugin would generate.

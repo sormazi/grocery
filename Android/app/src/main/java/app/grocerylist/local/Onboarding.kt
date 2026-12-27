@@ -65,81 +65,25 @@ internal fun tourNext(step: Int, size: Int): Int = if (step >= size - 1) TOUR_CL
 
 internal fun tourBack(step: Int): Int = if (step <= 0) TOUR_CLOSED else step - 1
 
-internal fun reminderStatusLines(alerts: Boolean, precise: Boolean, background: Boolean): List<String> = listOf(
-    "notifications · ${if (alerts) "enabled" else "missing"}",
-    "precise location · ${if (precise) "enabled" else "missing"}",
-    "background location · ${if (background) "enabled" else "missing"}"
-)
-
 internal data class TourStep(
     val title: String,
     val body: String,
     val demo: String? = null,
-    val target: Int,
-    val permissionActions: Boolean = false
+    val target: Int
 )
 
 internal val tourSteps = listOf(
-    TourStep(
-        "add an item",
-        "type a grocery in the field, then tap + or press Done. try milk, eggs, or bread — one per line or separated by commas.",
-        "> milk",
-        TARGET_ADD
-    ),
-    TourStep(
-        "check things off",
-        "tap [ ] when you pick something up. checked items wait under > purchased until you confirm them.",
-        "[ ] milk · sample only",
-        TARGET_ITEM
-    ),
-    TourStep(
-        "speak your list",
-        "tap mic to dictate. Gemini can turn “milk and eggs” into separate items, and Wispr can type a list into the field. microphone access is requested only when you use it.",
-        "voice · “milk, eggs” → milk · eggs",
-        TARGET_MIC
-    ),
-    TourStep(
-        "switch lists",
-        "tap the list name at the top to switch between your personal list and shared lists, or to rename one. personal is only yours; shared lists sync with members.",
-        "personal list · 3 open\nshared · camping · 2 open",
-        TARGET_LISTS
-    ),
-    TourStep(
-        "create a shared list",
-        "in lists, choose new list. make a temporary list for a trip or event; temporary lists skip restock predictions and can be deleted when done.",
-        "> new list · beach trip · temporary",
-        TARGET_LISTS
-    ),
-    TourStep(
-        "invite and join",
-        "tap the list name, then invite someone. shared: list items, home inventory and purchase history. members see them, and the people who run grocery can read them on our server. only on this phone: stores, reminders and device settings.",
-        "grocerylist://join/…",
-        TARGET_LISTS
-    ),
-    TourStep(
-        "home",
-        "home holds the things you already have. confirming purchases moves checked items there; undo brings a trip back. you can edit rooms and levels anytime.",
-        "home · milk · have",
-        TARGET_KITCHEN
-    ),
-    TourStep(
-        "predict restocks",
-        "when purchase history shows a rhythm, a running low card appears at the bottom. swipe it up to add an item or say you still have it. temporary lists skip predictions. sample preview only.",
-        "milk · you buy it about every 7 days",
-        TARGET_LIST
-    ),
-    TourStep(
-        "store reminders",
-        "save a store, then allow notifications and location when asked. grocery alerts you on arrival with unchecked items. if access was denied, open Android settings here and come back to refreshed status.",
-        "store · market · arrival reminder",
-        TARGET_STORES,
-        permissionActions = true
-    )
+    TourStep("add items", "type one, or paste a list.", "> milk", TARGET_ADD),
+    TourStep("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", TARGET_MIC),
+    TourStep("check off", "tap [ ] in the store, then confirm under purchased.", "[x] milk", TARGET_ITEM),
+    TourStep("lists", "tap the name to switch, create, join or invite.", "[lists] · shared · 2 open", TARGET_LISTS),
+    TourStep("home", "what you confirmed is kept here.", "milk · have", TARGET_KITCHEN),
+    TourStep("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", TARGET_LIST),
+    TourStep("stores", "save a store to get your list when you arrive.", null, TARGET_STORES)
 )
 
 @Composable
 internal fun BoxScope.OnboardingOverlay(
-    app: GroceryActivity,
     step: Int,
     spot: Rect?,
     onSkip: () -> Unit,
@@ -196,7 +140,6 @@ internal fun BoxScope.OnboardingOverlay(
                 current.demo?.let { demo ->
                     Text(demo, color = muted, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (current.permissionActions) ReminderTourActions(app)
                 TourButtons(
                     onSkip = onSkip,
                     onBack = onBack,
@@ -209,26 +152,6 @@ internal fun BoxScope.OnboardingOverlay(
         }
         }
     }
-}
-
-@Composable
-private fun ReminderTourActions(app: GroceryActivity) {
-    reminderStatusLines(app.alertsEnabled, app.preciseEnabled, app.backgroundEnabled).forEach {
-        Text(it, style = MaterialTheme.typography.bodyMedium)
-    }
-    if (!app.alertsEnabled) {
-        TextButton(onClick = app::notificationSettings) { Text("> allow notifications") }
-    }
-    if (!app.preciseEnabled) {
-        TextButton(onClick = app::preciseLocationForTour) { Text("> allow precise location") }
-    }
-    if (!app.backgroundEnabled) {
-        TextButton(onClick = app::backgroundSettings) { Text("> location settings") }
-    }
-    TextButton(onClick = app::testArrivalAlert) { Text("> test arrival alert") }
-    TextButton(onClick = app::prioritySettings) { Text("> priority dnd settings") }
-    Text("permission changes apply when you return to grocery.", style = MaterialTheme.typography.bodyMedium)
-    if (app.status.isNotBlank()) Text(app.status, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

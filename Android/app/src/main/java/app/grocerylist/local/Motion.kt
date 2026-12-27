@@ -95,7 +95,7 @@ internal fun AppDialog(
     onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton, text = text,
     title = {
         val view = LocalView.current
-        remember(view) { (view.parent as? DialogWindowProvider)?.window?.setWindowAnimations(R.style.Panel) }
+        remember(view) { (view.parent as? DialogWindowProvider)?.window?.setWindowAnimations(R.style.Panel); view }
         title()
     }
 )

@@ -40,10 +40,10 @@ internal data class LowItem(val name: String, val why: String, val nudge: Nudge?
 internal fun lowItems(nudges: List<Nudge>, stock: List<Stock>, items: List<Item>): List<LowItem> {
     val listed = items.map { normalized(it.name) }.toSet()
     val marked = stock.filter { it.level != "have" }.sortedBy { it.level != "out" }
-        .map { LowItem(it.name, if (it.level == "out") "marked as out at home." else "marked as low at home.", stock = it) }
+        .map { LowItem(it.name, if (it.level == "out") "out at home." else "low at home.", stock = it) }
     val known = marked.map { it.name }.toSet()
     val predicted = nudges.filter { it.name !in known }.map {
-        LowItem(it.name, "you buy it about every ${dayCount(it.days)}. it has been ${it.ago}.", nudge = it)
+        LowItem(it.name, "usually every ${dayCount(it.days)}. it has been ${it.ago}.", nudge = it)
     }
     return (predicted + marked).filter { it.name !in listed }
 }
@@ -91,7 +91,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
             )
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (open) "probably running low" else summary(rows), Modifier.weight(1f),
+                    if (open) "running low" else summary(rows), Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -147,12 +147,9 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
     val query = normalized(search)
     val found = app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
-        Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-            Text("home", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp)
-            TextButton(onClick = onClose) { Text("back") }
-        }
+        PageHeader("home", onClose)
         if (app.stock.isEmpty() && app.removedHome == null) {
-            Text("check items off your list and confirm the purchase. they'll show up here.", Modifier.arrive(1))
+            Text("what you buy is kept here.", Modifier.arrive(1))
             return@Column
         }
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().arrive(1), singleLine = true,

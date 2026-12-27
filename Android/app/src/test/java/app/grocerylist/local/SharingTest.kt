@@ -268,29 +268,40 @@ class SharingScreenTest {
     }
 
     private val question = "share what you buy?"
+    private val offer = "share purchases for research? optional."
+    /** The one line above the list, after a purchase. */
+    private fun ask() {
+        buy()
+        screen.onNodeWithText(offer).assertIsDisplayed()
+        screen.onNodeWithText("details").performClick()
+        screen.onNodeWithText(question).assertIsDisplayed()
+    }
 
-    @Test fun asksNewPeopleWhenSetupEndsAndStaysOffUntilTapped() {
+    @Test fun nobodyIsAskedBeforeTheirFirstPurchase() {
         start(newUser = true)
         screen.onNodeWithText("add an item", substring = true).assertExists()
+        screen.onNodeWithText(offer).assertDoesNotExist()
         screen.onNodeWithText(question).assertDoesNotExist()
-        screen.onNodeWithText("skip").performClick()
-        screen.onNodeWithText(question).assertIsDisplayed()
-        assertFalse(app.sharing.on)
-        screen.onNodeWithText("no thanks").performClick()
-        screen.onNodeWithText("settings").assertIsDisplayed()
         assertFalse(app.sharing.on)
     }
 
-    @Test fun asksPeopleWhoAlreadyFinishedSetup() {
+    @Test fun theOfferNeverCoversTheListAndDismissingItIsANo() {
         start()
-        screen.onNodeWithText(question).assertIsDisplayed()
+        screen.onNodeWithText(offer).assertDoesNotExist()
+        buy()
+        screen.onNodeWithText(offer).assertIsDisplayed()
+        screen.onNodeWithText("eggs").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Dismiss $offer").performClick()
+        until { !app.sharing.asking }
+        screen.onNodeWithText(offer).assertDoesNotExist()
         assertFalse(app.sharing.on)
+        app.sharing.offer()
+        assertFalse(app.sharing.asking)
     }
 
     @Test fun purchasesBeforeAnAnswerAreNotKept() {
         start()
-        buy()
-        screen.onNodeWithText(question).assertIsDisplayed()
+        ask()
         assertEquals(0, app.sharing.waiting)
         screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
@@ -299,6 +310,7 @@ class SharingScreenTest {
 
     @Test fun yesAndNoAreEquallyEasyToTap() {
         start()
+        ask()
         val no = screen.onNodeWithText("no thanks").assertIsDisplayed().assertHasClickAction().getBoundsInRoot()
         val yes = screen.onNodeWithText("share", substring = false).assertIsDisplayed().assertHasClickAction().getBoundsInRoot()
         assertEquals(no.width.value, yes.width.value, 1f)
@@ -306,28 +318,26 @@ class SharingScreenTest {
         assertEquals(no.top.value, yes.top.value, 1f)
     }
 
-    @Test fun waitsWhenOpenedFromAStoreAlert() {
-        start(intent = Intent(OPEN_ARRIVAL_LIST))
-        screen.onNodeWithText(question).assertDoesNotExist()
-        buy()
-        screen.onNodeWithText(question).assertIsDisplayed()
-    }
-
     @Test fun waitsWhileAnInviteIsOpen() {
         start(intent = Intent(Intent.ACTION_VIEW, Uri.parse("grocerylist://join/" + java.util.UUID.randomUUID())))
         assertTrue(app.household.invite.isNotBlank())
-        screen.onNodeWithText(question).assertDoesNotExist()
+        buy()
+        screen.onNodeWithText(offer).assertDoesNotExist()
     }
 
     @Test fun goingBackIsNotAYes() {
         start()
-        screen.onNodeWithText(question).assertIsDisplayed()
+        ask()
         app.runOnUiThread { app.onBackPressedDispatcher.onBackPressed() }
         until { !app.sharing.asking }
         assertFalse(app.sharing.on)
     }
 
+    /** From settings, without a purchase first. */
     private fun share() {
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("> purchase sharing · off").performClick()
+        screen.onNodeWithText(question).assertIsDisplayed()
         screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
     }
@@ -337,15 +347,16 @@ class SharingScreenTest {
         share()
         screen.onNodeWithText("purchase sharing is on").assertIsDisplayed()
         screen.onNodeWithText("sent a day later", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("done").performClick()
+        screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("settings").assertIsDisplayed()
         assertTrue(app.sharing.on)
     }
 
     @Test fun saysHowToChangeANo() {
         start()
+        ask()
         screen.onNodeWithText("no thanks").performClick()
-        screen.onNodeWithText("you can turn it on in settings", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("not sharing. change it in settings.").assertIsDisplayed()
     }
 
     @Test fun offersPastPurchasesOnlyWhenThereAreSome() {
@@ -391,10 +402,9 @@ class SharingScreenTest {
     private fun stopFromSettings() {
         start()
         share()
-        screen.onNodeWithText("done").performClick()
-        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("> purchase sharing · on").performClick()
-        screen.onNodeWithText("stop and delete what i shared").performScrollTo().performClick()
+        screen.onNodeWithText("stop and delete").performScrollTo().performClick()
         screen.onNodeWithText("purchase sharing is off").assertIsDisplayed()
         assertFalse(app.sharing.on)
     }
@@ -408,7 +418,7 @@ class SharingScreenTest {
 
     @Test fun leavingAfterAStopDeletesAndReturnsToSettings() {
         stopFromSettings()
-        screen.onNodeWithText("< settings").performClick()
+        screen.onNodeWithText("back").performClick()
         until { !app.sharing.deleting }
         screen.onNodeWithText("> purchase sharing · off").assertIsDisplayed()
     }
@@ -426,7 +436,7 @@ class SharingScreenTest {
         server.down = false
         screen.onNodeWithText("try again").performClick()
         until { !app.sharing.deleting }
-        screen.onNodeWithText("is deleted from our database", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("what you shared is deleted", substring = true).assertIsDisplayed()
     }
 
     @Test fun buildsWithoutAServerNeverMentionIt() {

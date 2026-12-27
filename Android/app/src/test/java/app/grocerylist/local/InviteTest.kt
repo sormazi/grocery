@@ -56,15 +56,15 @@ class InviteTest {
 
     @Test fun openingAnInviteAsksToJoinOnceAndKeepsIt() {
         start("grocerylist://join/$code")
-        screen.onNodeWithText("join shared list?").assertIsDisplayed()
+        screen.onNodeWithText("join list?").assertIsDisplayed()
         screen.onNodeWithText("not now").performClick()
-        screen.onNodeWithText("join shared list?").assertDoesNotExist()
+        screen.onNodeWithText("join list?").assertDoesNotExist()
         assertEquals("still there to review later", code, controller!!.get().household.invite)
         assertNull(controller!!.get().household.arrived)
     }
     @Test fun aNormalStartAsksNothing() {
         start(null)
-        screen.onNodeWithText("join shared list?").assertDoesNotExist()
+        screen.onNodeWithText("join list?").assertDoesNotExist()
     }
     @Test fun findsTheInviteInPlaysText() {
         assertEquals(code, referredInvite("invite=$code"))

@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,6 +61,8 @@ import kotlinx.coroutines.launch
 
 
 internal const val OTP_SENT_MESSAGE = "check your email for a sign-in code."
+internal const val SIGN_IN_TO_JOIN = "sign in to join"
+private const val OFFLINE = "offline · changes sync later."
 
 internal fun parseInviteInput(value: String): String? = inviteCode(value)
 
@@ -85,16 +86,22 @@ internal fun listOpenCountText(list: ListSummary, active: Boolean, activeOpen: I
     return "${count ?: "–"} open"
 }
 
+/** Every message that comes from the account, sync or backup code, in the words the screens use. */
 internal fun friendlyMessage(message: String): String = when (message) {
-    "" -> ""
-    OTP_SENT_MESSAGE -> "check your email for a sign-in code."
-    "sync pending changes first" -> "finish syncing changes before leaving or signing out."
-    "remove members first" -> "remove other members first."
+    "sync pending changes first" -> "changes are still syncing. try again in a moment."
+    "remove members first", "remove other members first" -> "remove other members first."
+    "invite expired or already used" -> "invite expired. ask for a new one."
+    "invalid invitation" -> "that invite isn't valid. ask for a new one."
+    "invalid or expired sign-in link or code" -> "wrong or expired code. try again or resend."
+    "copy the sign-in link from your grocery email" -> "paste the whole link from the email."
+    "use the link for this email address" -> "that link is for another email."
+    "try again later" -> "too many tries. wait a minute."
+    "sign in again" -> "signed out. sign in again."
+    "could not complete request · try again" -> "something went wrong. try again."
+    "connection unavailable · retry" -> "no connection. try again."
+    "refresh lists", "sync failed" -> "couldn't sync. trying again."
     else -> message
 }
-
-internal fun shouldOfferRetry(message: String): Boolean =
-    message.isNotBlank() && message != OTP_SENT_MESSAGE && message != "personal items copied"
 
 /** Marks what the app noticed by itself: people here now, items running low. */
 internal val notice = Color(0xFFFF8A66)
@@ -141,7 +148,7 @@ internal fun ListHeader(
         val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
         Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
             Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("[lists] · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
+            Text("[lists] · ${listKind(list)} · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +168,7 @@ internal fun JoinCodeEntry(enabled: Boolean, onReview: (String) -> Unit, modifie
     var text by rememberSaveable { mutableStateOf("") }
     val token = remember(text) { parseInviteInput(text) }
     if (!expanded) {
-        TextButton(onClick = { expanded = true }, modifier = modifier, enabled = enabled) { Text("> join with code") }
+        TextButton(onClick = { expanded = true }, modifier = modifier, enabled = enabled) { Text("> join list") }
         return
     }
     OutlinedTextField(
@@ -178,11 +185,11 @@ internal fun JoinCodeEntry(enabled: Boolean, onReview: (String) -> Unit, modifie
         })
     )
     if (text.isNotBlank() && token == null) {
-        Text("invite link or code is not valid.", style = MaterialTheme.typography.bodyMedium)
+        Text("check the link or code.", style = MaterialTheme.typography.bodyMedium)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(enabled = enabled && token != null, onClick = { token?.let(onReview) }) {
-            Text("> review invite")
+            Text("> continue")
         }
         TextButton(enabled = enabled, onClick = { expanded = false; text = "" }) { Text("cancel") }
     }
@@ -196,7 +203,7 @@ internal fun ListSheet(
     onDismiss: () -> Unit,
     onPick: (ListSummary) -> Unit,
     onReviewInvite: (String) -> Unit,
-    onSignIn: () -> Unit
+    onCreate: (name: String, temporary: Boolean) -> Unit
 ) {
     val household = app.household
     val directory = household.directory
@@ -206,6 +213,7 @@ internal fun ListSheet(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var createName by rememberSaveable { mutableStateOf("") }
     var createTemporary by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf("") }
     var removing by rememberSaveable { mutableStateOf("") }
     val createError = validateListName(createName)
@@ -219,6 +227,10 @@ internal fun ListSheet(
             onDismiss()
             if (!app.isDestroyed) then()
         }
+    }
+    fun create() {
+        if (household.busy || createError != null) return
+        close { onCreate(createName.trim(), createTemporary) }
     }
     val ownsActive = household.uid != null && (household.owner || active.ownerId == household.uid)
 
@@ -244,80 +256,51 @@ internal fun ListSheet(
                 // Beside the title, so nothing moves when it comes and goes.
                 if (household.configured && household.busy) Text("loading…", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
-            if (!household.configured) {
-                Text(
-                    "shared lists are unavailable in this build · your personal list works offline.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                when {
-                    household.busy -> {}
-                    household.offline -> Text(
-                        "offline · changes stay on this phone and sync later.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    household.message.isNotBlank() -> Text(
-                        friendlyMessage(household.message),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+            if (household.configured && !household.busy) {
+                if (household.offline) Note(OFFLINE)
+                else if (household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE && household.message != SIGN_IN_TO_JOIN)
+                    StatusNote(friendlyMessage(household.message))
             }
 
             if (household.configured && household.invite.isNotBlank()) {
-                Text("invitation", fontFamily = pixel, fontSize = 9.sp)
-                Text("you've been invited to a shared list.", style = MaterialTheme.typography.bodyMedium)
                 TextButton(enabled = !household.busy, onClick = {
                     val invite = household.invite
                     close { onReviewInvite(invite) }
-                }) { Text("> review invite") }
+                }) { Text("> invited to a list · review", color = notice) }
             }
 
-            lists.filter { it.id != active.id }.forEach { entry ->
+            lists.forEach { entry ->
+                val current = entry.id == active.id
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clickable(enabled = !household.busy) {
                             if (!closing) {
-                                onPick(entry)
+                                if (!current) onPick(entry)
                                 close()
                             }
                         }
                         .semantics(mergeDescendants = true) {
+                            selected = current
                             contentDescription = "${listDisplayName(entry)}, " +
-                                listOpenCountText(entry, false, activeOpen)
+                                listOpenCountText(entry, current, activeOpen)
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
+                        Text((if (current) "[x] " else "[ ] ") + entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("    " + listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text(listOpenCountText(entry, false, activeOpen), style = MaterialTheme.typography.bodyMedium)
+                    Text(listOpenCountText(entry, current, activeOpen), style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
 
-            ActiveListCard(
-                app, active, ownsActive,
-                onRemove = { removing = it },
-                onEnd = { confirm = if (ownsActive) "delete" else "leave" }
-            )
-
-            if (!household.configured) {
-                // Personal use stays fully available without a backend or account.
-            } else if (household.uid == null) {
-                Text(
-                    "sign in to create or join shared lists. your personal list stays on this phone and works offline.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                TextButton(onClick = { close(onSignIn) }) { Text("> sign in") }
-                JoinCodeEntry(enabled = !household.busy, onReview = {
-                    close { onReviewInvite(it) }
-                })
-            } else {
-                if (!showCreate) {
-                    OutlineButton("new list", !household.busy) { showCreate = true }
-                } else {
-                    Text("new list", fontFamily = pixel, fontSize = 9.sp)
+            if (active.id != null && ownsActive && !showCreate) {
+                NoticeButton("invite", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
+                Note("anyone with the link can open this list and check things off, for 24 hours or until someone joins.", quiet = true)
+            }
+            if (household.configured) {
+                if (showCreate) {
                     OutlinedTextField(
                         value = createName,
                         onValueChange = { createName = it },
@@ -326,53 +309,28 @@ internal fun ListSheet(
                         singleLine = true,
                         enabled = !household.busy,
                         isError = createName.isNotBlank() && createError != null,
+                        supportingText = if (createName.isNotBlank() && createError != null) ({ Text(createError) }) else null,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            if (!household.busy && createError == null) {
-                                directory.createList(createName.trim(), createTemporary)
-                                showCreate = false
-                                createName = ""
-                                createTemporary = false
-                                close()
-                            }
-                        })
+                        keyboardActions = KeyboardActions(onDone = { create() })
                     )
-                    if (createName.isNotBlank() && createError != null) {
-                        Text(createError, style = MaterialTheme.typography.bodyMedium)
+                    Toggle("temporary · no restock ideas", createTemporary, !household.busy) { createTemporary = !createTemporary }
+                    Note(SERVER_READS, quiet = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlineButton("cancel") { showCreate = false; createName = ""; createTemporary = false }
+                        NoticeButton("create", !household.busy && createError == null, Modifier.weight(1f), ::create)
                     }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(value = createTemporary, role = Role.Checkbox, enabled = !household.busy) {
-                                createTemporary = it
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (createTemporary) "[x] temporary" else "[ ] temporary")
-                        Spacer(Modifier.width(10.dp))
-                        Text("events or trips · predictions off", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            enabled = !household.busy && createError == null,
-                            onClick = {
-                                directory.createList(createName.trim(), createTemporary)
-                                showCreate = false
-                                createName = ""
-                                createTemporary = false
-                                close()
-                            }
-                        ) { Text("> create") }
-                        TextButton(enabled = !household.busy, onClick = {
-                            showCreate = false
-                            createName = ""
-                            createTemporary = false
-                        }) { Text("cancel") }
-                    }
+                } else {
+                    TextButton(enabled = !household.busy, onClick = { showCreate = true }) { Text("> new list") }
+                    JoinCodeEntry(enabled = !household.busy, onReview = { close { onReviewInvite(it) } })
                 }
-
-                JoinCodeEntry(enabled = !household.busy, onReview = {
-                    close { onReviewInvite(it) }
-                })
+            }
+            if (!showCreate) {
+                Fold("list settings", settings) { settings = !settings }
+                if (settings) ListSettings(
+                    app, active, ownsActive,
+                    onRemove = { removing = it },
+                    onEnd = { confirm = if (ownsActive) "delete" else "leave" }
+                )
             }
         }
     }
@@ -381,7 +339,7 @@ internal fun ListSheet(
         AppDialog(
             onDismissRequest = { removing = "" },
             title = { Text("remove ${name.ifBlank { "member" }}?") },
-            text = { Text("they lose access to this list. shared items stay for everyone else, and their personal data stays on their phone. to bring them back, send a new invite.") },
+            text = { Text("they lose access to this list. its items stay.") },
             confirmButton = {
                 TextButton(enabled = !household.busy, onClick = {
                     removing = ""
@@ -396,13 +354,13 @@ internal fun ListSheet(
         val deleting = confirm == "delete"
         AppDialog(
             onDismissRequest = { confirm = "" },
-            title = { Text(if (deleting) "delete shared list?" else "leave shared list?") },
+            title = { Text(if (deleting) "delete list?" else "leave list?") },
             text = {
                 Text(
                     if (deleting) {
-                        "everyone in this shared list loses access. shared list items, home inventory and purchase history are removed. personal data on each phone stays."
+                        "every member loses this list, its home items and history. this can't be undone."
                     } else {
-                        "you'll lose access to this shared list's items, home inventory and purchase history. your personal data stays on this phone."
+                        "you lose access to its items, home and history. you need a new invite to come back."
                     }
                 )
             },
@@ -420,10 +378,22 @@ internal fun ListSheet(
     }
 }
 
+internal const val SERVER_READS = "members and grocery's operators can see its items, home and history."
+
 private fun listKind(list: ListSummary) = when {
-    list.id == null -> "only you, on this phone"
-    list.temporary -> "shared, temporary, predictions off"
+    list.id == null -> "only you"
+    list.temporary -> "temporary"
     else -> "shared"
+}
+
+/** A setting that is on or off, said in words. */
+@Composable
+internal fun Toggle(text: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, enabled = enabled) { onClick() },
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Text(text, Modifier.weight(1f), color = if (enabled) ink else muted)
+    Text(if (on) "[on]" else "[off]", color = if (enabled) ink else muted)
 }
 
 @Composable
@@ -437,9 +407,9 @@ internal fun NoticeButton(text: String, enabled: Boolean = true, modifier: Modif
         ButtonDefaults.buttonColors(containerColor = notice, contentColor = Color.Black)
     ) { Text(text) }
 
-/** The open list: rename it in place, see who is here, invite and remove people. */
+/** The open list: rename it, see who is here, remove people, leave or delete it. */
 @Composable
-private fun ActiveListCard(
+private fun ListSettings(
     app: GroceryActivity, list: ListSummary, owns: Boolean, onRemove: (String) -> Unit, onEnd: () -> Unit
 ) {
     val household = app.household
@@ -455,32 +425,29 @@ private fun ActiveListCard(
         focus.clearFocus()
     }
     Column(
-        Modifier.fillMaxWidth().border(1.dp, Color(0xFF6A6A6A), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (!shared || owns) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("list name, tap to rename", fontFamily = mono) }, singleLine = true,
+                label = { Text("list name", fontFamily = mono) }, singleLine = true,
                 isError = changed && error != null,
                 supportingText = if (changed && error != null) ({ Text(error) }) else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { save() })
             )
             if (changed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NoticeButton("save name", canSave) { save() }
+                OutlineButton("save", canSave) { save() }
                 OutlineButton("cancel") { name = list.name; focus.clearFocus() }
             }
         } else {
-            Text(list.name, Modifier.semantics { heading() }, fontSize = 20.sp)
             Text("only the owner can rename this list.", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
-        if (!shared || list.temporary) Text(listKind(list), color = muted, style = MaterialTheme.typography.bodyMedium)
         if (!shared) return@Column
 
         if (household.members.isEmpty()) Text(
-            if (household.offline) "members unavailable offline." else "loading members…",
+            if (household.offline) "members show when you're online." else "loading members…",
             color = muted, style = MaterialTheme.typography.bodyMedium
         )
         val now = remember(household.lastChange) { System.currentTimeMillis() }
@@ -508,13 +475,9 @@ private fun ActiveListCard(
             }
         }
         if (BuildConfig.PUSH) ListAlerts(app, list.id!!)
-        if (owns) {
-            NoticeButton("invite someone", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
-            Text("sends a link that opens this list in a browser, where anyone who has it can check things off. " +
-                "it stops when someone joins with it, or after 24 hours.", color = muted, style = MaterialTheme.typography.bodyMedium)
-        }
+        CopyPersonal(app)
         TextButton(enabled = !household.busy, onClick = onEnd) {
-            Text(if (owns) "delete this list" else "leave this list", color = muted)
+            Text(if (owns) "> delete list" else "> leave list", color = muted)
         }
     }
 }
@@ -537,8 +500,7 @@ internal fun ListAlerts(app: GroceryActivity, list: String) {
         Column(Modifier.padding(start = 10.dp)) {
             Text("notify me")
             Text(
-                if (wanted && !on) "notifications are off for grocery. tap to allow them."
-                else "when someone else changes this list",
+                if (wanted && !on) "tap to allow notifications" else "when others change this list",
                 color = muted, style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -557,29 +519,21 @@ internal fun InviteDialog(
 ) {
     AppDialog(
         onDismissRequest = onLater,
-        title = { Text("join shared list?") },
+        title = { Text("join list?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "joining shares this list, its home inventory and purchase history with everyone in the shared list. " +
-                        "your personal list stays personal, and nothing is copied automatically. " +
-                        "saved stores, reminders and device settings stay on this phone."
-                )
-                if (!configured) Text("shared lists are unavailable in this build.")
-                else if (!signedIn) Text("you'll sign in with your email first. your invitation is saved until then.")
-                if (busy) Text("working…")
-            }
+            Text(if (!configured) "sharing isn't available in this version."
+                else "$SERVER_READS your personal list stays private." + if (signedIn) "" else " you'll sign in first.")
         },
         confirmButton = {
             TextButton(
                 enabled = configured && !busy && code.isNotBlank(),
                 onClick = onConfirm
-            ) { Text(if (signedIn) "join" else "sign in & join") }
+            ) { Text(if (busy) "working…" else if (signedIn) "join" else "sign in") }
         },
         dismissButton = {
             Row {
                 TextButton(enabled = !busy, onClick = onLater) { Text("not now") }
-                TextButton(enabled = !busy, onClick = onDismissInvite) { Text("dismiss") }
+                TextButton(enabled = !busy, onClick = onDismissInvite) { Text("decline", color = muted) }
             }
         }
     )

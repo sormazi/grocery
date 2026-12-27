@@ -175,7 +175,7 @@ internal object Archive {
     fun seal(content: ByteArray, phrase: String): ByteArray {
         require(clean(phrase).length >= MIN_PHRASE)
         val packed = zip(content)
-        if (content.size > CONTENT_LIMIT || packed.size > FILE_LIMIT - 64) throw BackupError("history is too large to back up")
+        if (content.size > CONTENT_LIMIT || packed.size > FILE_LIMIT - 64) throw BackupError("too much history to back up")
         val header = ByteBuffer.allocate(HEADER).put(magic).put(1).putInt(ROUNDS)
             .put(ByteArray(28).also(random::nextBytes)).array()
         return header + cipher(Cipher.ENCRYPT_MODE, phrase, header).doFinal(packed)
@@ -236,7 +236,7 @@ internal fun SQLiteDatabase.restore(archive: Snapshot, previewed: Snapshot): Res
     beginTransaction()
     try {
         val base = snapshot()
-        if (base != previewed) throw BackupError("your list changed · preview again")
+        if (base != previewed) throw BackupError("your list changed. try again.")
         val counts = merge(base, archive)
         val after = snapshot()
         check(after.checklist.take(base.checklist.size) == base.checklist &&

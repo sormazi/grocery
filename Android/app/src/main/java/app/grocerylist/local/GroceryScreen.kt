@@ -63,6 +63,7 @@ private val typography = Typography(
     headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
     bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
     bodyMedium = TextStyle(fontFamily = mono, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = mono, fontSize = 12.sp, lineHeight = 16.sp),
     labelLarge = TextStyle(fontFamily = mono, fontSize = 14.sp)
 )
 
@@ -70,7 +71,7 @@ private const val PURCHASED = "purchased"
 private const val CONFIRM = "confirm"
 private const val EMPTY = "empty"
 
-private enum class Page { List, Kitchen, Settings }
+private enum class Page { List, Kitchen, Stores, Settings }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -80,14 +81,21 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val entry = remember { onboardingEntry(app.walkthroughSeen, uiPrefs.getBoolean("v116WhatsNewSeen", false)) }
     var typing by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
-    var tourStep by rememberSaveable {
-        mutableIntStateOf(if (entry == OnboardingEntry.Tour) TOUR_START else TOUR_CLOSED)
-    }
+    // The tour is only ever started from settings: a new user lands on the list itself.
+    var tourStep by rememberSaveable { mutableIntStateOf(TOUR_CLOSED) }
+    val firstVisit = rememberSaveable { entry == OnboardingEntry.Tour }
     var showWhatsNew by rememberSaveable { mutableStateOf(entry == OnboardingEntry.WhatsNew) }
-    // Only a new install gets this: anyone with a list, stores or a finished tour already knows the app.
-    var setup by rememberSaveable { mutableStateOf(entry == OnboardingEntry.Tour && app.cloud.configured && !app.cloud.on &&
-        !uiPrefs.getBoolean("backupNoticeSeen", false)) }
     var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("backupNoticeSeen", false)) }
+    // Stays until it is dismissed or the list is in use, so someone who closes the app first still finds it.
+    var restoreOffer by rememberSaveable { mutableStateOf(firstVisit || uiPrefs.getBoolean("restoreOffer", false)) }
+    var alertsOffer by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("alertsOffered", false)) }
+    /** Something was said this visit, so nothing else is. */
+    var noticed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!firstVisit) return@LaunchedEffect
+        app.finishWalkthrough()
+        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).putBoolean("restoreOffer", restoreOffer).apply()
+    }
     val tour = tourStep >= 0
     val targets = remember { mutableStateMapOf<Int, Rect>() }
     val listState = rememberLazyListState()
@@ -95,11 +103,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         showWhatsNew = false
         uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).apply()
     }
-    val closeTour = {
-        app.finishWalkthrough()
-        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).apply()
-        tourStep = TOUR_CLOSED
-    }
+    val closeTour = { tourStep = TOUR_CLOSED }
     val advanceTour: () -> Unit = {
         if (tourStep >= 0) {
             val next = tourNext(tourStep, tourSteps.size)
@@ -113,20 +117,27 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
     }
     fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
-    BackHandler(enabled = tour && !setup) { backTour() }
-    LaunchedEffect(tourStep) { if (tourStep == 0 || tourStep == 1) listState.scrollToItem(0) }
+    BackHandler(enabled = tour) { backTour() }
+    LaunchedEffect(tourStep) { if (tourStep in 0..2) listState.scrollToItem(0) }
     var home by rememberSaveable { mutableStateOf(false) }
-    var homeLists by rememberSaveable { mutableStateOf(false) }
-    var homeBackup by rememberSaveable { mutableStateOf(false) }
-    val closeNotice = {
-        backupNotice = false
-        uiPrefs.edit().putBoolean("backupNoticeSeen", true).apply()
+    /** The page inside settings, and whether the list opened it directly. */
+    var homeOpen by rememberSaveable { mutableStateOf("") }
+    var homeDirect by rememberSaveable { mutableStateOf(false) }
+    var homeRestore by rememberSaveable { mutableStateOf(false) }
+    fun openHome(page: String = "", restore: Boolean = false) {
+        homeOpen = page
+        homeDirect = page.isNotEmpty()
+        homeRestore = restore
+        home = true
     }
     var kitchen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showLists by rememberSaveable { mutableStateOf(false) }
     var inviteCandidate by rememberSaveable { mutableStateOf<String?>(null) }
+    /** What signing in was for. It happens by itself once that is done. */
     var joinAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var createAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var createTemporary by rememberSaveable { mutableStateOf(false) }
     val household = app.household
     val directory = household.directory
     val currentList = directory.activeList
@@ -138,7 +149,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     // Items that showed up while this screen was open come in on their own.
     val seen = remember { app.items.mapTo(HashSet(), Item::id) }
     val fresh = remember { HashSet<String>() }
-    remember(app.items) { app.items.forEach { if (seen.add(it.id)) fresh.add(it.id) } }
+    remember(app.items) { app.items.forEach { if (seen.add(it.id)) fresh.add(it.id) }; fresh }
     /** Where rows about to be shown come in, counted from the top. Rows that are scrolled to are not in here. */
     val arriving = remember { HashMap<String, Int>() }
     fun expect(keys: List<String>, from: Int) {
@@ -189,12 +200,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(joinAfterSignIn, household.uid) {
-        val code = joinAfterSignIn ?: return@LaunchedEffect
-        if (household.uid != null && !household.busy) {
-            joinAfterSignIn = null
-            directory.acceptInvite(code)
-        }
+    LaunchedEffect(joinAfterSignIn, createAfterSignIn, household.uid, household.busy) {
+        if (household.uid == null || household.busy) return@LaunchedEffect
+        val code = joinAfterSignIn
+        val name = createAfterSignIn
+        if (code == null && name == null) return@LaunchedEffect
+        joinAfterSignIn = null
+        createAfterSignIn = null
+        home = false
+        if (code != null) directory.acceptInvite(code) else directory.createList(name!!, createTemporary)
     }
     LaunchedEffect(household.arrived) {
         household.arrived?.let { inviteCandidate = it }
@@ -203,22 +217,29 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(household.invite) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
-    LaunchedEffect(app.backup.restored) { if (app.backup.restored > 0) app.reloadPersonal() }
-    // Stays up after a yes to confirm it, and through a rotation.
-    var sharingStep by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(app.sharing.asking) { if (app.sharing.asking) sharingStep = true }
-    // Asked once setup is over. Someone arriving from a store alert or an invite is asked after their next trip instead.
-    LaunchedEffect(tour) {
-        if (!tour && app.openListSignal == 0 && household.invite.isBlank()) app.sharing.offer()
+    var restoredSeen by rememberSaveable { mutableIntStateOf(app.backup.restored) }
+    LaunchedEffect(app.backup.restored) {
+        if (app.backup.restored == 0) return@LaunchedEffect
+        val message = app.backup.message
+        app.reloadPersonal()
+        if (restoredSeen == app.backup.restored) return@LaunchedEffect
+        restoredSeen = app.backup.restored
+        home = false
+        app.say(if (household.house == null) message else "$message in your personal list")
+    }
+    // Once there is a list, a restore is in settings and no longer worth a line here.
+    LaunchedEffect(app.items.isEmpty(), app.stock.isEmpty()) {
+        if (restoreOffer && (app.items.isNotEmpty() || app.stock.isNotEmpty())) {
+            restoreOffer = false
+            uiPrefs.edit().remove("restoreOffer").apply()
+        }
     }
     LaunchedEffect(app.openListSignal) {
         if (app.openListSignal > 0) {
             showStores = false
             showLists = false
             home = false
-            homeLists = false
             kitchen = false
-            setup = false
             tourStep = TOUR_CLOSED
             editId = null
         }
@@ -228,8 +249,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (draft.isNotBlank()) {
             app.add(draft)
             draft = ""
-            focus.clearFocus()
-        }
+        } else focus.clearFocus()
     }
 
     LaunchedEffect(draft, tour) {
@@ -240,40 +260,29 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            if (setup) {
-                SetupScreen(app, Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) { restored ->
-                    setup = false
-                    closeNotice()
-                    if (restored) closeTour()
-                }
-                return@Surface
-            }
-            val page = if (home) Page.Settings else if (kitchen) Page.Kitchen else Page.List
+            val page = if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
             if (shownPage == Page.Settings) Box {
                 Home(
-                    app = app,
-                    listsVisible = homeLists,
-                    onListsVisibleChange = { homeLists = it },
-                    backup = homeBackup,
-                    onBackupChange = { homeBackup = it },
-                    onClose = { home = false; homeLists = false; homeBackup = false },
+                    app = app, open = homeOpen, onOpen = { homeOpen = it }, direct = homeDirect, restore = homeRestore,
+                    reason = if (joinAfterSignIn != null) "sign in to join the list." else if (createAfterSignIn != null) "sign in to share \"$createAfterSignIn\"." else "",
+                    onClose = { home = false; joinAfterSignIn = null; createAfterSignIn = null },
                     onReplayTour = {
                         home = false
-                        homeLists = false
                         markWhatsNewSeen()
                         tourStep = TOUR_START
-                    },
-                    onReviewInvite = { inviteCandidate = it }
+                    }
                 )
             } else if (shownPage == Page.Kitchen) Box {
                 Kitchen(app) { kitchen = false }
+            } else if (shownPage == Page.Stores) Box {
+                StoresScreen(app) { showStores = false }
             } else Box {
                 // The first time, only what is new since the last screen comes in. Coming back from another page, all of it.
                 val all = remember { opened[0] || app.opening == GroceryActivity.Opening.App }
                 val rows = remember { all || app.opening == GroceryActivity.Opening.List }
                 fun part(place: Int) = if (all) place else null
-                remember { if (rows) expect(active.map(Item::id) + PURCHASED, if (all) 2 else 1) }
+                remember { if (rows) expect(active.map(Item::id) + PURCHASED, if (all) 2 else 1); rows }
                 LaunchedEffect(Unit) { opened[0] = true }
                 Column(
                     Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
@@ -283,49 +292,68 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Modifier.padding(top = 12.dp, bottom = 12.dp).target(TARGET_LISTS), next != null, if (rows) 0 else null)
                     Appearing(household.invite.takeIf { !tour && household.configured && it.isNotBlank() }, Modifier.arrive(part(1))) { invite ->
                         TextButton(onClick = { inviteCandidate = invite }, Modifier.padding(bottom = 12.dp)) {
-                            Text("> invited to a shared list · review")
+                            Text("> invited to a list · review", color = notice)
                         }
-                    }
-                    Appearing(Unit.takeIf { !tour && showWhatsNew }, Modifier.arrive(part(1))) {
-                        NoticeBar("new in 1.16 · lists, temporary lists, invites, email sign-in",
-                            onShow = { markWhatsNewSeen(); tourStep = TOUR_START },
-                            onDismiss = { markWhatsNewSeen() }
-                        )
-                    }
-                    Appearing(Unit.takeIf { !tour && !showWhatsNew && !app.historyNotice && backupNotice && app.cloud.configured && !app.cloud.on },
-                        Modifier.arrive(part(1))) {
-                        NoticeBar("new · back up your list with your email", onShow = { closeNotice(); home = true; homeBackup = true }, onDismiss = closeNotice)
                     }
                     val householdStatus = when {
                         household.busy -> "" // the line under the list name shows it
-                        household.offline -> "offline · changes stay on this phone and sync later."
-                        household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE ->
+                        household.offline -> "offline · changes sync later."
+                        household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE && household.message != SIGN_IN_TO_JOIN ->
                             friendlyMessage(household.message)
                         else -> ""
                     }
                     Appearing(householdStatus.takeIf { !tour && it.isNotBlank() }, Modifier.arrive(part(1))) {
                         Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
-                    Appearing(Unit.takeIf { !tour && app.historyNotice }, Modifier.arrive(part(1))) {
-                        Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("grocery now saves list and purchase history on this phone to predict restocks. erase it in settings.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = app::acknowledgeHistory) { Text("ok") }
+                    val said = when {
+                        tour || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
+                        showWhatsNew -> Notice.New
+                        restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && !app.cloud.on -> Notice.Restore
+                        app.historyNotice && app.stock.isNotEmpty() -> Notice.History
+                        app.offersListAlerts && alertsOffer && household.members.size > 1 -> Notice.Alerts
+                        app.sharing.asking -> Notice.Sharing
+                        !firstVisit && backupNotice && app.items.isNotEmpty() && app.cloud.configured && !app.cloud.on -> Notice.Backup
+                        else -> null
+                    }
+                    fun heard(about: Notice) {
+                        noticed = true
+                        when (about) {
+                            Notice.New -> markWhatsNewSeen()
+                            Notice.Restore -> { restoreOffer = false; uiPrefs.edit().remove("restoreOffer").apply() }
+                            Notice.History -> app.acknowledgeHistory()
+                            Notice.Alerts -> { alertsOffer = false; uiPrefs.edit().putBoolean("alertsOffered", true).apply() }
+                            Notice.Sharing -> {}
+                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean("backupNoticeSeen", true).apply() }
                         }
+                    }
+                    Appearing(said, Modifier.arrive(part(1))) { about ->
+                        NoticeBar(about, onShow = {
+                            // Looking at restore and coming back should still find it here.
+                            if (about != Notice.Restore) heard(about)
+                            when (about) {
+                                Notice.New -> tourStep = TOUR_START
+                                Notice.Restore -> openHome(BACKUP, restore = true)
+                                Notice.Alerts -> app.allowListAlerts()
+                                Notice.Sharing -> openHome(SHARING)
+                                Notice.Backup -> openHome(BACKUP)
+                                Notice.History -> {}
+                            }
+                        }, onDismiss = { heard(about); if (about == Notice.Sharing) app.leaveSharing() })
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
                     LazyColumn(Modifier.weight(1f).target(TARGET_LIST).graphicsLayer { alpha = listShown }, state = listState) {
-                        if (tour && tourStep == 1 && active.isEmpty()) item(key = "tour-demo") {
+                        if (tour && tourSteps[tourStep].target == TARGET_ITEM && active.isEmpty()) item(key = "tour-demo") {
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).target(TARGET_ITEM),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("[ ] milk · sample only", Modifier.padding(12.dp))
+                                Text("[ ] milk · example", Modifier.padding(12.dp))
                             }
                             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                         }
                         if (!tour && app.review.isNotEmpty()) item {
-                            Choices("> review", app.review, app::reviewItem)
+                            Choices("did you mean", app.review, app::reviewItem)
                         }
                         fun androidx.compose.foundation.lazy.LazyListScope.rows(group: List<Item>) {
                             items(group, key = Item::id) { item ->
@@ -363,8 +391,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         rows(active)
                         if (!tour && active.isEmpty() && app.review.isEmpty()) item(key = EMPTY) {
                             Text(
-                                if (checked.isEmpty()) "nothing on this list yet. type an item below, or tap mic and say a few."
-                                else "everything is checked off. open purchased and confirm, and it moves to home.",
+                                if (checked.isEmpty()) "nothing here yet."
+                                else "all checked off. confirm under purchased.",
                                 Modifier.animateItem(coming(), gliding(), going()).padding(vertical = 16.dp),
                                 color = muted, style = MaterialTheme.typography.bodyMedium
                             )
@@ -380,8 +408,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                             if (expanded) {
                                 item(key = CONFIRM) {
-                                    NoticeButton("confirm purchases", !app.inventoryBusy,
-                                        Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(CONFIRM) }).padding(vertical = 4.dp), app::confirmPurchases)
+                                    Column(Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(CONFIRM) }).padding(vertical = 4.dp)) {
+                                        NoticeButton("confirm purchases", !app.inventoryBusy, onClick = app::confirmPurchases)
+                                        // Said once, before the first purchase.
+                                        if (app.stock.isEmpty()) Note("moves them to home and learns what runs low.", quiet = true)
+                                    }
                                 }
                                 rows(checked)
                             }
@@ -389,10 +420,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     val low = remember(app.suggestions, app.stock, app.items) { lowItems(app.suggestions, app.stock, app.items) }
                     val offerRestock = !tour && next == null && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
-                        !app.sending && app.currentVoice == null && app.review.isEmpty() && !app.historyNotice
+                        !app.sending && app.currentVoice == null && app.review.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(low.takeIf { offerRestock && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
-                    Appearing(app.status.ifEmpty { app.moved }.takeIf { it.isNotEmpty() }) {
+                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { app.moved }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                     // In a row of its own, so the buttons below never move aside for it.
@@ -423,14 +454,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
                     FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
+                        TextButton(onClick = { focus.clearFocus(); showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
                             Text("stores")
                         }
                         TextButton(onClick = { focus.clearFocus(); kitchen = true },
                             modifier = Modifier.target(TARGET_KITCHEN)) {
                             Text("home")
                         }
-                        TextButton(onClick = { focus.clearFocus(); home = true }) {
+                        TextButton(onClick = { focus.clearFocus(); openHome() }) {
                             Text("settings")
                         }
                     }
@@ -441,7 +472,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 AnimatedVisibility(tour, enter = fadeIn(gliding()), exit = fadeOut(going())) {
                     val step = if (tour) tourStep.coerceIn(tourSteps.indices) else lastStep[0]
                     Box(Modifier.fillMaxSize()) {
-                        OnboardingOverlay(app, step, targets[tourSteps[step].target], closeTour, backTour, advanceTour)
+                        OnboardingOverlay(step, targets[tourSteps[step].target], closeTour, backTour, advanceTour)
                     }
                 }
             }
@@ -463,7 +494,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 dismissButton = { TextButton(onClick = { editId = null }) { Text("cancel") } }
             )
         }
-        if (showStores) StoreDialog(app) { showStores = false }
         if (showLists) {
             ListSheet(
                 app = app,
@@ -471,7 +501,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 onDismiss = { showLists = false },
                 onPick = ::pick,
                 onReviewInvite = { inviteCandidate = it },
-                onSignIn = { home = true; homeLists = true }
+                onCreate = { name, temporary ->
+                    if (household.uid != null) directory.createList(name, temporary)
+                    else { createTemporary = temporary; createAfterSignIn = name; openHome(ACCOUNT) }
+                }
             )
         }
         inviteCandidate?.let { code ->
@@ -486,8 +519,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     if (household.uid == null) {
                         joinAfterSignIn = code
                         directory.acceptInvite(code)
-                        home = true
-                        homeLists = true
+                        openHome(ACCOUNT)
                     } else {
                         directory.acceptInvite(code)
                     }
@@ -503,56 +535,37 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
 }
 
+/** The one thing the app may say above the list. The first that applies wins, and only one is shown per visit. */
+private enum class Notice(val text: String, val action: String) {
+    New("new: shared lists", "show"),
+    Restore("used grocery before?", "restore"),
+    History("list history stays on this phone to spot restocks.", "ok"),
+    Alerts("know when others change this list?", "allow"),
+    Sharing("share purchases for research? optional.", "details"),
+    Backup("back up your list?", "set up")
+}
+
 @Composable
-private fun NoticeBar(text: String, onShow: () -> Unit, onDismiss: () -> Unit) {
+private fun NoticeBar(notice: Notice, onShow: () -> Unit, onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onShow) { Text("show") }
-        TextButton(onClick = onDismiss) { Text("dismiss") }
+        Text(notice.text, Modifier.weight(1f), color = muted, style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onShow) { Text(notice.action) }
+        if (notice != Notice.History) IconButton(onClick = onDismiss,
+            modifier = Modifier.semantics { contentDescription = "Dismiss ${notice.text}" }) { Text("×", fontSize = 20.sp) }
     }
 }
 
-/** What is missing comes first, each with its fix. The rest only matters to someone who goes looking for it. */
+/** The title and the way back, the same on every page. */
 @Composable
-private fun ReminderSetup(app: GroceryActivity) {
-    val ready = app.alertsEnabled && app.preciseEnabled && app.backgroundEnabled
-    var more by rememberSaveable { mutableStateOf(false) }
-    Column {
-        Title("store reminders")
-        if (ready) Text("ready. you'll hear from grocery when you arrive at a saved store.")
-        else {
-            Text("reminders need: " + listOfNotNull(
-                "notifications".takeIf { !app.alertsEnabled },
-                "precise location".takeIf { !app.preciseEnabled },
-                "location all the time".takeIf { !app.backgroundEnabled }
-            ).joinToString(", ") + ".", color = notice)
-            if (!app.alertsEnabled || !app.preciseEnabled)
-                TextButton(onClick = app::enableReminders) { Text("> enable reminders") }
-            if (!app.alertsEnabled) TextButton(onClick = app::notificationSettings) { Text("> notification settings") }
-            if (!app.preciseEnabled || !app.backgroundEnabled) {
-                Text("in Location permissions, turn on precise location and choose Allow all the time.")
-                TextButton(onClick = app::backgroundSettings) { Text("> location settings") }
-            }
-        }
-        Fold("sound and test alert", more) { more = !more }
-        Appearing(Unit.takeIf { more }) {
-            Column {
-                TextButton(onClick = app::testArrivalAlert) { Text("> test arrival alert") }
-                TextButton(onClick = app::notificationSettings) { Text("> arrival sound settings") }
-                Text("to hear it during Do Not Disturb, allow the Store arrivals channel there.")
-                TextButton(onClick = app::prioritySettings) { Text("> do not disturb settings") }
-            }
-        }
+internal fun PageHeader(title: String, back: () -> Unit) =
+    Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
+        TextButton(onClick = back) { Text("back") }
     }
-}
-
-@Composable
-private fun Title(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
 
 /** Opens and closes what is below it. */
 @Composable
-private fun Fold(text: String, open: Boolean, onClick: () -> Unit) =
+internal fun Fold(text: String, open: Boolean, onClick: () -> Unit) =
     TextButton(onClick, Modifier.semantics { stateDescription = if (open) "expanded" else "collapsed" }) {
         Text(if (open) "v $text" else "> $text")
     }
@@ -560,51 +573,74 @@ private fun Fold(text: String, open: Boolean, onClick: () -> Unit) =
 private const val FIND = "find"
 private const val PLACE = "place"
 
+/** Saved stores first. Permissions come up only once there is something to be alerted about. */
 @Composable
-private fun StoreDialog(app: GroceryActivity, close: () -> Unit) {
+internal fun StoresScreen(app: GroceryActivity, close: () -> Unit) {
     var adding by rememberSaveable { mutableStateOf("") }
-    AppDialog(
-        onDismissRequest = close, title = { Text("stores (${app.stores.size})") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (app.stores.isEmpty()) item {
-                    Text("no saved stores yet. save one, and grocery reminds you of your list when you arrive.")
-                }
-                items(app.stores, key = Store::id) { store ->
-                    Row(Modifier.animateItem(coming(), gliding(), going()), verticalAlignment = Alignment.CenterVertically) {
+    var alerts by rememberSaveable { mutableStateOf(false) }
+    BackHandler(onBack = close)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+        PageHeader("stores", close)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).arrive(1),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (app.status.isNotEmpty()) StatusNote(app.status)
+            if (app.stores.isEmpty() && app.oneTimeStore == null) Note("save a store to get your list when you arrive.")
+            app.stores.forEach { store ->
+                key(store.id) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(store.name, Modifier.weight(1f))
                         IconButton(onClick = { app.removeStore(store) },
-                            modifier = Modifier.semantics { contentDescription = "Remove ${store.name}" }) {
-                            Text("×", fontSize = 20.sp)
-                        }
+                            modifier = Modifier.semantics { contentDescription = "Remove ${store.name}" }) { Text("×", fontSize = 20.sp) }
                     }
                 }
-                item {
-                    Appearing(app.removedStore) {
-                        TextButton(onClick = app::undoRemoveStore) { Text("undo remove ${it.name}") }
-                    }
-                    app.oneTimeStore?.let { pending ->
-                        Text("once · ${pending.name}")
-                        TextButton(onClick = app::cancelOneTimeReminder) { Text("> cancel reminder") }
-                    }
-                }
-                item {
-                    Title("add a store")
-                    Fold("find one nearby", adding == FIND) {
-                        adding = if (adding == FIND) "" else FIND
-                        if (adding == FIND) app.discoverStores()
-                    }
-                    Appearing(Unit.takeIf { adding == FIND }) { Column { StoreFinderPanel(app) } }
-                    Fold("save this place or an address", adding == PLACE) { adding = if (adding == PLACE) "" else PLACE }
-                    Appearing(Unit.takeIf { adding == PLACE }) { Column { PlaceForm(app) } }
-                    if (app.status.isNotEmpty()) Text(app.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-                if (Nearby.available) item { NoticeStores(app) }
-                item { ReminderSetup(app) }
             }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("done") } }
-    )
+            app.oneTimeStore?.let { pending ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("once · ${pending.name}", Modifier.weight(1f))
+                    IconButton(onClick = app::cancelOneTimeReminder,
+                        modifier = Modifier.semantics { contentDescription = "Cancel reminder for ${pending.name}" }) { Text("×", fontSize = 20.sp) }
+                }
+            }
+            Appearing(app.removedStore) {
+                TextButton(onClick = app::undoRemoveStore) { Text("undo remove ${it.name}") }
+            }
+            if (app.stores.isNotEmpty() || app.oneTimeStore != null || app.noticing) MissingPermissions(app)
+            Fold("find nearby", adding == FIND) {
+                adding = if (adding == FIND) "" else FIND
+                if (adding == FIND) app.discoverStores()
+            }
+            if (adding == FIND) StoreFinderPanel(app)
+            Fold("add by address", adding == PLACE) { adding = if (adding == PLACE) "" else PLACE }
+            if (adding == PLACE) PlaceForm(app)
+            Fold("alert settings", alerts) { alerts = !alerts }
+            if (alerts) {
+                TextButton(onClick = app::testArrivalAlert) { Text("> test alert") }
+                TextButton(onClick = app::notificationSettings) { Text("> alert sound") }
+                TextButton(onClick = app::prioritySettings) { Text("> do not disturb") }
+                Note("allow Store arrivals to hear alerts during do not disturb.", quiet = true)
+            }
+            if (Nearby.available) NoticeStores(app)
+        }
+    }
+}
+
+/** One step at a time: the permissions Android asks for in the app, then the one it only gives in its settings. */
+@Composable
+private fun MissingPermissions(app: GroceryActivity) {
+    if (app.alertsEnabled && app.preciseEnabled && app.backgroundEnabled) return
+    val first = listOfNotNull("notifications".takeIf { !app.alertsEnabled }, "precise location".takeIf { !app.preciseEnabled })
+    if (first.isNotEmpty()) {
+        Text("alerts need ${first.joinToString(" and ")}.", color = notice, style = MaterialTheme.typography.bodyMedium)
+        Row {
+            TextButton(onClick = app::enableReminders) { Text("> allow") }
+            TextButton(onClick = if (app.alertsEnabled) app::backgroundSettings else app::notificationSettings) { Text("> android settings") }
+        }
+    } else {
+        Text("Grocery uses your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.",
+            style = MaterialTheme.typography.bodyMedium)
+        Text("choose \"allow all the time\".", color = notice, style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = app::backgroundSettings) { Text("> location settings") }
+    }
 }
 
 @Composable
@@ -616,11 +652,11 @@ private fun PlaceForm(app: GroceryActivity) {
     val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(name, { name = it }, label = { Text("store name") }, singleLine = true)
     TextButton(onClick = { app.saveStore(name) }, enabled = name.isNotBlank() && !app.saving) {
-        Text("> save where i am now")
+        Text("> save my location")
     }
     OutlinedTextField(
         address, { address = it; selectedLabel = null; app.clearMatches() },
-        label = { Text("or street address or coordinates") }, singleLine = true,
+        label = { Text("or address") }, singleLine = true,
         enabled = !app.saving
     )
     TextButton(
@@ -633,16 +669,15 @@ private fun PlaceForm(app: GroceryActivity) {
         enabled = address.isNotBlank() && !app.saving
     ) { Text("> find address") }
     val selected = app.matches.firstOrNull { it.label == selectedLabel } ?: app.matches.singleOrNull()
-    if (app.matches.size > 1) Text("choose a matching address.")
+    if (app.matches.size > 1) Text("choose one.")
     app.matches.forEach { match ->
         TextButton(onClick = { selectedLabel = match.label }, Modifier.semantics { this.selected = match == selected }) {
             Text(if (match == selected) "[x] ${match.label}" else "[ ] ${match.label}")
         }
     }
     if (app.matches.isNotEmpty()) {
-        if (name.isBlank()) Text("enter a store name above to save this address.")
-        Button(
-            onClick = {
+        if (name.isBlank()) Text("add a store name above.")
+        NoticeButton("save store", name.isNotBlank() && selected != null) {
                 selected?.let {
                     if (app.saveMatch(name, it)) {
                         address = ""
@@ -650,9 +685,7 @@ private fun PlaceForm(app: GroceryActivity) {
                         selectedLabel = null
                     }
                 }
-            },
-            enabled = name.isNotBlank() && selected != null
-        ) { Text("save store") }
+        }
     }
 }
 
@@ -662,19 +695,13 @@ private fun PlaceForm(app: GroceryActivity) {
 internal fun NoticeStores(app: GroceryActivity) {
     var asking by rememberSaveable { mutableStateOf(false) }
     Column {
-        Title("nearby stores")
-        Text("notice stores automatically: ${if (app.noticing) "on" else "off"}")
-        if (app.noticing) {
-            if (!app.alertsEnabled || !app.preciseEnabled || !app.backgroundEnabled)
-                Text("needs notifications and precise, all the time location. see store reminders below.", color = notice)
-            TextButton(onClick = { app.noticeStores(false) }) { Text("> turn off") }
-        } else if (!asking) TextButton(onClick = { asking = true }) { Text("> turn on") }
+        Toggle("nearby stores", app.noticing) { if (app.noticing) app.noticeStores(false) else asking = !asking }
         if (asking && !app.noticing) {
             Text("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists.")
-            Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server, which looks up stores near you. Your items are not sent.")
+            Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server. Your items are not sent.")
             Row {
-                TextButton(onClick = { asking = false; app.noticeStores(true) }) { Text("> agree") }
-                TextButton(onClick = { asking = false }) { Text("> not now") }
+                TextButton(onClick = { asking = false; app.noticeStores(true) }) { Text("agree") }
+                TextButton(onClick = { asking = false }) { Text("not now") }
             }
         }
         if (app.mutedStores > 0) TextButton(onClick = app::unmuteStores) { Text("> unmute ${app.mutedStores} stores") }
@@ -753,7 +780,7 @@ private fun StoreFinderPanel(app: GroceryActivity) {
         }
     }
     if (candidates.isNotEmpty()) {
-        Text("estimates only. check with the store for stock.")
+        Text("estimates only.")
         TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
             Text("© OpenStreetMap contributors")
         }
@@ -774,68 +801,71 @@ private fun Choices(title: String, names: List<String>, choose: (String, Boolean
     }
 }
 
+/** Erasing cannot be undone, so what it does is said right where it is confirmed. */
 @Composable
-private fun MemoryControls(app: GroceryActivity) {
+private fun EraseHistory(app: GroceryActivity) {
     var erase by remember { mutableStateOf(false) }
-    if (app.household.house != null) {
-        Text("this list's history is shared with its members.", Modifier.padding(horizontal = 12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
-        return
-    }
-    if (erase) Text("erasing can't be undone. it forgets what you bought and when, so predictions start over. your list, home items and saved backup files stay." +
-        if (app.cloud.on) " the next online save replaces every older copy." else "",
-        Modifier.padding(horizontal = 12.dp), color = notice, style = MaterialTheme.typography.bodyMedium)
-    else Text("kept to predict what runs low.", Modifier.padding(horizontal = 12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
-    TextButton(onClick = {
-        if (erase) app.eraseHistory()
-        erase = !erase
-    }) { Text(if (erase) "erase for good" else "> erase history") }
-    if (erase) TextButton(onClick = { erase = false }) { Text("keep it") }
+    if (app.household.house != null) return
+    TextButton(onClick = { erase = true }) { Text("> erase history") }
+    if (erase) AppDialog(
+        onDismissRequest = { erase = false }, title = { Text("erase history?") },
+        text = {
+            Text("restock ideas start over. this can't be undone. your list and home items stay." +
+                if (app.cloud.on) " online backups are replaced." else if (app.cloud.paused) " online backups keep it until you delete them or turn backup on." else "")
+        },
+        confirmButton = { TextButton(onClick = { erase = false; app.eraseHistory(); app.say("history erased.") }) { Text("erase") } },
+        dismissButton = { TextButton(onClick = { erase = false }) { Text("cancel") } }
+    )
 }
 
+private const val ACCOUNT = "account"
+private const val BACKUP = "backup"
+private const val SHARING = "purchase sharing"
+
+/** [open] is the page inside settings, or empty. [direct] means the list opened it, so back goes there. */
 @Composable
 private fun Home(
-    app: GroceryActivity,
-    listsVisible: Boolean,
-    onListsVisibleChange: (Boolean) -> Unit,
-    backup: Boolean,
-    onBackupChange: (Boolean) -> Unit,
-    onClose: () -> Unit,
-    onReplayTour: () -> Unit,
-    onReviewInvite: (String) -> Unit
+    app: GroceryActivity, open: String, onOpen: (String) -> Unit, direct: Boolean, reason: String, restore: Boolean,
+    onClose: () -> Unit, onReplayTour: () -> Unit
 ) {
-    var sharing by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(if (restore) RESTORE else "") }
+    val leave = { if (direct) onClose() else onOpen("") }
     // One step at a time, the same as the phone's own back.
     val up = {
         when {
-            listsVisible -> onListsVisibleChange(false)
-            backup -> onBackupChange(false)
-            sharing -> sharing = false
+            open == BACKUP && (app.backup.preview != null || app.backup.chosen != null) -> app.backup.cancel()
+            open == BACKUP && app.cloud.wanted -> app.cloud.wanted = false
+            open == BACKUP && part.isNotEmpty() && !restore -> part = ""
+            open == SHARING -> { app.leaveSharing(); leave() }
+            open.isNotEmpty() -> leave()
             else -> onClose()
         }
     }
     BackHandler(onBack = up)
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
-        Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (listsVisible) "account" else if (backup) "backup" else "settings", Modifier.weight(1f).semantics { heading() },
-                fontFamily = pixel, fontSize = 18.sp)
-            TextButton(onClick = up) { Text("back") }
-        }
-        AnimatedContent(if (listsVisible) "lists" else if (backup) "backup" else "", Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = { handOver() }, label = "settings") { part ->
+        PageHeader(when {
+            open == BACKUP && app.cloud.wanted && app.household.uid == null -> "sign in"
+            open == BACKUP -> part.ifEmpty { open }
+            open == ACCOUNT && app.household.configured && app.household.uid == null -> "sign in"
+            open == SHARING -> "sharing"
+            else -> open.ifEmpty { "settings" }
+        }, up)
+        AnimatedContent(open, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { handOver() }, label = "settings") { page ->
             Column(Modifier.fillMaxSize().arrive(1)) {
-                if (part == "lists") {
-                    HouseholdScreen(app, onReviewInvite, Modifier.weight(1f))
-                } else if (part == "backup") {
-                    BackupScreen(app.backup, Modifier.weight(1f), online = { CloudPanel(app) }) { onBackupChange(false) }
-                } else {
-                    TextButton(onClick = { onListsVisibleChange(true) }) {
-                        Text(if (app.household.invite.isNotBlank()) "> account and shared lists · invite" else "> account and shared lists")
+                when (page) {
+                    ACCOUNT -> AccountScreen(app, reason, Modifier.weight(1f))
+                    BACKUP -> BackupScreen(app, part, { part = it }, Modifier.weight(1f))
+                    SHARING -> SharingScreen(app, Modifier.weight(1f), up)
+                    else -> {
+                        TextButton(onClick = { onOpen(ACCOUNT) }) { Text(if (app.household.configured && app.household.uid == null) "> sign in" else "> $ACCOUNT") }
+                        TextButton(onClick = { onOpen(BACKUP) }) {
+                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (!app.cloud.on) " · off" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving")
+                        }
+                        if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
+                        TextButton(onClick = onReplayTour) { Text("> how to use") }
+                        EraseHistory(app)
+                        Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    TextButton(onClick = { onBackupChange(true) }) { Text("> backup/restore" + if (!app.cloud.on) "" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving") }
-                    TextButton(onClick = onReplayTour) { Text("> how to use") }
-                    Title("list history", Modifier.padding(horizontal = 12.dp))
-                    MemoryControls(app)
-                    Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -854,7 +884,7 @@ internal fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) 
         Text("bought ${entry.count}× · last $date", style = MaterialTheme.typography.bodyMedium)
     }
     OutlinedTextField(name, { name = it.lowercase() }, singleLine = true, isError = duplicate, label = { Text("name") })
-    if (duplicate) Text("you already have an item with this name. use another name, or remove one.")
+    if (duplicate) Text("name already used.")
     Row {
         levels.forEach { value ->
             TextButton(onClick = { level = value }, Modifier.semantics { selected = level == value }) { Text(if (level == value) "[$value]" else value) }

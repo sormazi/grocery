@@ -1,6 +1,5 @@
 package app.grocerylist.local
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,27 +31,19 @@ private val states = ("AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California
     "WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming").split(",").associate { it.take(2) to it.drop(3) }
 
 /**
- * The question, what happens after a yes, and stopping. [asked] is true when the app raised it, not the person from settings.
- * Leaving the question in any way other than tapping share is a no.
+ * The question, what happens after a yes, and stopping. Nothing is shared without a tap on share:
+ * leaving the question in any other way is a no, see [GroceryActivity.leaveSharing].
  */
 @Composable
-internal fun SharingScreen(app: GroceryActivity, asked: Boolean, modifier: Modifier = Modifier, onDone: () -> Unit) {
+internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, leave: () -> Unit) {
     val sharing = app.sharing
     var stopped by rememberSaveable { mutableStateOf(false) }
     val question = !sharing.on && !sharing.deleting && !stopped
-    val leave = {
-        if (question) {
-            if (asked) app.declineSharing() else sharing.decline()
-        }
-        onDone()
-    }
-    BackHandler(onBack = leave)
     LaunchedEffect(sharing.deleting) { if (sharing.deleting) stopped = true }
     LaunchedEffect(sharing.canUndoStop) { if (sharing.canUndoStop) { delay(UNDO_MS); sharing.flush() } }
     DisposableEffect(Unit) { onDispose { if (sharing.canUndoStop) sharing.flush() } }
 
     Column(modifier.fillMaxWidth()) {
-        if (!asked) TextButton(onClick = leave) { Text("< settings") }
         key(sharing.on, question) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -67,7 +58,7 @@ internal fun SharingScreen(app: GroceryActivity, asked: Boolean, modifier: Modif
         if (question) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlineButton("no thanks", modifier = Modifier.weight(1f), onClick = leave)
             OutlineButton("share", modifier = Modifier.weight(1f)) { sharing.accept() }
-        } else if (asked) OutlineButton("done", modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), onClick = leave)
+        }
     }
 }
 
@@ -85,11 +76,11 @@ internal fun SharingScreen(app: GroceryActivity, asked: Boolean, modifier: Modif
 private fun SharingQuestion() {
     val links = LocalUriHandler.current
     Title("share what you buy?")
-    Note("if you tap share, grocery sends us common items you confirm as bought, to study shopping trends.")
-    Part("what we get", "the item and the week you bought it, under a random id. your state too, if you add it later.")
-    Part("what we don't get", "your name, email or exact location. health items and anything not on our list of common groceries stay on this phone.")
-    Part("what we do with it", "study trends. we may publish or sell totals for groups of 20 or more people, never your own purchases.")
-    Part("if you change your mind", "stop and delete it in settings. group totals already made stay. we delete individual purchases after 24 months.")
+    Note("optional. grocery sends us common items you buy, to study shopping trends.")
+    Part("what we get", "the item and week, under a random id. your state, if you add it.")
+    Part("what we don't get", "your name, email or exact location. health items and uncommon items stay on this phone.")
+    Part("what we do with it", "study trends. we may publish or sell totals for groups of 20 or more, never your own purchases.")
+    Part("if you change your mind", "stop and delete in settings. totals already made stay. purchases are deleted after 24 months.")
     TextButton(onClick = { links.openUri(BuildConfig.PRIVACY_URL) }) { Text("> privacy policy") }
 }
 
@@ -103,7 +94,7 @@ private fun SharingOn(app: GroceryActivity, stop: () -> Unit) {
     val past = remember(history) { sharing.countPast(history) }
 
     Title("purchase sharing is on")
-    Note("next time you confirm a purchase, its common items are sent a day later. if you undo the trip, nothing is sent.")
+    Note("purchases are sent a day later. undo a trip and it isn't sent.")
     Column {
         TextButton(onClick = { choosing = !choosing },
             modifier = Modifier.semantics { stateDescription = if (choosing) "expanded" else "collapsed" }) {
@@ -126,7 +117,7 @@ private fun SharingOn(app: GroceryActivity, stop: () -> Unit) {
             Text("> also share $past past purchase${if (past == 1) "" else "s"} (optional)")
         }
     }
-    TextButton(onClick = stop) { Text("stop and delete what i shared") }
+    TextButton(onClick = stop) { Text("stop and delete") }
 }
 
 @Composable
@@ -138,12 +129,12 @@ private fun SharingStopped(sharing: Sharing, undo: () -> Unit, again: () -> Unit
             TextButton(onClick = undo) { Text("undo") }
         }
         sharing.deleteFailed -> {
-            Note("we couldn't reach our server, so what you shared is not deleted yet. check your connection and try again. grocery also tries each time you open it.")
+            Note("not deleted yet: no connection. grocery tries again each time you open it.")
             TextButton(onClick = { sharing.flush() }) { Text("try again") }
         }
         sharing.deleting -> Note("deleting what you shared…")
         else -> {
-            Note("what you shared is deleted from our database. group totals already made stay.")
+            Note("what you shared is deleted. totals already made stay.")
             TextButton(onClick = again) { Text("> share again") }
         }
     }

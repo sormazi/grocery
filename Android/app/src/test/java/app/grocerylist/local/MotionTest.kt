@@ -125,17 +125,17 @@ class MotionTest {
     @Test fun anEmptyListSaysWhatToDoAndAFinishedTripSaysWhereItWent() {
         listOf("milk", "eggs", "tea").forEach { screen.onNodeWithContentDescription("Check $it").performClick() }
         screen.waitForIdle()
-        screen.onNodeWithText("everything is checked off", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("all checked off", substring = true).assertIsDisplayed()
         until { !app.inventoryBusy }
         screen.onNodeWithText("> purchased (3)").performClick()
         screen.onNodeWithText("confirm purchases").performClick()
         screen.waitForIdle()
-        screen.onNodeWithText("3 items are now at home.").assertIsDisplayed()
-        screen.onNodeWithText("nothing on this list yet", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("3 items moved home.").assertIsDisplayed()
+        screen.onNodeWithText("nothing here yet", substring = true).assertIsDisplayed()
         until { !app.inventoryBusy }
         screen.onNodeWithText("undo purchase").performClick()
         screen.waitForIdle()
-        screen.onNodeWithText("3 items are now at home.").assertDoesNotExist()
+        screen.onNodeWithText("3 items moved home.").assertDoesNotExist()
         assertEquals(3, app.items.size)
     }
 
@@ -146,7 +146,7 @@ class MotionTest {
 
     @Test fun settingsGoBackOneStepAtATime() {
         screen.onNodeWithText("settings").performClick()
-        screen.onNodeWithText("> account and shared lists").performClick()
+        screen.onNodeWithText("> account").performClick()
         screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("> how to use").assertIsDisplayed()
         screen.onNodeWithText("back").performClick()
