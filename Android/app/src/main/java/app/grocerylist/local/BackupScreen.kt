@@ -145,7 +145,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         if (busy.isNotEmpty()) return
         preview = null
         stale = true
-        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected) } }, { stale = false }) {
+        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected).also { runCatching(::sortAgain) } } }, { stale = false }) {
             cancel()
             restored++
             message = "restored ${it.list} list items · ${it.home} home items · ${it.history} history entries"

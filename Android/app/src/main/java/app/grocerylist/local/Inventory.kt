@@ -3,14 +3,7 @@ package app.grocerylist.local
 import android.database.sqlite.SQLiteDatabase
 import java.util.UUID
 
-internal val rooms = listOf("kitchen", "bathroom", "cleaning", "other")
 internal val levels = listOf("have", "low", "out")
-private val rules = listOf(
-    "cleaning" to Regex("""\b(detergent|cleaner|bleach|sponges?|dish soap|laundry|trash bags?|paper towels?|wipes?)\b"""),
-    "bathroom" to Regex("""\b(shampoo|conditioner|toothpaste|toothbrush(es)?|soap|toilet paper|deodorant|body wash|floss|razors?)\b"""),
-    "kitchen" to Regex("""\b(milk|oats|eggs?|bread|butter|rice|pasta|salt|sugar|flour|fruit|apples?|bananas?|cheese|tea|coffee|beans|biscuits?|yogurt|chicken|oil|juice|tomatoes|onions?|potatoes|garlic|water|cereal|beef|fish|pepper|spinach|carrots?)\b""")
-)
-internal fun roomFor(name: String) = rules.firstOrNull { it.second.containsMatchIn(name) }?.first ?: "other"
 internal data class Stock(val id: String, val name: String, val room: String, val level: String,
                           val count: Int = 0, val last: Long = 0)
 internal data class Trip(val id: String, val before: List<Item>, val stock: List<Stock>)

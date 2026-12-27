@@ -103,6 +103,14 @@ class RestoreFlowTest {
         assertEquals("s-milk" to 7, milk().id to milk().count)
     }
 
+    @Test fun roomsGuessedByAnEarlierReleaseAreCorrectedAfterARestore() {
+        val file = Archive.seal(Snapshot(emptyList(), listOf(Stock("s-ghee", "ghee", "other", "have")), emptyList(), emptyList()).encode(1), phrase)
+        start(file); preview()
+        app.backup.confirm()
+        settle { !app.inventoryBusy }
+        assertEquals("kitchen", app.stock.single().room)
+    }
+
     @Test fun undoCannotRemoveRestoredHistory() {
         start(milkFile())
         app.confirmPurchases()
