@@ -1,0 +1,156 @@
+// Runs in the visitor's browser. Every request goes to this Worker, one at a time, so answers cannot overtake each other.
+const script = String.raw`
+const root=document.querySelector('main'),$=id=>document.getElementById(id)
+const code=root.dataset.code,key='unsaved-'+code
+let items=[],order=[],known=-1,unsaved={},busy=false,failed=false,ended=false,full=false,timer,active=Date.now()
+try { unsaved=JSON.parse(localStorage.getItem(key))||{} } catch {}
+const keep=()=>{ try { Object.keys(unsaved).length?localStorage.setItem(key,JSON.stringify(unsaved)):localStorage.removeItem(key) } catch {} }
+const uuid=()=>{ const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=b[6]&15|64; b[8]=b[8]&63|128
+ return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('') }
+const say=(id,text)=>{ if ($(id).textContent!==text) $(id).textContent=text }
+const count=n=>n===1?'1 check':n+' checks'
+
+function row(item) {
+ const li=document.createElement('li'),label=document.createElement('label'),box=document.createElement('input')
+ const mark=document.createElement('span'),name=document.createElement('span'),note=document.createElement('small')
+ li.id='i-'+item.id; box.type='checkbox'; mark.className='mark'; mark.ariaHidden='true'; name.className='name'
+ box.onchange=()=>{ unsaved[item.id]={done:box.checked,op:uuid()}; active=Date.now(); keep(); draw(); sync() }
+ label.append(box,mark,name,note); li.append(label)
+ return li
+}
+function draw() {
+ const list=$('items'),seen=new Set(items.map(i=>i.id)),first=!order.length
+ order=order.filter(id=>seen.has(id))
+ // Checked items start at the bottom. After that nothing moves, so a tap never lands on the wrong row.
+ const fresh=items.filter(i=>!order.includes(i.id)).sort((a,b)=>a.done-b.done).map(i=>i.id)
+ order=first?fresh:[...fresh,...order]
+ for (const li of [...list.children]) if (!seen.has(li.id.slice(2))) li.remove()
+ const byId=Object.fromEntries(items.map(i=>[i.id,i]))
+ let left=0
+ order.forEach((id,at)=>{
+  const item=byId[id],change=unsaved[id],done=change?change.done:item.done
+  const li=$('i-'+id)||row(item),[box,mark,name,note]=li.firstChild.children
+  if (!first && !li.isConnected) li.className='new'
+  if (list.children[at]!==li) list.insertBefore(li,list.children[at]||null)
+  box.checked=done; box.disabled=full; mark.textContent=done?'[x]':'[ ]'
+  if (name.textContent!==item.name) name.textContent=item.name
+  note.textContent=change&&failed?'not saved yet':''
+  if (!done) left++
+ })
+ const waiting=Object.keys(unsaved).length
+ say('status',full?'this link has reached its limit for today. join in the app to keep checking things off.'
+  :!items.length?'nothing on this list yet. new items show up here.'
+  :left?left+' left to get':waiting?'all checked. saving…':'all done. everyone on the list can see it.')
+ $('shared').hidden=!items.length
+ $('problem').hidden=!failed
+ if (failed) say('why',waiting?"can't reach the list. "+count(waiting)+' will save when you are back online.'
+  :"can't reach the list. this may be out of date.")
+}
+function end() {
+ ended=true; clearTimeout(timer)
+ const lost=Object.keys(unsaved).length
+ unsaved={}; keep()
+ document.title='link ended · grocery'
+ say('name','this link has ended')
+ say('status',(lost?count(lost)+' did not save. ':'')+'links stop after a day, when someone joins with them, or when a new one is made.')
+ $('ended').hidden=false
+ for (const id of ['items','loading','shared','problem','join','bar']) if ($(id)) $(id).hidden=true
+}
+async function sync() {
+ if (busy||ended) return
+ busy=true; clearTimeout(timer)
+ const [item,change]=Object.entries(unsaved)[0]||[]
+ let more=false
+ try {
+  const answer=await fetch('/grocery/join/'+code+'/list',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(change?{item,done:change.done,op:change.op}:{known}),signal:AbortSignal.timeout(12000)})
+  if (answer.status===410) return end()
+  if (answer.status===429) { full=true; unsaved={}; keep(); draw(); return }
+  if (!answer.ok) throw 0
+  const list=await answer.json()
+  failed=false
+  if (change && unsaved[item]?.op===change.op) { delete unsaved[item]; keep() }
+  if (list.revision!==known) active=Date.now()
+  known=list.revision
+  if (list.items) items=list.items
+  for (const id in unsaved) if (!items.some(i=>i.id===id)) { delete unsaved[id]; keep() }
+  document.title=list.name+' · grocery'
+  say('name',list.name); $('loading').hidden=true
+  draw()
+  more=Object.keys(unsaved).length>0
+ } catch {
+  failed=true
+  if (known<0) { $('loading').hidden=true; say('status',''); $('problem').hidden=false; say('why',"can't load the list. check your connection, then try again.") }
+  else draw()
+ } finally {
+  busy=false; $('retry').disabled=false; say('retry','try again')
+  clearTimeout(timer)
+  if (!ended && !document.hidden) timer=setTimeout(sync,more?0:Date.now()-active<300000?5000:20000)
+ }
+}
+$('copy').onclick=async()=>{
+ try { await navigator.clipboard.writeText(code); say('copy','copied') }
+ catch { getSelection().selectAllChildren($('code')); say('copy','selected, now copy it') }
+ setTimeout(()=>say('copy','copy code'),2500)
+}
+$('retry').onclick=()=>{ $('retry').disabled=true; say('retry','trying…'); sync() }
+document.addEventListener('visibilitychange',()=>{ clearTimeout(timer); if (!document.hidden) { active=Date.now(); sync() } })
+addEventListener('online',sync)
+sync()
+`
+const style = `
+@font-face{font-family:pixel;src:url(/grocery/font.woff2) format("woff2");font-display:swap}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{color-scheme:dark;background:#000}
+body{margin:0;color:#fff;font:16px/1.5 ui-monospace,"Roboto Mono",Menlo,monospace;-webkit-text-size-adjust:100%}
+main{max-width:34rem;min-height:100vh;min-height:100dvh;margin:auto;padding:28px 20px 0;display:flex;flex-direction:column}
+h1{font:20px/1.5 pixel,ui-monospace,monospace;margin:0 0 10px;overflow-wrap:anywhere}
+p{margin:0}.quiet{color:#b0b0b0;font-size:14px}
+ul{list-style:none;margin:20px 0 0;padding:0}
+li+li{border-top:1px solid #2a2a2a}
+label{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 4px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:#ffffff22}
+input{position:absolute;opacity:0;width:1px;height:1px}
+.mark{white-space:pre;flex:none}.name{flex:1;min-width:0;overflow-wrap:anywhere;transition:color .15s}
+input:checked~.name{color:#b0b0b0;text-decoration:line-through}
+small{color:#ff8a66;font-size:13px;flex:none}
+label:focus-within:has(:focus-visible){outline:2px solid #fff;outline-offset:-2px;border-radius:8px}
+.new{animation:in .2s ease-out}@keyframes in{from{opacity:0;transform:translateY(-8px)}}
+#loading{margin-top:20px}#loading i{display:block;height:20px;margin:16px 4px 32px;background:#161616;border-radius:4px}#loading i:nth-child(2){width:62%}#loading i:nth-child(3){width:78%}
+#shared{margin:16px 4px 0}
+details{margin:12px 0 20px}summary{min-height:48px;display:flex;align-items:center;padding:0 4px;color:#b0b0b0;font-size:14px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}summary::before{content:"> ";white-space:pre}details[open] summary::before{content:"v "}
+.how{padding:0 4px 12px;font-size:14px;color:#ccc}#copy{width:100%;margin-top:12px}
+code{display:block;user-select:all;-webkit-user-select:all;overflow-wrap:anywhere;border:1px solid #8a8a8a;border-radius:8px;padding:12px;font:inherit}
+#bar{position:sticky;bottom:0;margin:auto -20px 0;padding:12px 20px max(16px,env(safe-area-inset-bottom));background:#000}
+#problem{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:12px;background:#161616;border-radius:8px;font-size:14px}
+#problem p{flex:1}
+button{min-height:48px;padding:0 16px;flex:none;border:1px solid #8a8a8a;border-radius:8px;background:none;color:#fff;font:inherit;cursor:pointer}
+button:disabled{color:#b0b0b0;border-color:#6a6a6a}
+.go{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:8px;background:#ff8a66;color:#000;text-decoration:none;text-align:center;padding:8px 16px}
+.go:active{background:#ffa88c}a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:8px}
+#missing{margin-bottom:12px;font-size:14px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+`
+const shell = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000000">
+<title>${title}</title><meta property="og:title" content="a shared grocery list">
+<meta property="og:description" content="open it to see the list and check things off."><link rel="icon" href="data:,">
+<style>${style}</style></head>${body}</html>`
+const byCode = code => `<p class="how">in the grocery app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
+
+export const listPage = ({code, nonce, open, missing}) => shell('shared list · grocery', `<body><main data-code="${code}">
+<h1 id="name">shared list</h1>
+<p id="status" class="quiet" role="status">loading the list…</p>
+<div id="loading" aria-hidden="true"><i></i><i></i><i></i></div>
+<ul id="items" role="list" aria-labelledby="name"></ul>
+<p id="shared" class="quiet" hidden>what you check here updates for everyone on the list.</p>
+<p id="ended" hidden style="margin-top:20px">ask the person who sent it for a new one. if you joined in the app, the list is there.</p>
+<noscript><style>#loading,#status,#bar,#copy{display:none!important}</style><p>this page needs javascript to show the list. you can still join with the code below.</p></noscript>
+<details id="join"><summary>join with a code instead</summary>${byCode(code)}<button id="copy" type="button" aria-live="polite">copy code</button></details>
+<div id="bar"><div id="problem" role="alert" hidden><p id="why"></p><button id="retry" type="button">try again</button></div>
+${missing ? `<p id="missing" class="quiet">the grocery app isn't on this phone. you can keep using the list here.</p>`
+  : open ? `<a class="go" href="${open}">open in the grocery app</a>` : ''}</div>
+</main><script nonce="${nonce}">${script}</script></body>`)
+
+export const codePage = code => shell('list invitation · grocery', `<body><main><h1>shared list invite</h1>
+<p class="quiet" style="margin-bottom:20px">codes work once, for 24 hours.</p>${byCode(code)}</main></body>`)
