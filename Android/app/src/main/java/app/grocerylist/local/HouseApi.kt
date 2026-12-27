@@ -133,6 +133,11 @@ internal class HouseApi(context:Context) {
         post("/rest/v1/rpc/grocery_v2",JSONObject().put("options",options).put("command",command).put("house",house)
             .put("arg",arg).put("after_seq",after).put("ops",ops),token())
 
+    /** Chooses whether this phone hears about other members' changes while the app is closed. */
+    fun device(token:String,enabled:Boolean) {
+        post("/rest/v1/rpc/push_device",JSONObject().put("device",token).put("enabled",enabled),token())
+    }
+
     fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()

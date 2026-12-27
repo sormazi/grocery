@@ -4,6 +4,7 @@
 build/
 DerivedData/
 local.properties
+google-services.json
 xcuserdata/
 *.xcuserstate
 *.apk

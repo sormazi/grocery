@@ -135,9 +135,14 @@ class GroceryActivity : ComponentActivity() {
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        val alerted = if (savedInstanceState==null) sharedListId(intent) else null
+        if (alerted!=null) {
+            openSharedList(this, alerted)
+            intent.data = null
+        }
         listFile=Memory.activeFile(this)
         household.link(intent)
-        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+        if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
         stores = data.stores
@@ -159,7 +164,12 @@ class GroceryActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         household.link(intent)
-        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+        val alerted = sharedListId(intent)
+        if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
+        if (alerted!=null) {
+            intent.data = null
+            household.open(alerted)
+        }
     }
 
     private fun openedFromAlert() {
@@ -819,6 +829,7 @@ class GroceryActivity : ComponentActivity() {
     private fun refreshReminderPermissions() {
         preciseEnabled = allowed(ACCESS_FINE_LOCATION)
         backgroundEnabled = allowed(ACCESS_BACKGROUND_LOCATION)
+        listAlertsAllowed = household.push.allowed
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
         if ((alertsEnabled && status == NOTIFICATIONS_HINT) ||
@@ -875,6 +886,20 @@ class GroceryActivity : ComponentActivity() {
             }
             openSettings(intent)
         }
+    }
+
+    internal var listAlertsAllowed by mutableStateOf(false)
+        private set
+
+    /** Asks once, the first time a list with other people in it is open. */
+    internal fun offerListAlerts() {
+        if (BuildConfig.PUSH && walkthroughSeen && Build.VERSION.SDK_INT >= 33 &&
+            !allowed(POST_NOTIFICATIONS) && !dataAskedForNotifications()) requestNotifications()
+    }
+
+    internal fun allowListAlerts() {
+        if (Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) && !dataAskedForNotifications()) requestNotifications()
+        else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
     private fun dataAskedForNotifications() = getPreferences(MODE_PRIVATE).getBoolean("asked", false)
