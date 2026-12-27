@@ -269,16 +269,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                     }
                     Appearing(Unit.takeIf { !tour && showWhatsNew }, Modifier.arrive(part(1))) {
-                        WhatsNewBar(
+                        NoticeBar("new in 1.16 · lists, temporary lists, invites, email sign-in",
                             onShow = { markWhatsNewSeen(); tourStep = TOUR_START },
                             onDismiss = { markWhatsNewSeen() }
                         )
                     }
                     Appearing(Unit.takeIf { !tour && !showWhatsNew && !app.historyNotice && backupNotice && app.cloud.configured && !app.cloud.on },
                         Modifier.arrive(part(1))) {
-                        Box(Modifier.padding(bottom = 12.dp)) {
-                            BackupNotice(onShow = { closeNotice(); home = true; homeBackup = true }, onDismiss = closeNotice)
-                        }
+                        NoticeBar("new · back up your list with your email", onShow = { closeNotice(); home = true; homeBackup = true }, onDismiss = closeNotice)
                     }
                     val householdStatus = when {
                         household.busy -> "" // the line under the list name shows it
@@ -478,13 +476,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
 }
 
 @Composable
-private fun WhatsNewBar(onShow: () -> Unit, onDismiss: () -> Unit) {
+private fun NoticeBar(text: String, onShow: () -> Unit, onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "new in 1.16 · lists, temporary lists, invites, email sign-in",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = onShow) { Text("show") }
         TextButton(onClick = onDismiss) { Text("dismiss") }
     }
@@ -771,7 +765,7 @@ private fun Home(
                     BackupScreen(app.backup, Modifier.weight(1f), online = { CloudPanel(app) }) { onBackupChange(false) }
                 } else {
                     TextButton(onClick = onReplayTour) { Text("> how to use") }
-                    TextButton(onClick = { onBackupChange(true) }) { Text("> backup/restore" + if (app.cloud.on) " · on" else "") }
+                    TextButton(onClick = { onBackupChange(true) }) { Text("> backup/restore" + if (!app.cloud.on) "" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving") }
                     Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }

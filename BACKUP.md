@@ -33,5 +33,6 @@ Optional, off until someone turns it on, and hidden unless the build sets `GROCE
 - **Kept:** one copy per UTC day for each install, the newest three days, for the three installs that saved last. The install id is random, so an empty new phone never replaces the old phone's copy.
 - **New phone:** other installs' copies are looked up before anything is saved. Restore uses the preview and rules above, then turns backup on, with the same phrase if the copy had one.
 - **Replacing:** erasing history or changing the phrase deletes every older copy with the next successful save, including other phones' copies. This is remembered until it succeeds.
+- **Undo:** turning it off and removing the phrase wait 8 seconds (longer if Android's accessibility timeout says so) with an undo button. Leaving the screen or the app carries them out at once.
 - **Stopping:** turning it off deletes all copies. Signing out stops this phone and keeps them. Deleting the account deletes them through the foreign key.
 - **Two phones on one account** each keep their own copies and their own phrase choice. Backup does not sync them.

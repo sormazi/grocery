@@ -12,6 +12,7 @@ import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -194,7 +195,39 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     var deciding by mutableStateOf(false)
         private set
 
+    /** What is about to be deleted, while it can still be undone. */
+    var undoable by mutableStateOf("")
+        private set
+    private var later: Runnable? = null
+
     init { refresh() }
+
+    private fun soon(label: String, action: () -> Unit) {
+        if (busy.isNotEmpty() || later != null) return
+        message = ""
+        undoable = label
+        val run = Runnable { later = null; undoable = ""; action() }
+        later = run
+        // Longer for people who told Android they need more time.
+        val wait = app.getSystemService(AccessibilityManager::class.java)
+            .getRecommendedTimeoutMillis(UNDO_MS, AccessibilityManager.FLAG_CONTENT_CONTROLS or AccessibilityManager.FLAG_CONTENT_TEXT)
+        main.postDelayed(run, wait.toLong())
+    }
+
+    fun undo() {
+        later?.let(main::removeCallbacks)
+        later = null
+        undoable = ""
+    }
+
+    /** The user left the screen or the app, so there is no undo to wait for. */
+    fun settle() {
+        later?.let { main.removeCallbacks(it); it.run() }
+    }
+
+    fun removePhraseSoon() = soon("removing your recovery phrase…") { setPhrase(null) }
+
+    fun turnOffSoon() = soon("turning off and deleting the online copies…", ::turnOff)
 
     fun refresh() {
         on = CloudBackup.on(app)
@@ -269,10 +302,11 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     fun turnOff() = work("deleting online copies…", {
         it.call("delete_backups", JSONObject())
         CloudBackup.forget(app)
-    }) { copies = emptyList(); message = "online backup is off · online copies deleted" }
+    }) { copies = emptyList(); message = "online backup is off · online copies deleted. your list on this phone is untouched." }
 
     /** Copies stay online for the next sign-in. Only this phone stops. */
     fun signedOut() {
+        undo()
         CloudBackup.forget(app)
         wanted = false
         copies = emptyList()
@@ -280,4 +314,6 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         message = ""
         refresh()
     }
+
+    companion object { const val UNDO_MS = 8_000 }
 }

@@ -245,6 +245,8 @@ class GroceryActivity : ComponentActivity() {
         household.pause()
         nearby.refresh() // the list may now need another kind of store
         CloudBackup.schedule(applicationContext)
+        // After scheduling, so turning off also cancels that job.
+        if (!isChangingConfigurations) cloud.settle()
         super.onStop()
     }
 
