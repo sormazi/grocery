@@ -11,7 +11,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -116,8 +117,32 @@ internal fun HouseholdScreen(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("lists & account", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
         Text("your personal list always works offline without an account.", style = MaterialTheme.typography.bodyMedium)
+
+        if (household.offline) {
+            Text("offline · changes stay on this phone and sync later.", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (busy) {
+            Text(
+                when (lastAction) {
+                    "otp" -> "sending…"
+                    "verify" -> "signing in…"
+                    else -> "working…"
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else if (household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE) {
+            Text(friendlyMessage(household.message), style = MaterialTheme.typography.bodyMedium)
+            if (shouldOfferRetry(household.message) && retryCommand.isNotBlank()) {
+                TextButton(onClick = {
+                    lastAction = when (retryCommand) {
+                        "otp", "verify" -> retryCommand
+                        else -> ""
+                    }
+                    household.run(retryCommand, retryArgument.takeIf { retryHasArgument }, retryEmail)
+                }) { Text("retry") }
+            }
+        }
 
         if (!household.configured) {
             Text(
@@ -177,11 +202,6 @@ internal fun HouseholdScreen(
             }
         } else {
             Text("signed in", style = MaterialTheme.typography.bodyMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = !busy, onClick = { runHousehold("logout") }) { Text("sign out") }
-                TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("delete account") }
-            }
-
             if (activeList.id == null) {
                 Text("personal list", style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -198,7 +218,7 @@ internal fun HouseholdScreen(
                 Text("tap the list name on the main screen to rename it or manage members.",
                     style = MaterialTheme.typography.bodyMedium)
 
-                HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
                 Text("copy personal data into this shared list", fontFamily = pixel, fontSize = 9.sp)
                 Text(
                     "your personal list stays personal unless you preview and confirm a copy. stores, reminders and device settings stay personal.",
@@ -240,7 +260,7 @@ internal fun HouseholdScreen(
         }
 
         if (household.configured && household.invite.isNotBlank()) {
-            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
             Text("invitation pending", fontFamily = pixel, fontSize = 9.sp)
             Text("you've been invited to a shared list. review it before joining.",
                 style = MaterialTheme.typography.bodyMedium)
@@ -251,7 +271,7 @@ internal fun HouseholdScreen(
         }
 
         if (household.configured) {
-            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
             Text("join a shared list", fontFamily = pixel, fontSize = 9.sp)
             JoinCodeEntry(enabled = !busy, onReview = onReviewInvite)
             if (household.uid == null) {
@@ -259,29 +279,11 @@ internal fun HouseholdScreen(
             }
         }
 
-        if (household.offline) {
-            Text("offline · changes stay on this phone and sync later.", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (busy) {
-            Text(
-                when (lastAction) {
-                    "otp" -> "sending…"
-                    "verify" -> "signing in…"
-                    else -> "working…"
-                },
-                style = MaterialTheme.typography.bodyMedium
-            )
-        } else if (household.message.isNotBlank() && household.message != OTP_SENT_MESSAGE) {
-            Text(friendlyMessage(household.message), style = MaterialTheme.typography.bodyMedium)
-            if (shouldOfferRetry(household.message) && retryCommand.isNotBlank()) {
-                TextButton(onClick = {
-                    lastAction = when (retryCommand) {
-                        "otp", "verify" -> retryCommand
-                        else -> ""
-                    }
-                    household.run(retryCommand, retryArgument.takeIf { retryHasArgument }, retryEmail)
-                }) { Text("retry") }
-            }
+        // Last, and apart: neither is what anyone comes here for.
+        if (household.configured && household.uid != null) {
+            Spacer(Modifier.height(12.dp))
+            TextButton(enabled = !busy, onClick = { runHousehold("logout") }) { Text("sign out") }
+            TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("delete account", color = muted) }
         }
     }
 
@@ -289,7 +291,7 @@ internal fun HouseholdScreen(
         AppDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("delete account?") },
-            text = { Text("This permanently deletes your account. Owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays.") },
+            text = { Text("this permanently deletes your account. owned shared lists must have no other members; deleting removes them too. your personal data on this phone stays.") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     confirmDelete = false

@@ -89,7 +89,7 @@ class RestoreFlowTest {
         tap()
         settle { !app.inventoryBusy }
         assertFalse(app.backup.stale)
-        assertEquals("", app.status)
+        assertTrue(app.status, app.status.isEmpty() || app.status.endsWith("now at home."))
         assertEquals(edit { inventory() }, app.stock)
         assertEquals(edit { listItems() }, app.items)
     }

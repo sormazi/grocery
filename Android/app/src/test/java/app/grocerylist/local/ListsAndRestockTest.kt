@@ -158,4 +158,32 @@ class ListsAndRestockTest {
         screen.onNodeWithContentDescription("Dismiss Corner Market").performClick()
         screen.onNodeWithText("Corner Market").assertDoesNotExist()
     }
+
+    @Test fun aRemovedHomeItemComesBackWithItsPurchases() {
+        start()
+        val coffee = app.stock.single { it.name == "coffee" }
+        screen.onNodeWithText("home").performClick()
+        app.runOnUiThread { app.correctStock(coffee, null) }
+        until { !app.inventoryBusy }
+        assertTrue(app.stock.none { it.name == "coffee" })
+        screen.onNodeWithText("undo remove coffee").performClick()
+        until { !app.inventoryBusy }
+        assertEquals(coffee, app.stock.single { it.name == "coffee" })
+        screen.waitForIdle()
+        screen.onNodeWithText("undo remove coffee").assertDoesNotExist()
+    }
+
+    @Test fun aRemovedStoreComesBack() {
+        val shop = Store("corner shop", 40.0, -74.0)
+        GroceryData(Fixture.context).stores = listOf(shop)
+        start()
+        screen.onNodeWithText("stores").performClick()
+        screen.onNodeWithContentDescription("Remove corner shop").performClick()
+        screen.waitForIdle()
+        assertTrue(app.stores.isEmpty())
+        screen.onNodeWithText("undo remove corner shop").performClick()
+        screen.waitForIdle()
+        assertEquals(listOf(shop), GroceryData(Fixture.context).stores)
+        GroceryData(Fixture.context).stores = emptyList()
+    }
 }
