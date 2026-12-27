@@ -73,7 +73,7 @@ class SharingTest {
 
     @Test fun sendsOnlyProductWeekStateAndRandomIds() {
         val sharing = sharing()
-        sharing.accept("NY", emptyList(), now)
+        sharing.accept(now); sharing.choose("NY")
         sharing.bought("t1", listOf("Milk x2", "milk", "call dr smith"), now)
         sharing.flush(now + 25 * HOUR); settle()
         val (function, body) = server.calls.single()
@@ -89,7 +89,7 @@ class SharingTest {
 
     @Test fun waitsADaySoUndoneTripsAreNeverSent() {
         val sharing = sharing()
-        sharing.accept(null, emptyList(), now)
+        sharing.accept(now)
         sharing.bought("t1", listOf("milk"), now)
         sharing.bought("t2", listOf("eggs"), now)
         sharing.flush(now + 23 * HOUR); settle()
@@ -101,7 +101,7 @@ class SharingTest {
     }
 
     @Test fun keepsUnsentPurchasesUntilTheServerAnswersThenSendsThemOnce() {
-        sharing().run { accept("NY", emptyList(), now); bought("t1", listOf("milk"), now) }
+        sharing().run { accept(now); choose("NY"); bought("t1", listOf("milk"), now) }
         server.down = true
         sharing().flush(now + 25 * HOUR); settle()
         server.down = false
@@ -111,14 +111,17 @@ class SharingTest {
 
     @Test fun sharesPastPurchasesOnlyWhenGiven() {
         val sharing = sharing()
-        sharing.accept("NY", listOf(PastPurchase("t0", "eggs", now - 21 * 24 * HOUR)), now)
+        sharing.accept(now)
+        // The later one was already shared as it happened.
+        sharing.addPast(listOf(PastPurchase("t0", "eggs", now - 21 * 24 * HOUR), PastPurchase("t1", "milk", now + HOUR)), now)
         sharing.flush(now + 25 * HOUR); settle()
         assertEquals("2026-11-30", server.rows.single().getString("week"))
     }
 
     @Test fun sendsLongHistoriesInBatches() {
         val sharing = sharing()
-        sharing.accept("NY", List(450) { PastPurchase("t$it", "eggs", now - 24 * HOUR) }, now)
+        sharing.accept(now)
+        sharing.addPast(List(450) { PastPurchase("t$it", "eggs", now - 24 * HOUR) }, now)
         sharing.flush(now + 25 * HOUR)
         repeat(4) { settle() } // each batch starts after the one before it is confirmed
         assertEquals(0, sharing.waiting)
@@ -128,7 +131,7 @@ class SharingTest {
 
     @Test fun stoppingDeletesWithTheSameSecretAndForgetsUnsent() {
         val sharing = sharing()
-        sharing.accept("NY", emptyList(), now)
+        sharing.accept(now); sharing.choose("NY")
         sharing.bought("t1", listOf("milk"), now)
         sharing.flush(now + 25 * HOUR); settle()
         sharing.bought("t2", listOf("eggs"), now)
@@ -137,20 +140,70 @@ class SharingTest {
         assertFalse(sharing.deleting)
         assertEquals(listOf("share_purchases", "forget_purchases"), server.calls.map { it.first })
         assertEquals(server.calls[0].second.getString("secret"), server.calls[1].second.getString("secret"))
-        sharing.accept("NY", emptyList(), now)
+        sharing.accept(now); sharing.choose("NY")
         sharing.bought("t3", listOf("rice"), now)
         sharing.flush(now + 25 * HOUR); settle()
         assertEquals(listOf("milk", "rice"), server.products)
         assertNotEquals(server.calls[0].second.getString("secret"), server.calls[2].second.getString("secret"))
     }
 
+    @Test fun addingPastPurchasesCanBeUndoneBeforeTheyAreSent() {
+        val sharing = sharing()
+        val history = listOf(PastPurchase("t0", "eggs", now - 24 * HOUR), PastPurchase("t0", "call dr smith", now - 24 * HOUR))
+        sharing.accept(now)
+        assertEquals(1, sharing.countPast(history))
+        sharing.addPast(history, now)
+        sharing.bought("t1", listOf("milk"), now)
+        sharing.undoPast(now + HOUR)
+        assertFalse(sharing.pastAdded)
+        sharing.flush(now + 25 * HOUR); settle()
+        assertEquals(listOf("milk"), server.products)
+    }
+
+    @Test fun anUndoneStopDeletesNothingAndLosesNothing() {
+        val sharing = sharing()
+        sharing.accept(now); sharing.choose("NY")
+        sharing.bought("t1", listOf("milk"), now)
+        sharing.flush(now + 25 * HOUR); settle()
+        sharing.bought("t2", listOf("eggs"), now)
+        sharing.stop(undoable = true); settle()
+        assertFalse(sharing.on)
+        assertEquals(1, server.calls.size)
+        sharing.undoStop()
+        assertTrue(sharing.on)
+        assertFalse(sharing().deleting)
+        sharing.flush(now + 25 * HOUR); settle()
+        assertEquals(listOf("milk", "eggs"), server.products)
+        assertEquals("NY", sharing.state)
+        sharing.stop(undoable = true)
+        sharing.flush(now); settle()
+        assertEquals("forget_purchases", server.calls.last().first)
+        sharing.undoStop()
+        assertFalse(sharing.on)
+    }
+
+    @Test fun aStopLeftOpenIsFinishedNextTime() {
+        sharing().run { accept(now); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle(); stop(undoable = true) }
+        sharing().run { assertFalse(on); assertTrue(deleting); flush(now); settle(); assertFalse(deleting) }
+        assertEquals("forget_purchases", server.calls.last().first)
+    }
+
+    @Test fun stoppingBeforeAnythingWasSentNeedsNoServer() {
+        val sharing = sharing()
+        sharing.accept(now)
+        server.down = true
+        sharing.stop()
+        assertFalse(sharing.deleting)
+    }
+
     @Test fun deletionThatFailsIsRetriedAndBlocksSharingAgain() {
         sharing().run {
-            accept("NY", emptyList(), now); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle()
+            accept(now); choose("NY"); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle()
             server.down = true
             stop(); settle()
             assertTrue(deleting)
-            accept("NY", emptyList(), now)
+            assertTrue(deleteFailed)
+            accept(now); choose("NY")
             assertFalse(on)
         }
         server.down = false
@@ -274,26 +327,60 @@ class SharingScreenTest {
         assertFalse(app.sharing.on)
     }
 
-    @Test fun pastPurchasesNeedTheirOwnTick() {
-        start()
-        buy()
+    private fun share() {
         screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
+    }
+
+    @Test fun confirmsAYesAndSaysWhatHappensNext() {
+        start()
+        share()
+        screen.onNodeWithText("purchase sharing is on").assertIsDisplayed()
+        screen.onNodeWithText("sent a day later", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("done").performClick()
+        screen.onNodeWithText("settings").assertIsDisplayed()
+        assertTrue(app.sharing.on)
+    }
+
+    @Test fun saysHowToChangeANo() {
+        start()
+        screen.onNodeWithText("no thanks").performClick()
+        screen.onNodeWithText("you can turn it on in settings", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun offersPastPurchasesOnlyWhenThereAreSome() {
+        start()
+        share()
+        until { app.sharing.on }
+        screen.onNodeWithText("past purchase", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun pastPurchasesNeedTheirOwnTapAndCanBeUndone() {
+        start()
+        buy()
+        Thread.sleep(5) // the yes comes after the trip
+        share()
+        assertEquals(0, app.sharing.waiting)
+        until { screen.onAllNodesWithText("> also share 1 past purchase (optional)").fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithText("> also share 1 past purchase (optional)").performScrollTo().performClick()
+        assertEquals(1, app.sharing.waiting)
+        screen.onNodeWithText("undo").performScrollTo().performClick()
         assertEquals(0, app.sharing.waiting)
     }
 
-    @Test fun tickingPastPurchasesQueuesThem() {
+    @Test fun choosingAStateSaysWhichIsSelected() {
         start()
-        buy()
-        screen.onNodeWithText("also share purchases", substring = true).performScrollTo().performClick()
-        screen.onNodeWithText("share", substring = false).performClick()
-        until { app.sharing.on }
-        assertEquals(1, app.sharing.waiting)
+        share()
+        screen.onNodeWithText("> your state (optional) · not set").performClick()
+        screen.onNodeWithContentDescription("New York").performScrollTo().performClick()
+        assertEquals("NY", app.sharing.state)
+        screen.onNodeWithText("> your state (optional) · NY").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("New York").assertIsSelected()
     }
 
     @Test fun undoingATripTakesItsPurchasesBack() {
         start()
-        app.sharing.accept(null, emptyList(), 0)
+        app.sharing.accept()
         buy()
         assertEquals(1, app.sharing.waiting)
         app.undo()
@@ -301,14 +388,45 @@ class SharingScreenTest {
         assertEquals(0, app.sharing.waiting)
     }
 
-    @Test fun settingsCanStopAndDelete() {
+    private fun stopFromSettings() {
         start()
-        app.sharing.accept(null, emptyList(), 0)
+        share()
+        screen.onNodeWithText("done").performClick()
         screen.onNodeWithText("settings").performClick()
         screen.onNodeWithText("> purchase sharing · on").performClick()
-        screen.onNodeWithText("stop and delete what i shared").performClick()
-        until { !app.sharing.on }
-        screen.onNodeWithText("share what you buy?").assertIsDisplayed()
+        screen.onNodeWithText("stop and delete what i shared").performScrollTo().performClick()
+        screen.onNodeWithText("purchase sharing is off").assertIsDisplayed()
+        assertFalse(app.sharing.on)
+    }
+
+    @Test fun settingsCanUndoAStop() {
+        stopFromSettings()
+        screen.onNodeWithText("undo").performClick()
+        screen.onNodeWithText("purchase sharing is on").assertIsDisplayed()
+        assertTrue(app.sharing.on)
+    }
+
+    @Test fun leavingAfterAStopDeletesAndReturnsToSettings() {
+        stopFromSettings()
+        screen.onNodeWithText("< settings").performClick()
+        until { !app.sharing.deleting }
+        screen.onNodeWithText("> purchase sharing · off").assertIsDisplayed()
+    }
+
+    @Test fun aFailedDeleteCanBeRetried() {
+        start()
+        share()
+        app.sharing.bought("t1", listOf("milk"), 0)
+        app.sharing.flush()
+        until { app.sharing.waiting == 0 }
+        server.down = true
+        app.sharing.stop()
+        until { app.sharing.deleteFailed }
+        screen.onNodeWithText("not deleted yet", substring = true).assertIsDisplayed()
+        server.down = false
+        screen.onNodeWithText("try again").performClick()
+        until { !app.sharing.deleting }
+        screen.onNodeWithText("is deleted from our database", substring = true).assertIsDisplayed()
     }
 
     @Test fun buildsWithoutAServerNeverMentionIt() {

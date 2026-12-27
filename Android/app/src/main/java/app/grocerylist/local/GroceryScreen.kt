@@ -123,6 +123,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (household.invite.isBlank()) joinAfterSignIn = null
     }
     LaunchedEffect(app.backup.restored) { if (app.backup.restored > 0) app.reloadPersonal() }
+    // Stays up after a yes to confirm it, and through a rotation.
+    var sharingStep by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(app.sharing.asking) { if (app.sharing.asking) sharingStep = true }
     // Asked once setup is over. Someone arriving from a store alert or an invite is asked after their next trip instead.
     LaunchedEffect(tour) {
         if (!tour && app.openListSignal == 0 && household.invite.isBlank()) app.sharing.offer()
@@ -155,8 +158,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            if (app.sharing.asking) {
-                SharingScreen(app, Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {}
+            if (app.sharing.asking || sharingStep) {
+                SharingScreen(app, asked = true, Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) { sharingStep = false }
             } else if (home) {
                 Home(
                     app = app,
@@ -617,7 +620,7 @@ private fun Home(
         } else if (backup) {
             BackupScreen(app.backup, Modifier.weight(1f)) { backup = false }
         } else if (sharing) {
-            SharingScreen(app, Modifier.weight(1f)) { sharing = false }
+            SharingScreen(app, asked = false, Modifier.weight(1f)) { sharing = false }
         } else {
             TextButton(onClick = onReplayTour) { Text("> how to use") }
             TextButton(onClick = { backup = true }) { Text("> backup/restore") }

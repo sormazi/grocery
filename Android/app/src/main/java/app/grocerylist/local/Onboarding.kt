@@ -109,7 +109,7 @@ internal val tourSteps = listOf(
     ),
     TourStep(
         "invite and join",
-        "Tap the list name, then invite someone. The same card shows who is in the list now and lets the owner remove people. When someone sends a link or code, open lists and review it before joining. Shared: list items, home inventory and purchase history, also stored on our server where the people who run grocery can read them. Personal: stores, reminders and device settings.",
+        "Tap the list name, then invite someone. The same card shows who is in the list now and lets the owner remove people. When someone sends a link or code, open lists and review it before joining.\n\nShared: list items, home inventory and purchase history. Members see them, and the people who run grocery can read them on our server.\n\nOnly on this phone: stores, reminders and device settings.",
         "grocerylist://join/…",
         TARGET_LISTS
     ),

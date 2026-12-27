@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import okhttp3.MediaType.Companion.toMediaType
@@ -102,7 +103,19 @@ internal class Sharing(
         private set
     var asking by mutableStateOf(false)
         private set
-    val state: String? get() = prefs.getString("state", null)
+    var state by mutableStateOf(prefs.getString("state", null))
+        private set
+    /** Unsent purchases, kept while a stop can still be undone. */
+    private var held by mutableStateOf<String?>(null)
+    val canUndoStop get() = held != null
+    /** The last delete did not reach the server. */
+    var deleteFailed by mutableStateOf(false)
+        private set
+    private var forgetting = false
+    /** When past purchases may be sent, or 0 if they were not added. */
+    private var pastReady by mutableLongStateOf(prefs.getLong("pastReady", 0))
+    val pastAdded get() = pastReady > 0
+    fun canUndoPast(now: Long = System.currentTimeMillis()) = now < pastReady
     val waiting get() = outbox().size
 
     private fun outbox() = JSONArray(prefs.getString("outbox", "[]")).objects()
@@ -117,25 +130,58 @@ internal class Sharing(
         asking = false
     }
 
-    fun accept(state: String?, past: List<PastPurchase>, now: Long = System.currentTimeMillis()) {
+    fun accept(now: Long = System.currentTimeMillis()) {
         if (!configured || deleting) return
         val secret = ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         prefs.edit().putBoolean("asked", true).putBoolean("on", true).putString("secret", secret)
-            .putString("state", state).remove("outbox").apply()
+            .putLong("since", now).remove("state").remove("pastReady").remove("outbox").apply()
+        state = null
+        pastReady = 0
         on = true
         asking = false
-        add(past, now)
     }
+
+    /** Goes with purchases sent from now on. */
+    fun choose(state: String?) {
+        if (!on) return
+        prefs.edit().putString("state", state).apply()
+        this.state = state
+    }
+
+    /** How many purchases from before the yes could be shared. Later ones are already shared as they happen. */
+    fun countPast(history: List<PastPurchase>) = match(before(history)).size
+
+    fun addPast(history: List<PastPurchase>, now: Long = System.currentTimeMillis()) {
+        if (!on || pastAdded) return
+        add(before(history), now, past = true)
+        rememberPast(now + WAIT_MS)
+    }
+
+    fun undoPast(now: Long = System.currentTimeMillis()) {
+        if (!on || !canUndoPast(now)) return
+        keep(outbox().filterNot { it.optBoolean("past") })
+        rememberPast(0)
+    }
+
+    private fun rememberPast(ready: Long) {
+        prefs.edit().putLong("pastReady", ready).apply()
+        pastReady = ready
+    }
+
+    private fun before(history: List<PastPurchase>) = prefs.getLong("since", 0).let { since -> history.filter { it.at < since } }
+
+    private fun match(purchases: List<PastPurchase>) =
+        purchases.mapNotNull { buy -> products.match(buy.name)?.let { Triple(buy.trip, it, week(buy.at)) } }.distinct()
 
     fun bought(trip: String, names: List<String>, now: Long = System.currentTimeMillis()) {
         if (on) add(names.map { PastPurchase(trip, it, now) }, now)
     }
 
-    private fun add(purchases: List<PastPurchase>, now: Long) {
-        val rows = purchases.mapNotNull { buy -> products.match(buy.name)?.let { Triple(buy.trip, it, week(buy.at)) } }.distinct()
+    private fun add(purchases: List<PastPurchase>, now: Long, past: Boolean = false) {
+        val rows = match(purchases)
         if (rows.isNotEmpty()) keep(outbox() + rows.map { (trip, product, week) ->
             JSONObject().put("id", UUID.randomUUID().toString()).put("product", product).put("week", week)
-                .put("trip", trip).put("ready", now + WAIT_MS)
+                .put("trip", trip).put("ready", now + WAIT_MS).put("past", past)
         })
     }
 
@@ -148,16 +194,26 @@ internal class Sharing(
 
     fun dropUnsent() = prefs.edit().remove("outbox").apply()
 
-    /** Stops now. What was sent is deleted from the server, retrying each time the app opens until it answers. */
-    fun stop() {
+    /**
+     * Stops now. What was sent is deleted from the server, retrying each time the app opens until it answers.
+     * An undoable stop waits for the next flush before deleting.
+     */
+    fun stop(undoable: Boolean = false) {
         if (!on) return
+        held = if (undoable) prefs.getString("outbox", "[]") else null
         on = false
-        val sent = prefs.getBoolean("sent", false)
-        val edit = prefs.edit().putBoolean("on", false).remove("outbox").putBoolean("deleting", sent)
-        if (!sent) edit.remove("secret").remove("state")
-        edit.apply()
-        deleting = sent
-        flush()
+        deleting = true
+        deleteFailed = false
+        prefs.edit().putBoolean("on", false).putBoolean("deleting", true).remove("outbox").apply()
+        if (!undoable) flush()
+    }
+
+    fun undoStop() {
+        val outbox = held ?: return
+        held = null
+        prefs.edit().putBoolean("on", true).remove("deleting").putString("outbox", outbox).apply()
+        deleting = false
+        on = true
     }
 
     fun flush(now: Long = System.currentTimeMillis()) {
@@ -186,13 +242,25 @@ internal class Sharing(
     }
 
     private fun forget(server: SharingServer) {
+        held = null
+        if (!prefs.getBoolean("sent", false)) return forgotten()
+        if (forgetting) return
+        forgetting = true
+        deleteFailed = false
         val body = JSONObject().put("secret", prefs.getString("secret", null))
         network.execute {
-            if (runCatching { server.call("forget_purchases", body) }.isSuccess) main.post {
-                if (!deleting) return@post
-                prefs.edit().remove("deleting").remove("sent").remove("secret").remove("state").apply()
-                deleting = false
+            val result = runCatching { server.call("forget_purchases", body) }
+            main.post {
+                forgetting = false
+                if (result.isSuccess) forgotten() else deleteFailed = true
             }
         }
+    }
+
+    private fun forgotten() {
+        prefs.edit().remove("deleting").remove("sent").remove("secret").remove("since").remove("state").remove("pastReady").apply()
+        state = null
+        pastReady = 0
+        deleting = false
     }
 }

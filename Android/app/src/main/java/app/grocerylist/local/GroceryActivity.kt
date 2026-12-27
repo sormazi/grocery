@@ -359,11 +359,16 @@ class GroceryActivity : ComponentActivity() {
         sharing.offer()
     }
 
-    internal fun startSharing(state: String?, past: Boolean) {
-        if (!past) return sharing.accept(state, emptyList())
+    internal fun declineSharing() {
+        sharing.decline()
+        status = "not sharing purchases. you can turn it on in settings."
+    }
+
+    /** Purchases saved in the personal list, for someone who shares and may want to add them. */
+    internal fun loadPastPurchases(done: (List<PastPurchase>) -> Unit) {
         Memory.queue.execute {
             val history = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.pastPurchases() } }
-            runOnUiThread { sharing.accept(state, history.getOrDefault(emptyList())) }
+            runOnUiThread { if (!isDestroyed) done(history.getOrDefault(emptyList())) }
         }
     }
 
