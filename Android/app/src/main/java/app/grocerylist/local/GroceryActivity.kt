@@ -24,6 +24,7 @@ import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
@@ -158,7 +159,9 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
+        val black = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(black, black)
         val pictured = ListHandoff.shot != null
         ListHandoff.shot?.let { if (it.width == resources.displayMetrics.widthPixels) window.setBackgroundDrawable(BitmapDrawable(resources, it)) }
         ListHandoff.shot = null
