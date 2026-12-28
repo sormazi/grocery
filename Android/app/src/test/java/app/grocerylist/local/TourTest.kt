@@ -176,6 +176,44 @@ class TourTest {
         heading(1, Lesson.entries.size, Lesson.Add)
     }
 
+    /** Closing it used to crash: the list read the step it was on after there was none. */
+    @Test fun itClosesFromEveryStep() {
+        allowAll()
+        listOf(emptyList(), listOf(Item("milk"))).forEach { items ->
+            Lesson.entries.indices.forEach { step ->
+                ui.edit().clear().commit()
+                open(items = items)
+                repeat(step) { tap("next") }
+                tap(if (step == Lesson.entries.lastIndex) "done" else "skip")
+                screen.onNodeWithText("${step + 1}/", substring = true).assertDoesNotExist()
+                screen.onNode(hasSetTextAction()).assertIsDisplayed()
+                close()
+            }
+            // The phone's own back on the first step.
+            ui.edit().clear().commit()
+            open()
+            app.runOnUiThread { app.onBackPressedDispatcher.onBackPressed() }
+            screen.waitForIdle()
+            screen.onNodeWithText("skip").assertDoesNotExist()
+            assertFalse(app.isFinishing)
+            close()
+        }
+    }
+
+    /** About what is left of a 320 dp phone above its keyboard. */
+    @Test @Config(qualifiers = "w320dp-h320dp-mdpi", fontScale = 1.5f)
+    fun theBoxStaysInViewWhileTypingOnASmallScreen() {
+        allowAll()
+        ui.edit().onboarded().commit()
+        open()
+        screen.onNodeWithText("used grocery before?").assertExists()
+        screen.onNode(hasSetTextAction()).performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        val box = screen.onNode(hasSetTextAction()).fetchSemanticsNode()
+        assertTrue("${box.boundsInRoot}", box.positionInRoot.y + box.size.height <= screen.onRoot().fetchSemanticsNode().size.height)
+    }
+
     @Test fun anInviteWaitsForTheSetupAndTheTutorial() {
         open(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("grocerylist://join/36b3e1ae-0229-4139-911d-65b1d4c43555")))
         screen.onNodeWithText("join list?").assertDoesNotExist()

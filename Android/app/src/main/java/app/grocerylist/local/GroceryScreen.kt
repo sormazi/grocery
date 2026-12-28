@@ -323,7 +323,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                     val said = when {
-                        tour || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
+                        // On a small screen with large text it would push the box being typed in behind the keyboard.
+                        tour || typing || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
                         restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && !app.cloud.on -> Notice.Restore
                         app.historyNotice && app.stock.isNotEmpty() -> Notice.History
                         app.sharing.asking -> Notice.Sharing
@@ -549,7 +550,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
 /** The one thing the app may say above the list. The first that applies wins, and only one is shown per visit. */
 private enum class Notice(val text: String, val action: String) {
     Restore("used grocery before?", "restore"),
-    History("list history stays on this phone to spot restocks.", "ok"),
+    History("grocery uses your list history to spot restocks.", "ok"),
     Sharing("share purchases for research? optional.", "details"),
     Backup("back up your list?", "set up")
 }
