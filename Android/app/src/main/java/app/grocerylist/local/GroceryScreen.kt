@@ -352,6 +352,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     val said = when {
                         // On a small screen with large text it would push the box being typed in behind the keyboard.
+                        // In the store the list needs the room, and nothing else is worth saying.
+                        checked.isNotEmpty() -> null
                         tour || typing || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
                         restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && (!app.cloud.on || app.cloud.older) -> Notice.Restore
                         app.cloud.needsPhrase -> Notice.Phrase
