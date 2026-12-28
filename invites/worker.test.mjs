@@ -42,6 +42,15 @@ test('passes on a look or a check, and nothing malformed', async () => {
   assert.equal(calls.length, 2)
   assert.equal((await ask(`/grocery/join/${code}/list`)).status, 405)
 })
+test('passes on a new item or its removal, one at a time', async () => {
+  await post({item:op, name:'chips', op})
+  await post({item:op, remove:true, op})
+  assert.deepEqual(calls.map(c => c.body), [{link:code, known:-1, item:op, change:op, name:'chips'}, {link:code, known:-1, item:op, change:op, remove:true}])
+  for (const bad of [{item:op, name:'', op}, {item:op, name:'x'.repeat(101), op}, {item:op, name:'a\nb', op}, {item:'a', name:'chips', op}, {item:op, name:'chips'},
+    {item:op, name:'chips', done:true, op}, {item:op, name:'chips', remove:true, op}, {item:op, name:5, done:true, op}, {item:op, remove:'yes', op}, {item:op, op}])
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad))
+  assert.equal(calls.length, 2)
+})
 test('says why it failed', async () => {
   answer = () => Response.json(null)
   assert.equal((await post({})).status, 410)

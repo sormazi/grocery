@@ -94,6 +94,16 @@ class UiLogicTest {
         }
     }
 
+    @Test fun aSharedInviteSaysWhichListAndCanBePastedWhole() {
+        val id = "9b996031-f933-4ec1-876d-292b5f373302"
+        assertEquals("\"friday party\" on grocery. see it and add to it, no app needed:\n$INVITE_URL$id", inviteText(id, "friday party", true))
+        assertFalse("a link from an older server can't add", "add" in inviteText(id, "home", false).substringBefore("\n"))
+        for (after in listOf("", " see you there", "\nthanks")) assertEquals(id, parseInviteInput(inviteText(id, "home", true) + after))
+        assertEquals("pasted into one line", id, parseInviteInput(inviteText(id, "home", true).replace("\n", "")))
+        assertNull(parseInviteInput("see ${INVITE_URL}nothing"))
+        assertEquals("this list is full. it has 50 members.", friendlyMessage("list full"))
+    }
+
     @Test fun emailValidationAndFriendlyMessages() {
         assertTrue(emailLooksValid("person@example.com"))
         assertTrue(emailLooksValid(" person+list@example.co.uk "))

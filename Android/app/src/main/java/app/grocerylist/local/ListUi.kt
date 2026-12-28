@@ -91,6 +91,7 @@ internal fun friendlyMessage(message: String): String = when (message) {
     "sync pending changes first" -> "changes are still syncing. try again in a moment."
     "remove members first", "remove other members first" -> "remove other members first."
     "invite expired or already used" -> "invite expired. ask for a new one."
+    "list full" -> "this list is full. it has 50 members."
     "invalid invitation" -> "that invite isn't valid. ask for a new one."
     "invalid or expired sign-in link or code" -> "wrong or expired code. try again or resend."
     "copy the sign-in link from your grocery email" -> "paste the whole link from the email."
@@ -297,7 +298,8 @@ internal fun ListSheet(
 
             if (active.id != null && ownsActive && !showCreate) {
                 NoticeButton("invite", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
-                Note("anyone with the link can open this list and check things off, for 24 hours or until someone joins.", quiet = true)
+                Note("anyone with the link can see this list and add to it until you turn it off. if they join, they also see its home and history.", quiet = true)
+                if (household.linkOn) TextButton(enabled = !household.busy, onClick = { confirm = "link" }) { Text("> turn off link") }
             }
             if (household.configured) {
                 if (showCreate) {
@@ -339,7 +341,7 @@ internal fun ListSheet(
         AppDialog(
             onDismissRequest = { removing = "" },
             title = { Text("remove ${name.ifBlank { "member" }}?") },
-            text = { Text("they lose access to this list. its items stay.") },
+            text = { Text("they lose access to this list. its items stay." + if (household.linkOn) " the invite link turns off too." else "") },
             confirmButton = {
                 TextButton(enabled = !household.busy, onClick = {
                     removing = ""
@@ -350,7 +352,18 @@ internal fun ListSheet(
         )
     }
 
-    if (confirm.isNotBlank()) {
+    if (confirm == "link") AppDialog(
+        onDismissRequest = { confirm = "" },
+        title = { Text("turn off link?") },
+        text = { Text("this link stops working for good. members stay, and you can make a new link.") },
+        confirmButton = {
+            TextButton(enabled = !household.busy, onClick = {
+                confirm = ""
+                household.run("uninvite")
+            }) { Text("turn off") }
+        },
+        dismissButton = { TextButton(onClick = { confirm = "" }) { Text("cancel") } }
+    ) else if (confirm.isNotBlank()) {
         val deleting = confirm == "delete"
         AppDialog(
             onDismissRequest = { confirm = "" },
