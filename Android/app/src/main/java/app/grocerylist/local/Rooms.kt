@@ -471,6 +471,11 @@ private val describing by lazy { words("""
 private fun telling(word: String) = word.length > 2 && word.none(Char::isDigit) && word !in describing
 
 internal fun nameWords(name: String) = words(name)
+internal fun stemmed(name: String) = words(name).joinToString(" ") { stem(it) }
+/** "7 up" and "3 musketeers": a name we know that starts with its number. */
+internal fun startsWithKnownNumber(name: String) = words(name).let { all -> all.firstOrNull()?.any(Char::isDigit) == true && startsKnown(all, 1) }
+internal fun startsWithKnownPair(name: String) = startsKnown(words(name), 2)
+private fun startsKnown(all: List<String>, least: Int) = (least..minOf(LONGEST, all.size)).any { all.subList(0, it).key() in index }
 /** Which word the first product we know starts at, or null. Spelling slips don't count. */
 internal fun productAt(name: String): Int? = words(name).let { all ->
     all.indices.firstOrNull { start -> (1..minOf(LONGEST, all.size - start)).any { all.subList(start, start + it).key() in index } }

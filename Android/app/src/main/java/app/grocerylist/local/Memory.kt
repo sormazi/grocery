@@ -60,14 +60,15 @@ internal class Memory(private val context: Context, private val file:String = ac
     /** From what was bought in this list. Purchases copied in from a personal list don't count. */
     fun suggestions(open: Set<String>, now: Long, started: Long, elsewhere: Set<String> = readableDatabase.copied().sales): List<Nudge> {
         val history = mutableMapOf<String, Pattern>()
-        val home = readableDatabase.inventory().withoutChat().map(Stock::name).toSet()
+        val listed = open.mapTo(HashSet(), ::productKey)
+        val home = readableDatabase.inventory().withoutChat().map(Stock::name).filterNot { productKey(it) in listed }.toSet()
         readableDatabase.rawQuery("""SELECT s.name,e.action,e.at_ms,e.trip_id||':'||s.id FROM events e JOIN stock s ON e.stock_id=s.id
             WHERE e.action='purchase'
             UNION ALL SELECT name,action,at_ms,NULL FROM events WHERE action IN ('dismiss','undo','accept','shown')
             ORDER BY at_ms""", null).use { rows ->
             while (rows.moveToNext()) {
                 val name = rows.getString(0)
-                if (name in open || name !in home || rows.getString(3) in elsewhere) continue
+                if (name !in home || rows.getString(3) in elsewhere) continue
                 val pattern = history.getOrPut(name) { Pattern() }
                 val time = rows.getLong(2)
                 when (rows.getString(1)) {

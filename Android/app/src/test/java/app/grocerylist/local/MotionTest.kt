@@ -127,8 +127,7 @@ class MotionTest {
         screen.waitForIdle()
         screen.onNodeWithText("all checked off", substring = true).assertIsDisplayed()
         until { !app.inventoryBusy }
-        screen.onNodeWithText("> purchased (3)").performClick()
-        screen.onNodeWithText("confirm purchases").performClick()
+        screen.onNodeWithText("done shopping").performClick()
         screen.waitForIdle()
         screen.onNodeWithText("3 items moved home.").assertIsDisplayed()
         screen.onNodeWithText("nothing here yet", substring = true).assertIsDisplayed()
@@ -148,13 +147,11 @@ class MotionTest {
         screen.onNodeWithText("> purchased (2)").performClick()
         screen.waitForIdle()
         screen.onNodeWithText("v purchased (2)").assertIsDisplayed()
-        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
         screen.onNodeWithContentDescription("Uncheck milk").assertIsDisplayed()
         screen.onNodeWithContentDescription("Uncheck eggs").assertIsDisplayed()
         screen.onNodeWithText("v purchased (2)").performClick()
         screen.waitForIdle()
         screen.onNodeWithText("> purchased (2)").assertIsDisplayed()
-        screen.onNodeWithText("confirm purchases").assertDoesNotExist()
     }
 
     @Test fun openingManyPurchasedStopsWithTheirHeadingAtTheTop() {
@@ -165,7 +162,6 @@ class MotionTest {
         screen.onNodeWithText("> purchased (20)").performClick()
         screen.waitForIdle()
         screen.onNodeWithText("v purchased (20)").assertIsDisplayed()
-        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
         screen.onNodeWithText("tea").assertIsNotDisplayed()
     }
 

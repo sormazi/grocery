@@ -265,6 +265,12 @@ class TourTest {
         ready(Item("milk"))
         when (lesson) {
             Lesson.Add -> {
+                Fixture.open { _, db -> db.putStock(Stock("s1", "yogurt", "kitchen", "have")) }
+                close()
+                open()
+                screen.onNode(hasSetTextAction()).performTextInput("yo")
+                tap("yogurt")
+                until { app.items.any { it.name == "yogurt" } }
                 screen.onNode(hasSetTextAction()).performTextInput("bread")
                 screen.onNodeWithContentDescription("Add item").performClick()
                 until { app.items.any { it.name == "bread" } }
@@ -275,8 +281,8 @@ class TourTest {
             Lesson.Check -> {
                 screen.onNodeWithContentDescription("Check milk").performClick()
                 until { app.items.single().done }
-                tap("> purchased (1)")
-                screen.onNodeWithText("confirm purchases").assertHasClickAction()
+                tap("done shopping")
+                until { app.items.isEmpty() }
             }
             Lesson.Lists -> {
                 screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()

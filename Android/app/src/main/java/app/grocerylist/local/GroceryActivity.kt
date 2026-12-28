@@ -258,6 +258,7 @@ class GroceryActivity : ComponentActivity() {
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
         Memory.queue.execute {
             val initial = data.items
+            guess(initial)
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial
@@ -342,12 +343,14 @@ class GroceryActivity : ComponentActivity() {
             val latest=revision
             Memory.queue.execute {
                 val fresh=data.items
+                guess(fresh)
                 runOnUiThread { if (!isDestroyed) remote(fresh,latest) }
             }
             return
         }
         items=value
         trip=null
+        replaced=replaced.filter { old -> value.any { it.id==old.id } }
         canUndo=value.any { it.id in addedIds }
         refreshMemory()
     }
@@ -433,6 +436,11 @@ class GroceryActivity : ComponentActivity() {
 
     internal var stock by mutableStateOf(emptyList<Stock>())
         private set
+    /** Guessed rooms by item name. Filled away from the screen, because a name nobody knows takes a moment. */
+    private val guesses = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun guess(rows: List<Item>) = rows.forEach { row -> guesses.getOrPut(row.name) { roomFor(row.name) } }
+    /** Where an item is kept at home, or most likely will be. */
+    internal fun roomOf(name: String) = stock.of(name)?.room ?: guesses.getOrPut(name) { roomFor(name) }
     /** Ids of home items copied in from a personal list and not used in this one yet. */
     internal var copied by mutableStateOf(emptySet<String>())
         private set
@@ -515,6 +523,8 @@ class GroceryActivity : ComponentActivity() {
         removedStock = null
         val chat = chatIn(items.map { normalized(it.name) })
         val count = items.count { it.done && normalized(it.name) !in chat }
+        checkedId = null
+        replaced = emptyList()
         moved = when (count) { 0 -> "cleared."; 1 -> "1 item moved home."; else -> "$count items moved home." }
         saveBusy = true
         items = items.filterNot(Item::done)
@@ -567,7 +577,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun restock(name: String) {
-        if (items.none { normalized(it.name) == name }) addNames(listOf(name), "home")
+        if (items.none { sameProduct(it.name, name) }) addNames(listOf(name), "home")
     }
 
     private val impressions = mutableSetOf<String>()
@@ -575,7 +585,7 @@ class GroceryActivity : ComponentActivity() {
     internal fun feedback(rows: List<Nudge>, action: String) {
         val names = rows.filter { it in suggestions }.map { it.name }.distinct()
             .filter { action != "shown" || impressions.add(it) }
-            .filter { name -> items.none { normalized(it.name) == name } }
+            .filter { name -> items.none { sameProduct(it.name, name) } }
         if (names.isEmpty()) return
         if (action != "shown") suggestions = suggestions.filterNot { it.name in names }
         if (action == "accept") addNames(names, "suggestion")
@@ -598,13 +608,39 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun addNames(names: List<String>, source: String) {
-        val added = names.map { Item(it) }
-        if (added.isEmpty()) return
-        val changes = added.map { Change(it, "add", source) }.toMutableList()
+        if (names.isEmpty()) return
+        val added = mutableListOf<Item>()
+        val list = items.toMutableList()
+        val before = mutableListOf<Item>()
+        val changes = mutableListOf<Change>()
+        val repeats = mutableListOf<String>()
+        for (name in names) {
+            // Talk can repeat itself, and what is in the cart already can be wanted again.
+            fun same(row: Item) = !row.done && !isChat(name) && sameProduct(row.name, name)
+            val new = added.indexOfFirst(::same)
+            val here = list.indexOfFirst(::same)
+            // The latest amount counts. No amount leaves the one that is there.
+            val counts = productName(name) != normalized(name)
+            when {
+                new >= 0 -> if (counts) added[new] = added[new].copy(name = name)
+                here < 0 -> added += Item(name)
+                counts && normalized(list[here].name) != normalized(name) -> {
+                    val old = list[here]
+                    if (before.none { it.id == old.id }) before += old
+                    list[here] = old.copy(name = name)
+                    changes += Change(list[here], "edit", source, old.name)
+                }
+                else -> repeats += list[here].name
+            }
+        }
+        changes.addAll(0, added.map { Change(it, "add", source) })
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
-        addedIds = added.map(Item::id).toSet()
-        update(added + items, changes)
+        if (changes.isNotEmpty()) update(added + list, changes, added.map(Item::id).toSet(), before)
         status = ""
+        val now = before.singleOrNull()?.let { old -> list.first { it.id == old.id }.name }
+        if (repeats.size == 1) say("${repeats[0]} is already on your list.")
+        else if (repeats.isNotEmpty()) say("${repeats.size} are already on your list.")
+        else if (now != null && added.isEmpty()) say("changed to $now.")
     }
 
     internal fun undo() {
@@ -620,9 +656,13 @@ class GroceryActivity : ComponentActivity() {
             return
         }
         deleted?.let { (index, item) -> return putBack(index, item) }
+        checkedNow?.let { return toggle(it) }
         val removed = items.filter { it.id in addedIds }
-        update(items - removed.toSet(), removed.map { Change(it, "undo", "manual") })
-        addedIds = emptySet()
+        val back = replaced.associateBy(Item::id)
+        // Someone may have checked it off on another phone meanwhile. Only the words go back.
+        update((items - removed.toSet()).map { row -> back[row.id]?.let { row.copy(name = it.name) } ?: row },
+            removed.map { Change(it, "undo", "manual") } +
+                items.mapNotNull { row -> back[row.id]?.let { Change(row.copy(name = it.name), "edit", "manual", row.name) } })
     }
 
     internal fun toggle(item: Item) {
@@ -630,7 +670,13 @@ class GroceryActivity : ComponentActivity() {
         val changed = item.copy(done = !item.done)
         update(items.map { if (it == item) changed else it },
             listOf(Change(changed, if (changed.done) "check" else "uncheck", "manual")))
+        if (changed.done) checkedId = changed.id
     }
+    /** The item checked last, until something else changes. */
+    private var checkedId by mutableStateOf<String?>(null)
+    private val checkedNow get() = checkedId?.let { id -> items.find { it.id == id && it.done } }
+    /** Items as they were before the last change of words. */
+    private var replaced by mutableStateOf(emptyList<Item>())
 
     /** The item deleted last and where it was, until something else changes. */
     private var deleted by mutableStateOf<Pair<Int, Item>?>(null)
@@ -639,7 +685,9 @@ class GroceryActivity : ComponentActivity() {
     internal val undoLabel get() = when {
         trip != null -> "undo purchase"
         deleted != null -> "undo delete"
+        checkedNow != null -> "undo check"
         canUndo -> "undo add"
+        replaced.isNotEmpty() -> "undo change"
         else -> null
     }
     internal val removedHome get() = removedStock?.takeIf { gone -> stock.none { it.name == gone.name } }
@@ -672,11 +720,15 @@ class GroceryActivity : ComponentActivity() {
         val clean = normalized(name)
         if (clean.isEmpty() || clean == normalized(item.name) || item !in items) return
         val changed = item.copy(name = clean)
-        update(items.map { if (it == item) changed else it }, listOf(Change(changed, "edit", "manual", item.name)))
+        update(items.map { if (it == item) changed else it }, listOf(Change(changed, "edit", "manual", item.name)), before = listOf(item))
     }
 
-    private fun update(value: List<Item>, changes: List<Change>) {
+    /** [added] and [before] are what undo takes away and brings back. Undo is only ever about the last change. */
+    private fun update(value: List<Item>, changes: List<Change>, added: Set<String> = emptySet(), before: List<Item> = emptyList()) {
         val shown = items.map(Item::id).toSet()
+        addedIds = added
+        replaced = before
+        checkedId = null
         trip = null
         deleted = null
         moved = ""
@@ -712,7 +764,7 @@ class GroceryActivity : ComponentActivity() {
     internal fun reviewItem(name: String, accept: Boolean) {
         if (name !in review) return
         review = review - name
-        if (accept && items.none { !it.done && normalized(it.name) == name }) addNames(listOf(name), "voice_review")
+        if (accept) addNames(listOf(name), "voice_review")
     }
 
     internal fun dictate() {
