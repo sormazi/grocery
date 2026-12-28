@@ -6,7 +6,7 @@ package app.grocerylist.local
 
 private fun set(words: String) = words.trim().split(Regex("\\s+")).toSet()
 
-private val laughs = Regex("(a*h+a+)+h*|(he){2,}|lo+l+|lmf?ao+|rofl|omg|wtf|idk|btw|brb|tbh|smh|ngl")
+private val laughs = Regex("a?(ha+){2,}h?|(he){2,}|lo+l+|lmf?ao+|rofl|omg|wtf|idk|btw|brb|tbh|smh|ngl")
 /** A line made only of these is talk. Drawn-out spellings ("yesss", "sooo") are shortened first. */
 private val smallTalk = set("""
     ok okay k kk yes yeah yea yep yup ya no nope nah sure fine cool nice great awesome amazing perfect good bad love true same wow yay ugh oh ooh ah aw hmm hm huh
@@ -38,7 +38,7 @@ private val wanted = Regex("\\b(need|get|grab|buy|pick ?up|bring|out of|low on|f
 private val errand = Regex("\\b(need|want|going|have) to (?!(get|buy|grab|pick|order|restock)\\b)")
 /** After these the words are about the item: "the oolong i like". */
 private val likings = set("like want love need use drink eat get always")
-private val smiley = Regex("[:;]-?[)(dp]+(?![a-z])")
+private val smiley = Regex("[;:]-?[)(dp]+(?![a-z])")
 /** "milk if they have it" is an item with a note. */
 private val notes = set("if unless whatever whichever or")
 /** Paper goods are named after what they say: "thank you cards", "good luck balloon". */
