@@ -26,14 +26,15 @@ function privacy(who, email, date) {
 <p>Grocery is a shopping list app for Android. It is run by ${who} (“we”). This policy explains what the app stores, what leaves your phone, who receives it and how to delete it.</p>
 <nav><a href="/grocery/delete-account">&gt; delete your account</a></nav>
 <h2>In short</h2>${list([
-  'Your personal list stays on your phone unless you turn on online backup, and you can use it without an account.',
-  'Shared lists are stored on our server so that members can sync. We can read them.',
+  'You can use your personal list without an account, and it then stays on your phone.',
+  'Daily online backup is preselected when you sign in. It saves all your lists to our server, and you can switch it off.',
+  'Shared lists are stored on our server so that members can sync. We can read them. Anyone with an invite link can see the list.',
   'The app has no ads and no advertising trackers.',
   'We do not sell your personal information.',
   'Sharing your purchases for research is off unless you turn it on.'])}
 <h2>What stays on your phone</h2>
 <p>Your personal list, home items and purchase history are stored on your phone, along with your saved stores, reminders and settings. We do not receive them unless you use one of the features below.</p>
-<p>If you export a backup file, the app creates a file locked with your recovery phrase. You choose where to keep it. We never receive the file or the phrase, so we cannot recover either one.</p>
+<p>If you export a backup file, the app creates a file locked with your recovery phrase. It holds your personal list, home items, history, saved stores and a copy of your shared lists. You choose where to keep it. We never receive the file or the phrase, so we cannot recover either one.</p>
 <p>If you copy your personal list into a shared list, the copy is treated as shared list data.</p>
 <h2>Accounts and shared lists</h2>
 <p>You need an account only for shared lists and online backup. For your account and shared lists, we store:</p>${list([
@@ -42,12 +43,19 @@ function privacy(who, email, date) {
   'list items, home inventory and confirmed purchases, including who made each change and when',
   'the history of those changes, including items that were later removed'])}
 <p>Other members can see all of this list data. They also see the part of your email address before the @, whether you have the list open and when you last changed it. Someone who joins later can see earlier activity.</p>
-<p>Anyone with an invite link can also open the list in a web browser and check items off, for 24 hours or until someone joins with that link or a new link is made.</p>
+<p>The owner of a list can invite people with a link. Anyone who has the link can open the list in a web browser without an account. They can see its name and items, check items off, add items and remove items that were added from a browser. These changes are stored without a name. Anyone with the link can also join in the app, up to 50 members, and then sees everything other members see.</p>
+<p>The link works until the owner turns it off, removes a member or deletes the list, so share it only with people you trust. Links made by older versions of the app work for 24 hours, or until someone joins or a new link is made, and cannot be used to add items in a browser.</p>
 <p>The people who run Grocery can read shared list data. We use it to run and fix the service.</p>
 <h2>Online backup</h2>
-<p>This is off unless you turn it on. If you do, the app saves a copy of your personal list, home items, history and saved stores, including the stores’ locations, to our server with your account. It does not include shared lists, voice recordings, reminders or settings.</p>
-<p>The people who run Grocery can read these copies unless you add a recovery phrase. With a phrase, your phone encrypts each copy before sending it, and we cannot read it or recover a lost phrase. We use backups only to restore your data, not for purchase sharing.</p>
-<p>We keep up to three daily copies for each of the last three phones or installs that saved one. Turning backup off or signing out stops new copies but keeps the saved ones. Choose “delete backups” in settings to delete them all. If you erase your history, the older copies are deleted the next time a backup is saved.</p>
+<p>Daily backup is preselected when you sign in. You can switch it off before you sign in, or later in settings. If you were already signed in before we added it, it stays off until you turn it on. Restoring a backup also turns it on, unless you switch that off first.</p>
+<p>While it is on, the app saves these to our server with your account:</p>${list([
+  'your personal list, home items and history',
+  'your saved stores and their locations',
+  'a copy of every shared list you are in: its name, items, home items and purchases, including what other members added, but not who the members are'])}
+<p>It does not include voice recordings, reminders, settings or purchase sharing choices. The app saves once a day, even when it is closed, and after you leave it if something changed. The daily backup stops if you do not open the app for 7 days.</p>
+<p>You can add a recovery phrase. Your phone then encrypts each new copy before sending it, and we cannot read it or recover a lost phrase. Without a phrase, copies are not encrypted this way, and the people who run Grocery can read them. We use backups only to restore your data, not for purchase sharing.</p>
+<p>We keep up to three daily copies for each of the last three phones or installs that saved one. Turning backup off or signing out stops new copies but keeps the saved ones. Choose “delete backups” in settings to delete them all. If you erase your history or change your phrase, the older copies are deleted the next time a backup is saved.</p>
+<p>If you leave a shared list or it is deleted, copies of it stay in older backups, yours and other members’, until newer copies replace them or the person deletes them.</p>
 <h2>Notifications</h2>
 <p>Store reminders are created on your phone. If you allow notifications and use a shared list, we also notify you when another member changes it. For this we store an address for your phone, provided by Google’s Firebase Cloud Messaging, with your account.</p>
 <p>Each notification passes through Google. It contains the list name, the item names and the part of the other member’s email address before the @. You can turn these notifications off for each list or in Android settings. Signing out tells our server to stop sending them to that phone.</p>
@@ -56,7 +64,7 @@ function privacy(who, email, date) {
 <p>Google may use the recording to improve its products, and its human reviewers may process it. Please do not say anything personal or sensitive when you use the mic button.</p>
 <p>If our voice service is unavailable, or you do not allow the microphone, the app opens your phone’s own dictation service. That service has its own privacy policy, and we do not receive the recording.</p>
 <h2>Location and stores</h2>
-<p>Location is optional. The app uses it in these ways:</p>${pairs([
+<p>Location is optional. The app asks for it when you first open it, and the rest of the app works if you say no. It is used in these ways:</p>${pairs([
   ['Store reminders', 'Your phone checks whether you have arrived at a store you saved, even when the app is closed. Google Play services on your phone does this. We do not receive your location for this.'],
   ['Finding a store', 'When you tap to find stores, the app sends a location to Photon, a map search service run by komoot. The location is your own or the area you typed, rounded to about 100 meters. Your items are not sent.'],
   ['Looking up an address', 'When you type an address, city or ZIP code, the app sends it to your phone’s address lookup service, usually provided by Google.'],
@@ -81,7 +89,8 @@ function privacy(who, email, date) {
 <p>We may also disclose information if the law requires it. If Grocery changes hands, your information may move to the new owner under this policy, and we will tell you first.</p>
 <h2>How long we keep information</h2>${pairs([
   ['Account', 'Until you delete it.'],
-  ['Shared lists and their history', 'Until the list is deleted.'],
+  ['Shared lists and their history', 'Until the list is deleted. Copies can stay longer in members’ online backups.'],
+  ['Invite links', 'Until the owner turns them off, removes a member or deletes the list. Links from older app versions end after 24 hours.'],
   ['Online backups', 'Until you delete them or your account, or newer copies replace them.'],
   ['Notification address', 'Until you sign out, delete your account, or a notification fails because the app was uninstalled.'],
   ['Individual shared purchases', 'Until you stop and delete, or 24 months pass.'],
@@ -116,11 +125,12 @@ const deletion = (who, email) => page('delete your account', `
 <h2>What is deleted</h2>${list([
   'your account and email address',
   'the lists you own, with their items, home inventory and history',
-  'your online backups',
+  'your online backups, including their copies of shared lists',
   'the address used to send notifications to your phone',
   'purchases you shared for research, if you delete the account in the app'])}
 <h2>What is kept</h2>${list([
   'Changes you made on other people’s lists stay on those lists, marked with a random ID instead of your name or email.',
+  'If you shared a list, copies of it can stay in other members’ online backups until newer copies replace them or they delete them.',
   'Purchases you shared are not linked to your email, so we cannot find them from a request. Use “stop and delete” under purchase sharing in the app before you uninstall it. Otherwise they are deleted after 24 months.',
   'Totals already made from groups of 20 or more people stay.',
   'An ID for the app on your phone and a count of its requests, used to prevent abuse. It is not linked to your account.',

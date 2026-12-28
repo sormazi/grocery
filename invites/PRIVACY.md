@@ -6,6 +6,8 @@
 - Have a privacy lawyer read the text.
 - Voice: the text describes Gemini's free plan. After moving to a paid plan, say that Google does not use recordings to improve its products.
 - Remove online backup or purchase sharing from both pages if that feature is still off.
+- Invite links: the text describes group links (`../supabase/group/schema.sql`). If that is undone, go back to links for one person and 24 hours.
+- Invite previews: if links start to show the sender's name or the list's name in chat apps, say so before that goes live. The policy does not mention it.
 - Purchase sharing: the 24 months are true only with the scheduled job in `../sharing/README.md`.
 - If store detection moves to Google Places, say that Google receives the rounded location.
 - "Within 30 days" on the deletion page is a promise. Someone has to read that inbox.
@@ -22,4 +24,4 @@ Each command takes effect right away, and the pages appear after the last one. T
 To take the pages down: `npx wrangler secret delete POLICY_DATE`.
 
 ## Deleting an account from an email
-Check that the message came from the account's own address. If the person owns lists with other members, tell them those lists go too. Then delete the user under Authentication in the main Supabase project, and reply.
+Check that the message came from the account's own address. If the person owns lists with other members, tell them those lists go too. Their online backups go with the account. Then delete the user under Authentication in the main Supabase project, and reply.
