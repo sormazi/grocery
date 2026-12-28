@@ -58,3 +58,26 @@ test('shows only the code until the list is connected', async () => {
   assert.doesNotMatch(page.headers.get('Content-Security-Policy'), /script-src/)
   assert.equal((await ask(`/grocery/join/${code}/list`, {method:'POST', body:'{}'}, {})).status, 405)
 })
+
+const policy = {POLICY_OPERATOR:'Example <Name>', POLICY_EMAIL:'privacy@example.com', POLICY_DATE:'January 1, 2027'}
+const pages = ['/grocery/privacy', '/grocery/delete-account']
+test('the policy pages stay unpublished until every detail is set', async () => {
+  for (const path of pages) {
+    assert.equal((await ask(path)).status, 404)
+    for (const name in policy) assert.equal((await ask(path, {}, {...policy, [name]:' '})).status, 404, name)
+    const page = await ask(path, {}, policy), text = await page.text()
+    assert.equal(page.status, 200)
+    assert.equal(page.headers.get('X-Robots-Tag'), null)
+    assert.doesNotMatch(page.headers.get('Content-Security-Policy'), /script-src/)
+    assert.ok(text.includes('Example &#60;Name&#62;') && text.includes('mailto:privacy@example.com'))
+    assert.doesNotMatch(text, /undefined|\[[A-Z ]+\]/)
+    assert.equal(calls.length, 0)
+  }
+  assert.ok((await (await ask(pages[0], {}, policy)).text()).includes('Effective January 1, 2027'))
+})
+test('each policy page links to the other', async () => {
+  for (const [i, path] of pages.entries()) assert.ok((await (await ask(path, {}, policy)).text()).includes(`href="${pages[1-i]}"`))
+})
+test('invite pages stay out of search', async () => {
+  assert.equal((await ask('/grocery/join/'+code)).headers.get('X-Robots-Tag'), 'noindex, nofollow')
+})
