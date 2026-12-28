@@ -13,7 +13,11 @@ const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime
 
 // Google's documented response shapes.
 let calls = [], reply;
-global.fetch = async (url, init) => { calls.push({ url, ...init }); return reply(); };
+global.fetch = async (url, init) => {
+  assert.notEqual(init.redirect, 'error', 'Workers refuse it');
+  calls.push({ url, ...init });
+  return reply();
+};
 const search = () => Response.json({ places: [{ id: 'ChIJ_one-1', location: { latitude: 40.73, longitude: -73.99 } }] });
 const details = () => Response.json({ displayName: { text: 'Corner Market', languageCode: 'en' },
   types: ['supermarket', 'grocery_store', 'store'], businessStatus: 'OPERATIONAL' });

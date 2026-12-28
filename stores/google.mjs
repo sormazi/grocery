@@ -13,7 +13,7 @@ export const ready = env => Boolean(env.GOOGLE_PLACES_KEY);
 
 async function call(path, key, fields, body) {
   const response = await fetch('https://places.googleapis.com/v1/' + path, {
-    method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(6000),
+    method: body ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(6000),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': fields },
     ...(body && { body: JSON.stringify(body) })
   });
