@@ -21,12 +21,15 @@ private val replies = set("""
     obviously exactly absolutely definitely np omw done
 """)
 private val openers = set("ok okay yes yeah yea yep yup nope nah sorry thanks thx ty wow haha omg ugh hmm hey aight ya alright")
+private val itDoes = set("will can should would has says works work looks")
+/** "so when are you coming" reads the same without the first word. */
+private val fillers = set("so and but also")
 private val subjects = set("i im ive ill id we weve you u youre youve youll he hes she shes they theyre theyll")
 private val verbs = set("""
     am are is was were be been do does did dont doesnt didnt cant couldnt wont wouldnt shouldnt can could should would will have has had havent got
     think thought know knew want wanna gonna going go went come coming came see saw said say tell told love like hate miss feel forgot remember hope
     leave leaving left bring bringing made make making found find get getting take took need work working live guess mean finish finished already just
-    late early home here there ready call text msg ask send pick meet talk try tried wait stop eat sleep wat r tired hungry sick lost so not never always really still also both all
+    late early home here there ready call text msg ask send pick meet talk try tried wait stop eat sleep wat r add tired hungry sick lost so not never always really still also both all
 """)
 private val contractions = set("im ive hes shes theyre youre youve youll thats whats wheres whos hows theres heres isnt arent wasnt doesnt didnt cant couldnt wouldnt")
 private val asks = set("who whos what whats wat when where wheres why how hows did does do is are was were")
@@ -34,7 +37,7 @@ private val politeAsks = set("can could will would should shall have has")
 private val asked = subjects + set("it that this there anyone anybody someone everyone everybody your my the our is are was were do does did many much time about")
 private val phrases = Regex("\\b(on my way|be right back|be there|see (you|u|ya)|(good|gn|gm) (night|morning|job|luck)|well done|miss (you|u)|love (you|u|this|it)|" +
     "running late|let me know|no (worries|problem|way|idea)|lets (go|do|eat|meet|party)|never ?mind|just kidding|call me|text me|hurry up|my bad|same here|got it|sounds good|have (a|fun)|take (care|your time)|happy birthday|(call|text|msg|tell|ask|give|send|let|keep) (me|him|her|them|us))\\b")
-private val wanted = Regex("\\b(need|get|grab|buy|pick ?up|bring|out of|low on|forget|want|add|order)\\b(?! (it|that|this|you|u|me|there|here|home|back|ready|help|some (sleep|rest)))")
+private val wanted = Regex("\\b(need|get|grab|buy|pick ?up|bring|out of|low on|forget|want|order|(can|could|would|please|pls) (you )?add)\\b(?! (it|that|this|you|u|me|there|here|home|back|ready|help|some (sleep|rest)))")
 private val errand = Regex("\\b(need|want|going|have) to (?!(get|buy|grab|pick|order|restock)\\b)")
 /** After these the words are about the item: "the oolong i like". */
 private val likings = set("like want love need use drink eat get always")
@@ -56,7 +59,8 @@ internal fun isChat(name: String): Boolean {
     if (bare.isEmpty()) return line.any { it in "?!" }
     if (bare.replace(reactions, "").isEmpty()) return true
     // "yesss" and "sooo", but "cool" and "too" as they are.
-    val words = nameWords(line).map { it.replace(drawnOut, "$1") }
+    val said = nameWords(line).map { it.replace(drawnOut, "$1") }
+    val words = said.dropWhile { it in fillers }.ifEmpty { said }
     if (words.isEmpty()) return false
     val text = words.joinToString(" ")
     if (brands.containsMatchIn(text) || printed.containsMatchIn(text)) return false
@@ -65,6 +69,7 @@ internal fun isChat(name: String): Boolean {
     val second = words.getOrNull(1)
 
     if (words.all { it in smallTalk || laughs.matches(it) } && words.any { it in replies || laughs.matches(it) }) return true
+    if (first == "it" && second in itDoes) return true
     // The product comes first and the rest is about it: "milk if they have it", "bread you like", "eggs lol".
     val talk = words.indexOfFirst { it in subjects || it in contractions }
     if (product != null && (words.any { it in notes } || product <= 1 && (talk < 0 || talk > product) &&

@@ -67,13 +67,20 @@ Never apply these mechanically.
   what happens next. Never end on an empty or ambiguous screen.
 
 ## Grocery: list first
-- The app opens on the list. No welcome, sign-in, backup or tour screen may
-  come before it. Test: a new user adds an item within five seconds.
+- The app opens on the list. Only two things come before it, once: the
+  permissions, then the tutorial over the list. No welcome, sign-in or backup
+  screen. Test: after those, a new user adds an item within five seconds.
+- The tutorial is shown to everyone, new or returning. After an update it shows
+  only the steps that are new or changed. It can be skipped and replayed.
+- A feature and its step (`Lesson` in Onboarding.kt) change together, in the
+  same pull request. TourTest fails when they no longer match.
 - Everything on the phone works without an account. Ask for sign-in only
   when someone shares, joins or backs up, then finish what they started.
 - One line above the list is the only place the app speaks first
   (`Notice` in GroceryScreen.kt): one at a time, one per visit, dismissible.
-- Ask for a permission when its feature is used, never ahead of time.
+- All permissions are asked at the start, each with what it is for. The app
+  keeps working without any of them, and says what is missing where it is used.
+- A permission is not consent to backup, purchase sharing or nearby stores.
 
 ## Grocery: words
 - Lowercase. Titles and buttons: 1–3 words. Supporting text: one short
@@ -84,8 +91,9 @@ Never apply these mechanically.
 - Never cut: what is uploaded, who can read it, background location, what
   can't be undone. Say it where the choice is made, not earlier.
 - Say "encrypted" only when a recovery phrase is set.
-- An account is not consent. Backup and purchase sharing are each their own
-  choice, off until picked.
+- Daily backup comes with signing in: preselected on the form, with what is
+  saved and who can read it, and easy to switch off. Someone already signed in
+  turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
 ## Grocery: look
 - Black, white, monospace; pixel font for headings only. Coral is for the

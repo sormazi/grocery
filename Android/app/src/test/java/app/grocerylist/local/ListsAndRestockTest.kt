@@ -54,7 +54,7 @@ class ListsAndRestockTest {
             }
             db.saveList(listOf(Item("milk"), Item("eggs")))
         }
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
         val prefs = Fixture.context.getSharedPreferences("GroceryActivity", 0)
         prefs.edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()

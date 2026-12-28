@@ -1,4 +1,4 @@
--- Online copies of one person's personal list. Kept out of migrations/ on purpose: see README.md in this folder.
+-- Online copies of one person's lists and saved stores. Kept out of migrations/ on purpose: see README.md in this folder.
 begin;
 create table public.backups (
  id uuid primary key default gen_random_uuid(),

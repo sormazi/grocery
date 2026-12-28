@@ -170,8 +170,6 @@ internal class Reminders(private val context: Context) {
         return true
     }
 
-    fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))
-
     @SuppressLint("MissingPermission")
     private fun post(tag: String, id: Int, title: String, names: List<String>): Boolean {
         if (!manager.areNotificationsEnabled() ||

@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-// Personal backup. Format and merge rules are described in BACKUP.md. Shared lists never pass through here.
+// Backup of the personal list, with copies of stores and shared lists alongside. Format and merge rules are described in BACKUP.md.
 
 internal class BackupError(val display: String) : Exception(display)
 
@@ -82,8 +82,8 @@ private const val KIND = "grocery-personal"
 private const val FORMAT = 1
 private val retiredKinds = setOf("event", "checklist", "stock")
 
-/** Online copies also carry [stores]. A backup file has none, and older versions ignore the extra key. */
-internal fun Snapshot.encode(created: Long, stores: List<Store>? = null): ByteArray = JSONObject().put("kind", KIND).put("format", FORMAT)
+/** Older versions ignore [stores] and [lists]. */
+internal fun Snapshot.encode(created: Long, stores: List<Store>? = null, lists: List<ListCopy>? = null): ByteArray = JSONObject().put("kind", KIND).put("format", FORMAT)
     .put("id", UUID.randomUUID().toString()).put("created", created)
     .put("checklist", JSONArray(checklist.map { it.json() }))
     .put("stock", JSONArray(stock.map { it.json() }))
@@ -95,6 +95,9 @@ internal fun Snapshot.encode(created: Long, stores: List<Store>? = null): ByteAr
     .put("retired", JSONArray(retired.map { JSONObject().put("kind", it.kind).put("id", it.id).put("into", it.into) }))
     .put("stores", stores?.let { rows -> JSONArray(rows.map {
         JSONObject().put("id", it.id).put("name", it.name).put("lat", it.lat).put("lon", it.lon)
+    }) })
+    .put("lists", lists?.let { rows -> JSONArray(rows.map {
+        JSONObject().put("id", it.id).put("name", it.name).put("temporary", it.temporary).put("data", JSONObject(it.data))
     }) })
     .toString().toByteArray()
 
@@ -142,6 +145,17 @@ internal fun decodeStores(content: ByteArray): List<Store> = try {
             require(store.id.isNotEmpty() && store.lat in -90.0..90.0 && store.lon in -180.0..180.0)
         }
     }
+} catch (_: Exception) { throw BackupError(DAMAGED) }
+
+/** Replays each list, so one that would fail later is rejected here. */
+internal fun decodeLists(content: ByteArray): List<ListCopy> = try {
+    JSONObject(String(content)).optJSONArray("lists")?.objects().orEmpty().map {
+        val data = it.getJSONObject("data")
+        HouseholdState().apply(JSONObject(data.toString()).put("id", "check").put("kind", "list").put("time", 0), null)
+        ListCopy(it.getString("id"), it.getString("name"), it.getBoolean("temporary"), data.toString()).also { copy ->
+            require(copy.id.isNotEmpty() && copy.name.isNotBlank())
+        }
+    }.also { rows -> require(rows.distinctBy(ListCopy::id).size == rows.size) }
 } catch (_: Exception) { throw BackupError(DAMAGED) }
 
 private const val DAMAGED = "backup file is damaged"

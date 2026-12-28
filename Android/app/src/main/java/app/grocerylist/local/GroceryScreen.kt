@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
@@ -71,42 +72,43 @@ private const val PURCHASED = "purchased"
 private const val CONFIRM = "confirm"
 private const val EMPTY = "empty"
 
-private enum class Page { List, Kitchen, Stores, Settings }
+private enum class Page { Setup, List, Kitchen, Stores, Settings }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GroceryScreen(app: GroceryActivity) {
     val context = LocalContext.current
     val uiPrefs = remember { context.getSharedPreferences("grocery_ui", Context.MODE_PRIVATE) }
-    val entry = remember { onboardingEntry(app.walkthroughSeen, uiPrefs.getBoolean("v116WhatsNewSeen", false)) }
     var typing by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
-    // The tour is only ever started from settings: a new user lands on the list itself.
-    var tourStep by rememberSaveable { mutableIntStateOf(TOUR_CLOSED) }
-    val firstVisit = rememberSaveable { entry == OnboardingEntry.Tour }
-    var showWhatsNew by rememberSaveable { mutableStateOf(entry == OnboardingEntry.WhatsNew) }
-    var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("backupNoticeSeen", false)) }
+    // Someone who tapped an alert came for the list. What they haven't seen waits for the next time they open the app.
+    val alerted = app.openListSignal > 0
+    val shownBefore = remember { uiPrefs.lessonsShown() }
+    var lessons by rememberSaveable { mutableStateOf(ArrayList(lessonsDue(shownBefore))) }
+    var tourUpdate by rememberSaveable { mutableStateOf(shownBefore.isNotEmpty()) }
+    var tourStep by rememberSaveable { mutableIntStateOf(if (lessons.isEmpty() || alerted) TOUR_CLOSED else 0) }
+    val firstVisit = rememberSaveable { !app.walkthroughSeen }
+    var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("dailyNoticeSeen", false)) }
     // Stays until it is dismissed or the list is in use, so someone who closes the app first still finds it.
     var restoreOffer by rememberSaveable { mutableStateOf(firstVisit || uiPrefs.getBoolean("restoreOffer", false)) }
-    var alertsOffer by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("alertsOffered", false)) }
     /** Something was said this visit, so nothing else is. */
     var noticed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!firstVisit) return@LaunchedEffect
         app.finishWalkthrough()
-        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).putBoolean("restoreOffer", restoreOffer).apply()
+        uiPrefs.edit().putBoolean("restoreOffer", restoreOffer).apply()
     }
-    val tour = tourStep >= 0
-    val targets = remember { mutableStateMapOf<Int, Rect>() }
+    val setup = app.setup != Setup.Done && !alerted
+    val tour = tourStep >= 0 && !setup
+    val targets = remember { mutableStateMapOf<Lesson, Rect>() }
     val listState = rememberLazyListState()
-    val markWhatsNewSeen = {
-        showWhatsNew = false
-        uiPrefs.edit().putBoolean("v116WhatsNewSeen", true).apply()
+    val closeTour = {
+        tourStep = TOUR_CLOSED
+        uiPrefs.edit().allLessonsShown().apply()
     }
-    val closeTour = { tourStep = TOUR_CLOSED }
     val advanceTour: () -> Unit = {
         if (tourStep >= 0) {
-            val next = tourNext(tourStep, tourSteps.size)
+            val next = tourNext(tourStep, lessons.size)
             if (next == TOUR_CLOSED) closeTour() else tourStep = next
         }
     }
@@ -116,9 +118,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (previous == TOUR_CLOSED) closeTour() else tourStep = previous
         }
     }
-    fun Modifier.target(index: Int) = onGloballyPositioned { targets[index] = it.boundsInRoot() }
+    fun Modifier.teaches(lesson: Lesson) = testTag(lesson.name).onGloballyPositioned { targets[lesson] = it.boundsInRoot() }
     BackHandler(enabled = tour) { backTour() }
-    LaunchedEffect(tourStep) { if (tourStep in 0..2) listState.scrollToItem(0) }
+    LaunchedEffect(tourStep) { if (tourStep >= 0) listState.scrollToItem(0) }
     var home by rememberSaveable { mutableStateOf(false) }
     /** The page inside settings, and whether the list opened it directly. */
     var homeOpen by rememberSaveable { mutableStateOf("") }
@@ -200,15 +202,36 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var showStores by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(joinAfterSignIn, createAfterSignIn, household.uid, household.busy) {
+    /** The account page is open for signing in, so it closes once that worked. */
+    var signingIn by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(joinAfterSignIn, createAfterSignIn, household.uid, household.busy, home, homeOpen) {
+        val onAccount = home && homeOpen == ACCOUNT
+        if (household.uid == null) signingIn = onAccount
         if (household.uid == null || household.busy) return@LaunchedEffect
+        val signedIn = signingIn && onAccount
+        signingIn = false
         val code = joinAfterSignIn
         val name = createAfterSignIn
-        if (code == null && name == null) return@LaunchedEffect
+        if (code == null && name == null) {
+            if (signedIn) {
+                home = false
+                app.say("signed in.")
+            }
+            return@LaunchedEffect
+        }
         joinAfterSignIn = null
         createAfterSignIn = null
         home = false
         if (code != null) directory.acceptInvite(code) else directory.createList(name!!, createTemporary)
+    }
+    var signedOut by rememberSaveable { mutableStateOf(household.uid == null) }
+    LaunchedEffect(household.uid, household.busy) {
+        val cloud = app.cloud
+        if (household.uid == null) signedOut = true
+        if (household.uid == null || household.busy || !cloud.configured) return@LaunchedEffect
+        // Signed in just now with backup picked on the form, or an earlier try that was cut off.
+        if (signedOut && !cloud.wanted && !cloud.restoring && cloud.daily || cloud.starting && !cloud.needsPhrase) cloud.enable()
+        signedOut = false
     }
     LaunchedEffect(household.arrived) {
         household.arrived?.let { inviteCandidate = it }
@@ -222,6 +245,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (app.backup.restored == 0) return@LaunchedEffect
         val message = app.backup.message
         app.reloadPersonal()
+        if (app.backup.brought) { app.backup.brought = false; household.run("status") }
         if (restoredSeen == app.backup.restored) return@LaunchedEffect
         restoredSeen = app.backup.restored
         home = false
@@ -260,17 +284,20 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            val page = if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
+            val page = if (setup) Page.Setup else if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
-            if (shownPage == Page.Settings) Box {
+            if (shownPage == Page.Setup) Box {
+                SetupScreen(app)
+            } else if (shownPage == Page.Settings) Box {
                 Home(
                     app = app, open = homeOpen, onOpen = { homeOpen = it }, direct = homeDirect, restore = homeRestore,
                     reason = if (joinAfterSignIn != null) "sign in to join the list." else if (createAfterSignIn != null) "sign in to share \"$createAfterSignIn\"." else "",
                     onClose = { home = false; joinAfterSignIn = null; createAfterSignIn = null },
                     onReplayTour = {
                         home = false
-                        markWhatsNewSeen()
-                        tourStep = TOUR_START
+                        lessons = ArrayList(Lesson.entries)
+                        tourUpdate = false
+                        tourStep = 0
                     }
                 )
             } else if (shownPage == Page.Kitchen) Box {
@@ -289,7 +316,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         .then(if (tour) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
                     ListHeader(app, localOpen, { if (next == null) showLists = true },
-                        Modifier.padding(top = 12.dp, bottom = 12.dp).target(TARGET_LISTS), next != null, if (rows) 0 else null)
+                        Modifier.padding(top = 12.dp, bottom = 12.dp).teaches(Lesson.Lists), next != null, if (rows) 0 else null)
                     Appearing(household.invite.takeIf { !tour && household.configured && it.isNotBlank() }, Modifier.arrive(part(1))) { invite ->
                         TextButton(onClick = { inviteCandidate = invite }, Modifier.padding(bottom = 12.dp)) {
                             Text("> invited to a list · review", color = notice)
@@ -306,24 +333,22 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                     val said = when {
-                        tour || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
-                        showWhatsNew -> Notice.New
-                        restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && !app.cloud.on -> Notice.Restore
+                        // On a small screen with large text it would push the box being typed in behind the keyboard.
+                        tour || typing || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
+                        restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && (!app.cloud.on || app.cloud.older) -> Notice.Restore
+                        app.cloud.needsPhrase -> Notice.Phrase
                         app.historyNotice && app.stock.isNotEmpty() -> Notice.History
-                        app.offersListAlerts && alertsOffer && household.members.size > 1 -> Notice.Alerts
                         app.sharing.asking -> Notice.Sharing
-                        !firstVisit && backupNotice && app.items.isNotEmpty() && app.cloud.configured && !app.cloud.on -> Notice.Backup
+                        !firstVisit && backupNotice && app.items.isNotEmpty() && app.cloud.configured && !app.cloud.on && !app.cloud.starting -> Notice.Backup
                         else -> null
                     }
                     fun heard(about: Notice) {
                         noticed = true
                         when (about) {
-                            Notice.New -> markWhatsNewSeen()
                             Notice.Restore -> { restoreOffer = false; uiPrefs.edit().remove("restoreOffer").apply() }
                             Notice.History -> app.acknowledgeHistory()
-                            Notice.Alerts -> { alertsOffer = false; uiPrefs.edit().putBoolean("alertsOffered", true).apply() }
-                            Notice.Sharing -> {}
-                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean("backupNoticeSeen", true).apply() }
+                            Notice.Sharing, Notice.Phrase -> {}
+                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean("dailyNoticeSeen", true).apply() }
                         }
                     }
                     Appearing(said, Modifier.arrive(part(1))) { about ->
@@ -331,21 +356,19 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             // Looking at restore and coming back should still find it here.
                             if (about != Notice.Restore) heard(about)
                             when (about) {
-                                Notice.New -> tourStep = TOUR_START
                                 Notice.Restore -> openHome(BACKUP, restore = true)
-                                Notice.Alerts -> app.allowListAlerts()
                                 Notice.Sharing -> openHome(SHARING)
-                                Notice.Backup -> openHome(BACKUP)
+                                Notice.Backup, Notice.Phrase -> openHome(BACKUP)
                                 Notice.History -> {}
                             }
                         }, onDismiss = { heard(about); if (about == Notice.Sharing) app.leaveSharing() })
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
-                    LazyColumn(Modifier.weight(1f).target(TARGET_LIST).graphicsLayer { alpha = listShown }, state = listState) {
-                        if (tour && tourSteps[tourStep].target == TARGET_ITEM && active.isEmpty()) item(key = "tour-demo") {
+                    LazyColumn(Modifier.weight(1f).teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
+                        if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).target(TARGET_ITEM),
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).teaches(Lesson.Check),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("[ ] milk · example", Modifier.padding(12.dp))
@@ -361,7 +384,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 Column(Modifier.animateItem(fadeInSpec = null, placementSpec = gliding(), fadeOutSpec = going()).arrive(place)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(48.dp)
-                                        .then(if (active.firstOrNull()?.id == item.id) Modifier.target(TARGET_ITEM) else Modifier)
+                                        .then(if (active.firstOrNull()?.id == item.id) Modifier.teaches(Lesson.Check) else Modifier)
                                         .toggleable(
                                         value = item.done, role = Role.Checkbox, onValueChange = { check(item) }
                                     ).semantics {
@@ -418,7 +441,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                         }
                     }
-                    val low = remember(app.suggestions, app.stock, app.items) { lowItems(app.suggestions, app.stock, app.items) }
+                    val low = remember(app.suggestions, app.stock, app.items, app.copied) { lowItems(app.suggestions, app.stock.filterNot { it.id in app.copied }, app.items) }
                     val offerRestock = !tour && next == null && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     Column(Modifier.arrive(part(3))) {
@@ -431,7 +454,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
                     }
                     Row(
-                        Modifier.padding(top = 12.dp).target(TARGET_ADD).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
+                        Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
@@ -449,30 +472,30 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             Text("+", fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
-                            enabled = !app.sending, modifier = Modifier.target(TARGET_MIC).semantics {
+                            enabled = !app.sending, modifier = Modifier.teaches(Lesson.Speak).semantics {
                                 contentDescription = if (app.sending) "Adding what you said" else if (app.currentVoice == null) "Dictate items" else "Stop recording"
                             }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
                     FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { focus.clearFocus(); showStores = true }, modifier = Modifier.target(TARGET_STORES)) {
+                        TextButton(onClick = { focus.clearFocus(); showStores = true }, modifier = Modifier.teaches(Lesson.Stores)) {
                             Text("stores")
                         }
                         TextButton(onClick = { focus.clearFocus(); kitchen = true },
-                            modifier = Modifier.target(TARGET_KITCHEN)) {
+                            modifier = Modifier.teaches(Lesson.Home)) {
                             Text("home")
                         }
-                        TextButton(onClick = { focus.clearFocus(); openHome() }) {
+                        TextButton(onClick = { focus.clearFocus(); openHome() }, modifier = Modifier.teaches(Lesson.Settings)) {
                             Text("settings")
                         }
                     }
                     }
                 }
                 val lastStep = remember { intArrayOf(0) }
-                if (tour) lastStep[0] = tourStep.coerceIn(tourSteps.indices)
+                if (tour) lastStep[0] = tourStep.coerceIn(lessons.indices)
                 AnimatedVisibility(tour, enter = fadeIn(gliding()), exit = fadeOut(going())) {
-                    val step = if (tour) tourStep.coerceIn(tourSteps.indices) else lastStep[0]
+                    val step = if (tour) tourStep.coerceIn(lessons.indices) else lastStep[0]
                     Box(Modifier.fillMaxSize()) {
-                        OnboardingOverlay(step, targets[tourSteps[step].target], closeTour, backTour, advanceTour)
+                        OnboardingOverlay(lessons, tourUpdate, step, targets[lessons[step]], closeTour, backTour, advanceTour)
                     }
                 }
             }
@@ -507,7 +530,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 }
             )
         }
-        inviteCandidate?.let { code ->
+        // An invite waits until the setup and the tutorial are done.
+        inviteCandidate?.takeIf { !setup && !tour }?.let { code ->
             InviteDialog(
                 code = code,
                 signedIn = household.uid != null,
@@ -515,7 +539,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 busy = household.busy,
                 onConfirm = {
                     inviteCandidate = null
-                    if (tour) closeTour()
                     if (household.uid == null) {
                         joinAfterSignIn = code
                         directory.acceptInvite(code)
@@ -537,12 +560,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
 
 /** The one thing the app may say above the list. The first that applies wins, and only one is shown per visit. */
 private enum class Notice(val text: String, val action: String) {
-    New("new: shared lists", "show"),
     Restore("used grocery before?", "restore"),
-    History("list history stays on this phone to spot restocks.", "ok"),
-    Alerts("know when others change this list?", "allow"),
+    History("grocery uses your list history to spot restocks.", "ok"),
     Sharing("share purchases for research? optional.", "details"),
-    Backup("back up your list?", "set up")
+    Phrase("backup needs your recovery phrase.", "enter"),
+    Backup("back up every day?", "set up")
 }
 
 @Composable
@@ -614,7 +636,6 @@ internal fun StoresScreen(app: GroceryActivity, close: () -> Unit) {
             if (adding == PLACE) PlaceForm(app)
             Fold("alert settings", alerts) { alerts = !alerts }
             if (alerts) {
-                TextButton(onClick = app::testArrivalAlert) { Text("> test alert") }
                 TextButton(onClick = app::notificationSettings) { Text("> alert sound") }
                 TextButton(onClick = app::prioritySettings) { Text("> do not disturb") }
                 Note("allow Store arrivals to hear alerts during do not disturb.", quiet = true)
@@ -859,7 +880,7 @@ private fun Home(
                     else -> {
                         TextButton(onClick = { onOpen(ACCOUNT) }) { Text(if (app.household.configured && app.household.uid == null) "> sign in" else "> $ACCOUNT") }
                         TextButton(onClick = { onOpen(BACKUP) }) {
-                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (!app.cloud.on) " · off" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving")
+                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
                         }
                         if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
                         TextButton(onClick = onReplayTour) { Text("> how to use") }

@@ -1,5 +1,6 @@
 package app.grocerylist.local
 
+import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.foundation.Canvas
@@ -44,47 +45,102 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal const val TOUR_CLOSED = -1
-internal const val TOUR_START = 0
-
-internal const val TARGET_ADD = 0
-internal const val TARGET_ITEM = 1
-internal const val TARGET_MIC = 2
-internal const val TARGET_LISTS = 3
-internal const val TARGET_KITCHEN = 4
-internal const val TARGET_LIST = 5
-internal const val TARGET_STORES = 6
-
-internal enum class OnboardingEntry { Tour, WhatsNew, None }
-
-internal fun onboardingEntry(walkthroughSeen: Boolean, whatsNewSeen: Boolean): OnboardingEntry = when {
-    !walkthroughSeen -> OnboardingEntry.Tour
-    !whatsNewSeen -> OnboardingEntry.WhatsNew
-    else -> OnboardingEntry.None
-}
 
 internal fun tourNext(step: Int, size: Int): Int = if (step >= size - 1) TOUR_CLOSED else step + 1
 
 internal fun tourBack(step: Int): Int = if (step <= 0) TOUR_CLOSED else step - 1
 
-internal data class TourStep(
-    val title: String,
-    val body: String,
-    val demo: String? = null,
-    val target: Int
-)
+/**
+ * One step of the tutorial, in the order it is shown. The feature itself points at its lesson with `teaches`, which is
+ * where the frame is drawn. [sign] is the wording on the feature that the frame must be around.
+ *
+ * Nothing else has to be done when a feature changes: a lesson that is new or reworded is shown once to everyone who
+ * updates. TourTest does what every lesson says and fails when the app no longer works that way, when a lesson has
+ * nothing to point at, or when a control turns up that nobody decided about. A release can't be built until it passes.
+ */
+internal enum class Lesson(val title: String, val body: String, val demo: String?, val sign: String?) {
+    Add("add items", "type one, or paste a list.", "> milk", "add an item"),
+    Speak("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", "mic"),
+    Check("check off", "tap [ ] in the store, then confirm under purchased.", "[x] milk", "[ ]"),
+    Lists("lists", "tap the name to switch, create, join or invite.", "[lists] · shared · 2 open", "lists"),
+    Home("home", "what you confirmed is kept here.", "milk · have", "home"),
+    // The card only appears once something runs low, so this points at the list it will be on.
+    Restock("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", null),
+    Stores("stores", "save a store to get your list when you arrive.", null, "stores"),
+    Settings("settings", "sign in, back up, or see this again.", null, "settings");
 
-internal val tourSteps = listOf(
-    TourStep("add items", "type one, or paste a list.", "> milk", TARGET_ADD),
-    TourStep("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", TARGET_MIC),
-    TourStep("check off", "tap [ ] in the store, then confirm under purchased.", "[x] milk", TARGET_ITEM),
-    TourStep("lists", "tap the name to switch, create, join or invite.", "[lists] · shared · 2 open", TARGET_LISTS),
-    TourStep("home", "what you confirmed is kept here.", "milk · have", TARGET_KITCHEN),
-    TourStep("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", TARGET_LIST),
-    TourStep("stores", "save a store to get your list when you arrive.", null, TARGET_STORES)
-)
+    /** What is remembered once it was shown. Different words make it a new lesson. */
+    val key get() = "$title: $body"
+}
 
+private const val SHOWN = "tourShown"
+
+/** All of it on a phone that never showed the tutorial, and after an update only what is new or changed. */
+internal fun lessonsDue(shown: Set<String>): List<Lesson> = Lesson.entries.filter { it.key !in shown }
+
+internal fun SharedPreferences.lessonsShown(): Set<String> = getStringSet(SHOWN, null).orEmpty()
+
+internal fun SharedPreferences.Editor.allLessonsShown(): SharedPreferences.Editor =
+    putStringSet(SHOWN, Lesson.entries.map(Lesson::key).toSet())
+
+/** What is asked before the list is first shown. */
+internal enum class Setup { Ask, Background, Done }
+
+/**
+ * [reached] is how far this phone got before. [missing] is whether Android still has something to ask in the app.
+ * Location all the time comes after, because Android only offers it to apps that have precise location already.
+ */
+internal fun setupStep(reached: Setup, missing: Boolean, precise: Boolean, background: Boolean): Setup = when {
+    reached == Setup.Ask && missing -> Setup.Ask
+    reached != Setup.Done && precise && !background -> Setup.Background
+    else -> Setup.Done
+}
+
+/** One permission and what it is for, in the words of the setup screen. */
+internal enum class Permission(val title: String, val why: String) {
+    Microphone("microphone", "add items by speaking. audio goes to google gemini."),
+    Notifications("notifications", "your list when you reach a store, and changes to shared lists."),
+    Location("precise location", "save or find stores. finding sends your rough location to a map service.")
+}
+
+/** Shown once, before the list. Android's own prompts follow the button, and any answer to them leads on. */
+@Composable
+internal fun SetupScreen(app: GroceryActivity) {
+    AnimatedContent(app.setup, transitionSpec = { handOver() }, label = "setup") { step ->
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp).arrive(0),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Text(if (step == Setup.Background) "store alerts" else "permissions", Modifier.semantics { heading() },
+                    fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
+                if (step == Setup.Background) {
+                    // Google Play asks for this, in these terms, before background location is requested.
+                    Text("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.")
+                    Text("choose \"${app.allTheTime}\".", color = notice)
+                } else {
+                    app.missingPermissions.forEach {
+                        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(it.title)
+                            Note(it.why, quiet = true)
+                        }
+                    }
+                    Note("the rest still works if you turn one down.")
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).arrive(1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NoticeButton("continue", !app.askingSetup, Modifier.fillMaxWidth(), app::continueSetup)
+                if (step == Setup.Background) TextButton(app::skipBackground, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("not now") }
+            }
+        }
+    }
+}
+
+/** [lessons] is the whole tutorial, or after an update ([update]) only what changed. */
 @Composable
 internal fun BoxScope.OnboardingOverlay(
+    lessons: List<Lesson>,
+    update: Boolean,
     step: Int,
     spot: Rect?,
     onSkip: () -> Unit,
@@ -117,7 +173,7 @@ internal fun BoxScope.OnboardingOverlay(
             }
         }
         AnimatedContent(step to targetLow, Modifier.matchParentSize(), transitionSpec = { handOver() }, label = "step") { (step, targetLow) ->
-        val current = tourSteps[step.coerceIn(tourSteps.indices)]
+        val current = lessons[step.coerceIn(lessons.indices)]
         Box(Modifier.fillMaxSize()) {
         Surface(
             modifier = Modifier.align(if (targetLow) Alignment.TopCenter else Alignment.BottomCenter).arrive(0)
@@ -135,7 +191,7 @@ internal fun BoxScope.OnboardingOverlay(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            "${step + 1}/${tourSteps.size} · ${current.title}",
+                            (if (update) "new · " else "") + (if (lessons.size > 1) "${step + 1}/${lessons.size} · " else "") + current.title,
                             Modifier.semantics { heading() },
                             fontFamily = pixel,
                             fontSize = 10.sp
@@ -151,7 +207,7 @@ internal fun BoxScope.OnboardingOverlay(
                     onBack = onBack,
                     onNext = onNext,
                     canGoBack = step > 0,
-                    last = step == tourSteps.lastIndex
+                    last = step == lessons.lastIndex
                 )
             }
         }
