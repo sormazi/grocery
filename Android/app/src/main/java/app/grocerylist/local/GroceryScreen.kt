@@ -352,6 +352,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     val said = when {
                         // On a small screen with large text it would push the box being typed in behind the keyboard.
+                        // In the store the list needs the room, and nothing else is worth saying.
+                        checked.isNotEmpty() -> null
                         tour || typing || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
                         restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && (!app.cloud.on || app.cloud.older) -> Notice.Restore
                         app.cloud.needsPhrase -> Notice.Phrase
@@ -464,11 +466,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(low.takeIf { offerRestock && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
-                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { app.moved }).takeIf { it.isNotEmpty() }) {
+                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                     // In a row of its own, so the buttons below never move aside for it.
-                    Appearing(app.undoLabel?.takeIf { next == null }, Modifier.align(Alignment.End)) {
+                    // While something is being typed, the list needs the room more.
+                    Appearing(app.undoLabel?.takeIf { next == null && draft.isEmpty() }, Modifier.align(Alignment.End)) {
                         TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
                     }
                     Appearing(Unit.takeIf { shopping }) {
@@ -556,7 +559,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 activeOpen = localOpen,
                 onDismiss = { showLists = false },
                 onPick = ::pick,
-                onReviewInvite = { inviteCandidate = it },
+                onReviewInvite = { if (joinedList(app, it) != null) household.offer(it) else inviteCandidate = it },
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)

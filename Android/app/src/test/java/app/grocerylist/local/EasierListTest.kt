@@ -79,6 +79,17 @@ class EasierListTest {
         assertEquals(listOf("milk" to true, "eggs" to false), app.items.map { it.name to it.done })
     }
 
+    @Test fun nothingElseIsSaidWhileShopping() {
+        start("milk", "eggs", stock = listOf(Stock("s1", "tea", "kitchen", "have")))
+        controller.pause().stop().destroy()
+        Fixture.context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("historyNoticeSeen", false).commit()
+        controller = Robolectric.buildActivity(GroceryActivity::class.java).setup()
+        idle()
+        screen.onNodeWithText("list history", substring = true).assertIsDisplayed()
+        check("milk")
+        screen.onNodeWithText("list history", substring = true).assertDoesNotExist()
+    }
+
     // Taking back
 
     @Test fun undoAfterACheckUnchecksAndKeepsTheItem() {

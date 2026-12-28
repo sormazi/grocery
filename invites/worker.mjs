@@ -1,5 +1,6 @@
 import font from './font.mjs'
 import { codePage, listPage } from './page.mjs'
+import { policyPage } from './policy.mjs'
 
 // Only publish the fingerprint of the existing pilot APK. Add the Play signer at release.
 const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
@@ -65,6 +66,13 @@ export default {
     }
     if (path === '/grocery/font.woff2') return new Response(Uint8Array.from(atob(font), c => c.charCodeAt(0)),
       {headers:{'Content-Type':'font/woff2','Cache-Control':'public, max-age=31536000, immutable'}})
+    const policy = policyPage(path, env)
+    if (policy) {
+      const page = html(policy)
+      // Unlike invites, these are for anyone to find.
+      page.headers.delete('X-Robots-Tag')
+      return page
+    }
     if (data || !uuid.test(code)) return new Response('invite unavailable',{status:404,headers})
     // Serving the page never contacts Supabase, so link previews learn nothing about the list.
     if (!live) return html(codePage(code))

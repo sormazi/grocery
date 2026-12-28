@@ -64,6 +64,32 @@ class InviteTest {
         assertEquals("still there to review later", code, controller!!.get().household.invite)
         assertNull(controller!!.get().household.arrived)
     }
+    private val list = "11111111-0229-4139-911d-65b1d4c43555"
+    private fun onTheList(open: Boolean) = Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "me").putString(LINK + code, list)
+        .apply { if (open) putString("house", list).putString("file", "shared-me-$list.db") }
+        .putString("lists", """[{"id":"$list","name":"friday party","temporary":false,"owner":"me"}]""").commit()
+    @Test fun someoneAlreadyOnTheListGoesStraightToIt() {
+        onTheList(open = false)
+        start("$INVITE_URL$code")
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+        assertEquals(list, controller!!.get().household.house)
+        assertEquals("", controller!!.get().household.invite)
+        screen.onNodeWithText("invited to a list", substring = true).assertDoesNotExist()
+    }
+    @Test fun tappingTheirOwnLinkInTheOpenListSaysSo() {
+        onTheList(open = true)
+        start(null)
+        controller!!.newIntent(Intent(Intent.ACTION_VIEW, Uri.parse("$INVITE_URL$code")))
+        screen.waitForIdle()
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+        screen.onNodeWithText("you're already on this list.").assertIsDisplayed()
+    }
+    @Test fun someoneWhoLeftIsAskedAgain() {
+        onTheList(open = false)
+        Fixture.context.getSharedPreferences("house", 0).edit().putString("lists", "[]").commit()
+        start("$INVITE_URL$code")
+        screen.onNodeWithText("join list?").assertIsDisplayed()
+    }
     @Test fun aNormalStartAsksNothing() {
         start(null)
         screen.onNodeWithText("join list?").assertDoesNotExist()
@@ -71,7 +97,6 @@ class InviteTest {
     /** Needs a build with a list server, such as -PSUPABASE_URL=https://test.supabase.co -PSUPABASE_PUBLISHABLE_KEY=sb_publishable_x. */
     private fun openLists(owner: String) {
         assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
-        val list = "11111111-0229-4139-911d-65b1d4c43555"
         Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "me").putString("house", list).putString("file", "shared-me-$list.db")
             .putString("lists", """[{"id":"$list","name":"friday party","temporary":false,"owner":"$owner"}]""").commit()
         start(null)

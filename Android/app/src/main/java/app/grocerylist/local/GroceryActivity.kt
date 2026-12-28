@@ -246,6 +246,8 @@ class GroceryActivity : ComponentActivity() {
             openSharedList(this, alerted)
             intent.data = null
         }
+        // Before the list is read, so a link to a list this account is on starts on that list.
+        if (savedInstanceState==null) inviteLink(intent)?.let { joinedList(this, it) }?.let { openSharedList(this, it) }
         refreshSetup()
         listFile=Memory.activeFile(this)
         household.link(intent)
@@ -258,7 +260,8 @@ class GroceryActivity : ComponentActivity() {
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
         Memory.queue.execute {
             val initial = data.items
-            guess(initial)
+            // Also on an empty list: reading the words for the first time takes longest, and shouldn't wait for the first item.
+            guess(initial + Item("milk"))
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial
