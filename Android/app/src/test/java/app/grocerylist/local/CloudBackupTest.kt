@@ -250,6 +250,7 @@ class CloudBackupTest {
         tap("restore")
         screen.onNodeWithText("sign in with the email you used before.").assertIsDisplayed()
         screen.onAllNodesWithText("sign in").filterToOne(hasClickAction()).performClick(); idle()
+        if (BuildConfig.GMAIL_SIGN_IN) screen.onNodeWithText("> use another email").performScrollTo().performClick()
         screen.onNodeWithText("email").assertExists()
         signIn()
     }

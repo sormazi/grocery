@@ -72,7 +72,7 @@ class InviteTest {
         card(InviteState.Offline, null)
         screen.onNodeWithText("try again").assertIsDisplayed()
         card(InviteState.Ready, InviteCard("friday party", "avi", 3, 4, null))
-        for (text in listOf("avi invited you to", "friday party", "3 people · 4 left to get", "sign in to join.", SERVER_READS))
+        for (text in listOf("avi invited you to", "friday party", "3 people · 4 left to get", if (BuildConfig.GMAIL_SIGN_IN) "join with gmail" else "sign in to join.", SERVER_READS))
             screen.onNodeWithText(text, substring = true).assertExists(text)
         screen.onNodeWithText("join").assertDoesNotExist()
         screen.onNodeWithText("decline").performClick()

@@ -70,6 +70,8 @@ Never apply these mechanically.
 - The app opens on the list. Only two things come before it, once: the
   permissions, then the tutorial over the list. No welcome, sign-in or backup
   screen. Test: after those, a new user adds an item within five seconds.
+- Someone who comes from an invite came for that list, so the invite opens
+  first: join, then the permissions and the tutorial. Signing in is part of it.
 - The tutorial is shown to everyone, new or returning. After an update it shows
   only the steps that are new or changed. It can be skipped and replayed.
 - A feature and its step (`Lesson` in Onboarding.kt) change together, in the

@@ -52,31 +52,35 @@ internal fun InviteScreen(app: GroceryActivity, onLater: () -> Unit) {
     }
     BackHandler(onBack = onLater)
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp).arrive(0),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            val ended = state == InviteState.Ended
-            Column(Modifier.semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!ended) Note(if (card?.from.isNullOrEmpty()) "you're invited to" else "${card?.from} invited you to", quiet = true)
-                Text(if (ended) "link ended" else card?.name ?: "a shared list", fontFamily = pixel, fontSize = 18.sp, lineHeight = 28.sp)
-                if (card != null) Note(listOfNotNull("${card.people} people".takeIf { card.people > 1 }, "${card.left} left to get").joinToString(" · "), quiet = true)
-                else if (state == InviteState.Loading && household.configured) Note("loading…", quiet = true)
-            }
-            when {
-                !household.configured -> Note("sharing isn't available in this version.")
-                ended -> StatusNote("it was turned off or replaced. ask for a new one.")
-                else -> {
-                    if (state == InviteState.Offline) StatusNote("can't load the invite. check your connection.")
-                    Note("$SERVER_READS your personal list stays private.")
-                    if (household.uid == null) SignInForm(household, "sign in to join.", app.cloud)
-                    else if (!household.busy && household.message.isNotBlank() && household.message != SIGN_IN_TO_JOIN)
-                        StatusNote(friendlyMessage(household.message))
+        val ended = state == InviteState.Ended
+        // Signing in sits low, within reach of a thumb, and scrolls when there is no room.
+        BoxWithConstraints(Modifier.weight(1f)) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(top = 24.dp, bottom = 8.dp).arrive(0),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!ended) Note(if (card?.from.isNullOrEmpty()) "you're invited to" else "${card?.from} invited you to", quiet = true)
+                        Text(if (ended) "link ended" else card?.name ?: "a shared list", fontFamily = pixel, fontSize = 18.sp, lineHeight = 28.sp)
+                        if (card != null) Note(listOfNotNull("${card.people} people".takeIf { card.people > 1 }, "${card.left} left to get").joinToString(" · "), quiet = true)
+                        else if (state == InviteState.Loading && household.configured) Note("loading…", quiet = true)
+                    }
+                    if (!household.configured) Note("sharing isn't available in this version.")
+                    else if (ended) StatusNote("it was turned off or replaced. ask for a new one.")
+                    else {
+                        if (state == InviteState.Offline) StatusNote("can't load the invite. check your connection.")
+                        Note("$SERVER_READS your personal list stays private.")
+                        if (household.uid != null && !household.busy && household.message.isNotBlank() && household.message != SIGN_IN_TO_JOIN)
+                            StatusNote(friendlyMessage(household.message))
+                    }
                 }
+                if (household.configured && !ended && household.uid == null)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SignInForm(household, "sign in to join.", app.cloud, join = true) }
             }
         }
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).arrive(1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val usable = household.configured && state != InviteState.Ended
+            val usable = household.configured && !ended
             if (!usable) NoticeButton("ok", true, Modifier.fillMaxWidth()) { household.dismissInvite(); onLater() }
             else {
                 if (state == InviteState.Offline) OutlineButton("try again", !household.busy, Modifier.fillMaxWidth()) { household.look() }
