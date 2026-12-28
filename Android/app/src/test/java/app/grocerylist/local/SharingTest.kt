@@ -255,7 +255,7 @@ class SharingScreenTest {
     private fun start(configured: Boolean = true, newUser: Boolean = false, intent: Intent? = null) {
         Sharing.server = if (configured) server else null
         Fixture.open { _, db -> if (!newUser) db.saveList(listOf(Item("milk", true), Item("eggs"))) }
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java, intent)
         Fixture.context.getSharedPreferences("GroceryActivity", 0).edit()
             .putBoolean("walkthroughSeen", !newUser).putBoolean("historyNoticeSeen", true).commit()

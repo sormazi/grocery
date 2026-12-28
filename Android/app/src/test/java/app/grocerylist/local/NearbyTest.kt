@@ -101,6 +101,15 @@ class NearbyTest {
         assertEquals(0, alerts.size())
     }
 
+    @Test fun talkIsNothingToShopFor() {
+        list("lol", "where are you?")
+        assertFalse(nearby.arrive(found.spots, 40.0, -74.0))
+        assertFalse(Reminders(context).notify(Store("mine", 40.0, -74.0), GroceryData(context).items))
+        list("milk", "lol")
+        assertTrue(nearby.arrive(found.spots, 40.0, -74.0))
+        assertEquals("1 of 1 may be here: milk", alerts.allNotifications.single().extras.getString(Notification.EXTRA_TEXT))
+    }
+
     @Test fun savedAndMutedStoresAreSkipped() {
         GroceryData(context).stores = listOf(Store("mine", 40.0, -74.0))
         assertFalse(nearby.arrive(found.spots, 40.0, -74.0))

@@ -116,7 +116,7 @@ internal class Reminders(private val context: Context) {
         manager.cancel(store.id, 1)
     }
 
-    /** Open items across every list on this phone, each with the lists it is on. */
+    /** Open items across every list on this phone, each with the lists it is on. Chat is nothing to shop for. */
     internal class OpenItems(val names: Map<String, Set<String>>, private val single: Boolean) {
         fun label(some: Map<String, Set<String>> = names) = some.map { (name,lists) ->
             if (single) name else "$name · ${lists.joinToString()}"
@@ -135,7 +135,7 @@ internal class Reminders(private val context: Context) {
             val rows=if (entry.id==active) items else if (context.getDatabasePath(path).exists())
                 runCatching { Memory(context,path).use { it.readableDatabase.listItems() } }.getOrDefault(emptyList())
                 else emptyList()
-            rows.filterNot(Item::done).forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
+            rows.filterNot { it.done || isChat(it.name) }.forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
         }
         return OpenItems(names, entries.size==1)
     }
@@ -169,8 +169,6 @@ internal class Reminders(private val context: Context) {
             .addAction(Notification.Action.Builder(null, "Mute store", mute).build()).build())
         return true
     }
-
-    fun testAlert() = post("arrival-test", 2, "Test arrival alert · 2 open", listOf("milk", "eggs"))
 
     @SuppressLint("MissingPermission")
     private fun post(tag: String, id: Int, title: String, names: List<String>): Boolean {

@@ -104,7 +104,9 @@ class RestoreFlowTest {
     }
 
     @Test fun roomsGuessedByAnEarlierReleaseAreCorrectedAfterARestore() {
-        val file = Archive.seal(Snapshot(emptyList(), listOf(Stock("s-ghee", "ghee", "other", "have")), emptyList(), emptyList()).encode(1), phrase)
+        val copy = org.json.JSONObject(String(Snapshot(emptyList(), listOf(Stock("s-ghee", "ghee", "other", "have")), emptyList(), emptyList()).encode(1)))
+        copy.getJSONArray("stock").getJSONObject(0).remove("place") // Earlier releases did not write it.
+        val file = Archive.seal(copy.toString().toByteArray(), phrase)
         start(file); preview()
         app.backup.confirm()
         settle { !app.inventoryBusy }

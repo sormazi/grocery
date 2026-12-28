@@ -54,7 +54,7 @@ class ListsAndRestockTest {
             }
             db.saveList(listOf(Item("milk"), Item("eggs")))
         }
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
         val prefs = Fixture.context.getSharedPreferences("GroceryActivity", 0)
         prefs.edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
@@ -115,6 +115,23 @@ class ListsAndRestockTest {
         screen.onNodeWithText("add to list").performClick()
         until { app.items.first().name == "tea" }
         screen.onNodeWithText("on your list").assertIsDisplayed()
+    }
+
+    @Test fun talkStaysOnTheListButOutOfHome() {
+        start()
+        app.runOnUiThread { app.add("lol, where are you?") }
+        until { app.items.size == 4 && !app.inventoryBusy }
+        screen.onNodeWithText("where are you?").assertIsDisplayed()
+        app.runOnUiThread { app.items.filter { it.name != "eggs" }.forEach(app::toggle) }
+        until { !app.inventoryBusy }
+        app.runOnUiThread { app.confirmPurchases() }
+        until { !app.inventoryBusy && app.stock.any { it.name == "milk" } }
+        assertEquals("1 item moved home.", app.moved)
+        screen.onNodeWithText("home").performClick()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNodeWithText("lol").assertDoesNotExist()
+        screen.onNode(hasSetTextAction()).performTextInput("where")
+        screen.onNodeWithText("where are you?").assertIsDisplayed()
     }
 
     @Test fun personalListCanBeRenamedAndKeepsItsItems() {

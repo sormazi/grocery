@@ -36,7 +36,7 @@ class MotionTest {
     }
     @Before fun start() {
         Fixture.open { _, db -> db.saveList(listOf(Item("milk"), Item("eggs"), Item("tea"))) }
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         house.edit().putString("uid", "u1")
             .putString("lists", """[{"id":"l1","name":"weekend trip","temporary":false,"owner":"u1"}]""").commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
@@ -139,6 +139,36 @@ class MotionTest {
         assertEquals(3, app.items.size)
     }
 
+    @Test fun openingPurchasedAtTheEndOfALongListShowsWhatIsInIt() {
+        listOf("milk", "eggs").forEach { screen.onNodeWithContentDescription("Check $it").performClick() }
+        app.runOnUiThread { (1..14).forEach { app.add("thing $it") } }
+        until { !app.inventoryBusy && app.items.size == 17 }
+        screen.waitForIdle()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("> purchased (2)"))
+        screen.onNodeWithText("> purchased (2)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("v purchased (2)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Uncheck milk").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Uncheck eggs").assertIsDisplayed()
+        screen.onNodeWithText("v purchased (2)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("> purchased (2)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertDoesNotExist()
+    }
+
+    @Test fun openingManyPurchasedStopsWithTheirHeadingAtTheTop() {
+        app.runOnUiThread { (1..20).forEach { app.add("thing $it") }; app.items.filter { it.name.startsWith("thing") }.forEach(app::toggle) }
+        until { !app.inventoryBusy && app.items.count { it.done } == 20 }
+        screen.waitForIdle()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("> purchased (20)"))
+        screen.onNodeWithText("> purchased (20)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("v purchased (20)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
+        screen.onNodeWithText("tea").assertIsNotDisplayed()
+    }
+
     @Test fun typingIsWithinReachOfAThumb() {
         assertTrue(screen.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top > top("tea"))
         screen.onNodeWithContentDescription("Add item").assertIsNotEnabled()
@@ -151,6 +181,25 @@ class MotionTest {
         screen.onNodeWithText("> how to use").assertIsDisplayed()
         screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("milk").assertIsDisplayed()
+    }
+
+    @Test fun signingInFromSettingsGoesStraightToTheList() {
+        app.runOnUiThread { app.household.uid = null }
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("sign in", substring = true).assertDoesNotExist() // this build has no account server
+        screen.onNodeWithText("> account").performClick()
+        screen.waitForIdle()
+        app.runOnUiThread { app.household.busy = true; app.household.uid = "u1" }
+        screen.waitForIdle()
+        screen.onNodeWithText("milk").assertDoesNotExist()
+        app.runOnUiThread { app.household.busy = false }
+        screen.waitForIdle()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNodeWithText("signed in.").assertIsDisplayed()
+        // Someone already signed in who opens the page stays on it.
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("> account").performClick()
+        screen.onNodeWithText("back").assertIsDisplayed()
     }
 
     @Test fun loadingDoesNotMoveTheList() {

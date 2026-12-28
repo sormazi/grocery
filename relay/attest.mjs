@@ -43,12 +43,12 @@ function description(cert) {
   if (ext) return sequence(ext.at(-1).data);
 }
 
-export async function attestedKey(header, signer) {
+export async function attestedKey(header, signer, trusted = roots) {
   requireValid(header.length <= 24000 && /^[0-9a-f]{64}$/.test(signer));
   const parts = header.split(',');
   requireValid(parts.length >= 2 && parts.length <= 7);
   const chain = parts.map(s => new X509Certificate(Buffer.from(s,'base64')));
-  requireValid(roots.has(chain.at(-1).fingerprint256));
+  requireValid(trusted.has(chain.at(-1).fingerprint256));
   for (let i = chain.length-2; i >= 0; i--) {
     const cert = chain[i], issuer = chain[i+1];
     requireValid(issuer.ca && cert.verify(issuer.publicKey) && cert.issuer === issuer.subject);
@@ -63,8 +63,9 @@ export async function attestedKey(header, signer) {
   const [packages, digests] = sequence(children(app)[0].data);
   requireValid(children(packages).length === 1 && children(children(packages)[0])[0].data.toString() === 'app.grocerylist.local');
   requireValid(children(digests).length === 1 && children(digests)[0].data.toString('hex') === signer);
+  // Workers throw on redirect:'error'. With 'manual' a redirect is not ok, so it still fails.
   const response = await fetch('https://android.googleapis.com/attestation/status',
-    { redirect:'error', signal:AbortSignal.timeout(4000), cf:{cacheEverything:true,cacheTtl:1800} });
+    { redirect:'manual', signal:AbortSignal.timeout(4000), cf:{cacheEverything:true,cacheTtl:1800} });
   requireValid(response.ok);
   const { entries } = await response.json();
   requireValid(entries && chain.every(c => !entries[c.serialNumber.toLowerCase().replace(/^0+/, '')]));

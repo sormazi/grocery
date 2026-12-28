@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import android.database.sqlite.SQLiteDatabase
+import app.grocerylist.local.Fixture.event
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -366,5 +367,29 @@ class BackupTest {
         val phrases = List(50) { Archive.suggestPhrase() }
         assertEquals(50, phrases.toSet().size)
         assertTrue(phrases.all { it.matches(Regex("([a-z2-9]{4}-){5}[a-z2-9]{4}")) })
+    }
+
+    /** Copies from before the newer rooms are sorted into them, except where someone chose. Newer copies come back as they were. */
+    @Test fun roomsComeBackFromOldAndNewCopies() {
+        Fixture.raw(3) {
+            execSQL("""INSERT INTO stock VALUES('a','ibuprofen','bathroom','have'),('b','dog food','other','have'),
+                ('c','lip balm','bathroom','have'),('d','milk','cleaning','have')""")
+            event(1, "c", "lip balm", "category", DAY, previous = "other", stock = "c", value = "bathroom")
+        }
+        Fixture.context.getSharedPreferences("grocery", 0).edit().putInt("sorted", 2).commit()
+        val root = JSONObject(String(archive()))
+        for (row in root.getJSONArray("stock").objects()) row.remove("place")
+        val old = root.toString().toByteArray()
+        fun rooms() = edit { inventory().associate { it.name to it.room } }
+        wipe()
+        restore(old)
+        val sorted = mapOf("ibuprofen" to "medicine", "dog food" to "pets", "lip balm" to "bathroom", "milk" to "cleaning")
+        assertEquals(sorted, rooms())
+
+        edit { inventory().single { it.name == "dog food" }.let { correct(it, it.copy(room = "household")) }; delete("events", null, null) }
+        val new = archive()
+        wipe()
+        restore(new)
+        assertEquals(sorted + ("dog food" to "household"), rooms())
     }
 }
