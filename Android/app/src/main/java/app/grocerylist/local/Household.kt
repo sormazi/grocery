@@ -133,12 +133,16 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (uid!=null) run("join",code) else message=SIGN_IN_TO_JOIN
     }
     fun link(intent: Intent) {
-        val uri=intent.dataString ?: return
-        if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
-        offer(inviteCode(uri) ?: return)
+        offer(inviteLink(intent) ?: return)
         intent.data=null
     }
     fun offer(code: String) {
+        // Someone already on the list has nothing to join, so the link just opens it.
+        joinedList(app,code)?.let {
+            if (invite==code) dismissInvite()
+            if (house==it) app.say("you're already on this list.") else open(it)
+            return
+        }
         invite=code
         arrived=code
         prefs.edit().putString("pendingInvite",code).apply()
@@ -237,9 +241,14 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         it.getString("id") to it.getString("name")
                     }
                     linkOn=response.optBoolean("link")
-                    if (command=="join") dismissInvite()
+                    if (command=="join") {
+                        if (next!=null) prefs.edit().putString(LINK+arg,next).apply()
+                        dismissInvite()
+                    }
                     if (command=="invite" && !response.isNull("invite")) {
-                        val text=inviteText(response.getString("invite"),activeList.name,linkOn)
+                        val token=response.getString("invite")
+                        prefs.edit().putString(LINK+token,current).apply()
+                        val text=inviteText(token,activeList.name,linkOn)
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text)
                         app.startActivity(Intent.createChooser(send,"invite"))
                     }

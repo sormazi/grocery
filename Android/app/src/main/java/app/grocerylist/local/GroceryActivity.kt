@@ -246,6 +246,8 @@ class GroceryActivity : ComponentActivity() {
             openSharedList(this, alerted)
             intent.data = null
         }
+        // Before the list is read, so a link to a list this account is on starts on that list.
+        if (savedInstanceState==null) inviteLink(intent)?.let { joinedList(this, it) }?.let { openSharedList(this, it) }
         refreshSetup()
         listFile=Memory.activeFile(this)
         household.link(intent)

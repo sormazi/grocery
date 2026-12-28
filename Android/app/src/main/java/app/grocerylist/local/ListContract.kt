@@ -38,6 +38,22 @@ internal fun inviteCode(value: String): String? {
         ?.takeIf { it.equals(raw, true) }
 }
 
+/** The invite this launch came from. */
+internal fun inviteLink(intent: android.content.Intent): String? = intent.dataString?.takeIf { uri ->
+    uri.startsWith(INVITE_URL) || uri.startsWith("grocerylist://join/") || uri.startsWith("https://sormazi.github.io/grocery/join/")
+}?.let(::inviteCode)
+
+/** Which list an invite link opens, kept for links this account sent or joined with. */
+internal const val LINK = "link-"
+
+/** The list behind an invite, when this account is already on it. */
+internal fun joinedList(context: android.content.Context, code: String): String? {
+    val prefs = context.getSharedPreferences("house", 0)
+    if (prefs.getString("uid", null) == null) return null
+    val id = prefs.getString(LINK + code, null) ?: return null
+    return id.takeIf { summaries(prefs.getString("lists", null) ?: "[]").any { list -> list.id == id } }
+}
+
 internal const val PERSONAL = "personal"
 
 /** The personal list has no server row, so its name stays on this phone. */
