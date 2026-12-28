@@ -91,6 +91,15 @@ internal fun SQLiteDatabase.learned(): Map<String,String> {
     }
 }
 
+/** Home items and purchases someone copied in from a personal list. */
+internal class Copied(val stock: Set<String>, val sales: Set<String>)
+
+/** Empty for the personal list, which has no journal. Looks for a copy first, because replaying a long journal takes a moment. */
+internal fun SQLiteDatabase.copied(): Copied {
+    val any = rawQuery("SELECT 1 FROM journal WHERE instr(payload,'\"import\"') OR instr(payload,'\"copied\"') LIMIT 1",null).use { it.moveToFirst() }
+    return if (any) replay().run { Copied(copied.toSet(),copiedSales.toSet()) } else Copied(emptySet(),emptySet())
+}
+
 internal data class PersonalImportPreview(
     val file:String, val version:String, val payload:String,
     val listItems:Int, val homeItems:Int, val purchases:Int, val overlaps:Int
@@ -114,7 +123,7 @@ internal fun SQLiteDatabase.preview(file:String,data:JSONObject):PersonalImportP
 }
 
 internal data class Sale(val row:String,val name:String,val time:Long,val trip:String,val stock:String)
-private data class Bought(val item:Item,val before:Stock?,val after:Stock,val position:Int,val actor:String?)
+private data class Bought(val item:Item,val before:Stock?,val after:Stock,val position:Int,val actor:String?,val copied:Boolean)
 
 internal class HouseholdState {
     val list = mutableListOf<Item>()
@@ -122,6 +131,9 @@ internal class HouseholdState {
     val sales = mutableMapOf<String,Sale>()
     /** Rooms people chose, by item name, the latest last. */
     val learned = mutableMapOf<String,String>()
+    /** Home items and purchases (trip:item) copied from a personal list. An item leaves once it is bought or marked here. */
+    val copied = mutableSetOf<String>()
+    val copiedSales = mutableSetOf<String>()
     private val bought = mutableMapOf<String,List<Bought>>()
     private val seen = mutableSetOf<String>()
     private val aliases = mutableMapOf<String,String>()
@@ -157,12 +169,18 @@ internal class HouseholdState {
                     }
                 }
                 list.addAll(0,additions)
-                op.optJSONArray("stock")?.objects()?.forEach { readStock(it) }
+                val import = op.getString("kind") == "import"
+                op.optJSONArray("stock")?.objects()?.forEach {
+                    val before = stock.size
+                    val item = readStock(it)
+                    if (stock.size > before && (import || it.optBoolean("copied"))) copied.add(item.id)
+                }
                 op.optJSONArray("sales")?.objects()?.forEach {
                     val key = it.getString("stock")
                     val item = stock[aliases[key] ?: key] ?: return@forEach
                     val sale = Sale(it.getString("row"),item.name,it.getLong("time"),it.getString("trip"),item.id)
-                    sales.putIfAbsent(sale.trip + ":" + item.id,sale)
+                    if (sales.putIfAbsent(sale.trip + ":" + item.id,sale) == null && (import || it.optBoolean("copied")))
+                        copiedSales.add(sale.trip + ":" + item.id)
                 }
             }
             "buy" -> {
@@ -175,8 +193,9 @@ internal class HouseholdState {
                     val prior = stock.values.find { it.name == name }
                     val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
                     stock[updated.id]=updated
+                    val first = copied.remove(updated.id)
                     sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,name,time,id,updated.id))
-                    batch.add(Bought(item,prior,updated,index,actor))
+                    batch.add(Bought(item,prior,updated,index,actor,first))
                 }
                 bought[id]=batch
             }
@@ -191,6 +210,7 @@ internal class HouseholdState {
                     sales.remove(trip + ":" + key)
                     if (stock[key] === change.after) {
                         if (change.before == null) stock.remove(key) else stock[key]=change.before
+                        if (change.copied) copied.add(key)
                     }
                 }
             }
@@ -204,6 +224,7 @@ internal class HouseholdState {
                     val updated=prior.copy(name=if (stock.values.any { it.name==name }) prior.name else name,
                         room=if (patch.has("room")) patch.room() else prior.room,level=patch.optString("level",prior.level))
                     stock[real]=updated
+                    if (patch.has("level")) copied.remove(real)
                     if (patch.has("room")) {
                         learned.remove(updated.name)
                         learned[updated.name]=updated.room
