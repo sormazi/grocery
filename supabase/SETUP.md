@@ -34,7 +34,7 @@ Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supa
 
 ### The invite card
 
-Shows who sent a group link and the list's name, in the message preview, on the invite page and in the app. Update the privacy policy first, because the preview reaches the chat app a link is sent with. Then run supabase/invite/schema.sql after group/schema.sql, deploy the Worker from invites/, and release the app. Each step works without the next one.
+Shows who sent a group link and the list's name, in the message preview, on the invite page and in the app. The preview reaches the chat app a link is sent with, which invites/policy.mjs says. Run supabase/invite/schema.sql after group/schema.sql, deploy the Worker from invites/, and release the app. Each step works without the next one.
 
 - Whoever has the link, and every chat app it is sent through, can get the sender's name, the list's name, and how many members and unchecked items it has. The preview itself shows only the sender's name and the list's name.
 - The preview names nothing until the owner taps invite in an app that asked for their name. "no name" leaves the person out and still names the list. Links for one person never show more than "a shared grocery list".
@@ -43,7 +43,7 @@ Shows who sent a group link and the list's name, in the message preview, on the 
 
 ### Signing in with Gmail
 
-Android can confirm a Gmail address without an email code, through Google Play services. The `gmail` function checks Google's signature, that the answer was made on that phone, for this app and for this request, and then gives the app a token that signs in once. Google learns that the person used Grocery. Other addresses get a code by email.
+Android can confirm a Gmail address without an email code, through Google Play services. The `gmail` function checks Google's signature, that the answer was made on that phone, for this app and for this request, and then gives the app a token that signs in once. Other addresses get a code by email.
 
 1. In the SQL editor run `functions/gmail/schema.sql`.
 2. From the repository root: `npx supabase functions deploy gmail --project-ref PROJECT_REF`

@@ -172,10 +172,10 @@ button:disabled{color:#b0b0b0;border-color:#6a6a6a}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `
 const safe = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-const shell = (title, body, preview = {title:'a shared grocery list', text:'open it to see the list. no app needed.'}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+export const shell = (title, body, preview = {title:'a shared grocery list', description:'open it to see the list. no app needed.'}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000000">
 <title>${title}</title><meta property="og:site_name" content="grocery"><meta property="og:type" content="website">
-<meta property="og:title" content="${preview.title}"><meta property="og:description" content="${preview.text}">
+<meta property="og:title" content="${preview.title}"><meta property="og:description" content="${preview.description}">
 ${preview.url ? `<meta property="og:url" content="${preview.url}">
 <meta property="og:image" content="${preview.image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="a list with one item checked off"><meta name="twitter:card" content="summary_large_image">
@@ -202,7 +202,7 @@ ${missing ? `<p id="missing" class="quiet">the grocery app isn't on this phone. 
 </main><script nonce="${nonce}">${script}</script></body>`, {
   url:`${origin}/grocery/join/${code}`, image:`${origin}/grocery/card.png`,
   title:invite?.from == null ? 'a shared grocery list' : safe(`${invite.from ? invite.from+' invited you' : "you're invited"} to “${invite.name}”`),
-  text:invite?.group ? 'see the list and add to it. no app needed.' : 'open it to see the list. no app needed.'})
+  description:invite?.group ? 'see the list and add to it. no app needed.' : 'open it to see the list. no app needed.'})
 
 export const codePage = code => shell('list invitation · grocery', `<body><main><h1>shared list invite</h1>
 <p class="quiet" style="margin-bottom:20px">join the list in the app with this code.</p>${byCode(code)}</main></body>`)
