@@ -251,7 +251,7 @@ private fun moment(time: Long) = if (java.time.Instant.ofEpochMilli(time).atZone
     DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time)).lowercase() else day(time)
 
 /** What is uploaded, and who can read it. Shown wherever backup can be turned on. */
-private const val DISCLOSURE = "every day, saves all your lists, home items, history and stores with their locations to our server. " +
+internal const val DISCLOSURE = "every day, saves all your lists, home items, history and stores with their locations to our server. " +
     "grocery's operators can read it unless you add a recovery phrase."
 
 internal const val RESTORE = "restore"
@@ -306,11 +306,6 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
                 }
                 cloud.wanted && household.uid == null -> SignInForm(household)
                 cloud.wanted -> StatusNote("signing in…")
-                cloud.deciding -> {
-                    Note("backup found from another phone.")
-                    Copies(app, idle)
-                    TextButton(enabled = idle, onClick = { cloud.turnOn(null) }) { Text("skip") }
-                }
                 part == RESTORE -> {
                     val another = { cloud.switchEmail(); household.run("logout") }
                     if (cloud.none && household.uid != null) NoticeButton("use another email", idle && !household.busy, Modifier.fillMaxWidth(), another)
@@ -337,8 +332,20 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
                 }
                 else -> {
                     if (cloud.configured) {
-                        Toggle("backup", cloud.on, idle) { if (cloud.on) cloud.pause() else cloud.want(restore = false) }
-                        if (!cloud.on) Note(DISCLOSURE)
+                        Toggle("backup", cloud.on || cloud.starting, idle) {
+                            if (cloud.on || cloud.starting) cloud.pause() else if (household.uid != null) cloud.enable() else cloud.want(restore = false)
+                        }
+                        if (cloud.needsPhrase) {
+                            val ready = idle && model.phrase.isNotBlank()
+                            fun start() = cloud.startWith(model.phrase) { model.phrase = "" }
+                            Note("enter the recovery phrase of your older backups to start.")
+                            PhraseField(model.phrase, idle, { model.phrase = it }) { if (ready) start() }
+                            NoticeButton("start", ready, Modifier.fillMaxWidth(), ::start)
+                            TextButton(enabled = idle, onClick = { cloud.turnOn(null) }) { Text("> go without") }
+                            Note("grocery's operators can read new backups then.", quiet = true)
+                        } else if (cloud.starting) {
+                            if (idle) OutlineButton("try again", onClick = cloud::enable)
+                        } else if (!cloud.on) Note(DISCLOSURE)
                         else {
                             Note(if (cloud.last == 0L) "nothing saved yet"
                                 else "last saved · ${moment(cloud.last)}" + if (cloud.checked > cloud.last) ". nothing new since." else "", quiet = true)
@@ -451,7 +458,7 @@ private fun Older(app: GroceryActivity, idle: Boolean) {
     var shown by rememberSaveable { mutableStateOf(false) }
     val older = app.cloud.copies.drop(1)
     if (older.isEmpty()) return
-    Fold("older backups", shown) { shown = !shown }
+    Fold("other backups", shown) { shown = !shown }
     if (shown) older.forEach { copy ->
         TextButton(enabled = idle, onClick = { app.cloud.open(copy, app.backup) }) { Text("  ${day(copy.at)}") }
     }

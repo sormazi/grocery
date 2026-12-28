@@ -88,7 +88,7 @@ internal object CloudBackup {
 
     fun turnOn(context: Context, phrase: String?) {
         val user = user(context) ?: throw AccountError("sign in again")
-        val edit = prefs(context).edit().putString("on", user).remove("saved").remove("last").remove("problem").remove("paused").remove("checked")
+        val edit = prefs(context).edit().putString("on", user).remove("saved").remove("last").remove("problem").remove("paused").remove("checked").remove("start").remove("locked")
         if (phrase == null) edit.remove("phrase") else edit.putString("phrase", box.seal(phrase))
         check(edit.commit())
         opened(context)
@@ -108,6 +108,7 @@ internal object CloudBackup {
 
     /** Stops saving from this phone. The copies stay online, and the phrase stays here so nothing is ever saved unlocked by surprise. */
     fun pause(context: Context) {
+        prefs(context).edit().remove("start").remove("locked").commit()
         val user = prefs(context).getString("on", null) ?: return
         check(prefs(context).edit().putString("paused", user).remove("on").commit())
         cancel(context)
@@ -120,6 +121,13 @@ internal object CloudBackup {
         val user = user(context) ?: return false
         if (prefs(context).getString("paused", null) != user) return false
         return prefs(context).edit().putString("on", user).remove("paused").remove("problem").commit().also { opened(context) }
+    }
+
+    /** Turned on, but not saving yet: that takes a look at the older copies first. Goes on at the next start if it is cut off. */
+    fun starting(context: Context) = user(context)?.let { it == prefs(context).getString("start", null) } == true
+    fun start(context: Context) {
+        val user = user(context) ?: throw AccountError("sign in again")
+        check(prefs(context).edit().putString("start", user).commit())
     }
 
     fun forget(context: Context) {
@@ -233,15 +241,25 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     var wanted by mutableStateOf(false)
     var copies by mutableStateOf<List<Copy>>(emptyList())
         private set
-    /** Copies from another phone were found, and the user has not yet restored or skipped them. */
-    var deciding by mutableStateOf(false)
+    /** Turned on, but not saving yet. */
+    var starting by mutableStateOf(false)
         private set
+    /** [starting] waits for the phrase of the older copies, so new ones are not saved unlocked by surprise. */
+    var needsPhrase by mutableStateOf(false)
+        private set
+    /** Another phone, or this one before a reinstall, has copies online. */
+    var older by mutableStateOf(false)
+        private set
+    /** Turn backup on after signing in. The sign-in form shows this choice. It is kept, because Android may close the app before the code is typed. */
+    var daily by mutableStateOf(prefs.getBoolean("daily", true))
+        private set
+    fun chooseDaily(on: Boolean) { prefs.edit().putBoolean("daily", on).apply(); daily = on }
 
     /** What signing in is for: bringing a backup back, or saving this phone. */
     var restoring by mutableStateOf(false)
         private set
-    /** While [restoring]: also back up this phone from now on. Off until the user picks it. */
-    var keep by mutableStateOf(false)
+    /** While [restoring]: also back up this phone from now on. Shown next to what it saves, before the restore button. */
+    var keep by mutableStateOf(true)
     /** This email has no backup, so another email is the next thing to try. */
     var none by mutableStateOf(false)
         private set
@@ -257,14 +275,14 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     fun want(restore: Boolean) {
         restoring = restore
         none = false
-        keep = false
+        keep = true
         message = ""
         wanted = true
     }
 
     /** The caller signs out. [signedOut] then goes on to the sign-in form. */
     fun switchEmail() { switching = true; message = "" }
-    fun left() { wanted = false; switching = false; none = false; message = "" }
+    fun left() { wanted = false; switching = false; restoring = false; none = false; message = "" }
 
     fun pause() {
         CloudBackup.pause(app)
@@ -276,6 +294,10 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         on = CloudBackup.on(app)
         paused = prefs.contains("paused")
+        starting = CloudBackup.starting(app)
+        needsPhrase = starting && prefs.contains("locked")
+        older = prefs.getBoolean("older", false)
+        daily = prefs.getBoolean("daily", true)
         last = prefs.getLong("last", 0)
         checked = prefs.getLong("checked", 0)
         locked = prefs.contains("phrase")
@@ -302,28 +324,47 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     private fun list(server: BackupServer) = server.call("list_backups", JSONObject()).getJSONArray("copies").objects()
         .map { Copy(it.getString("id"), it.getString("device"), it.getLong("saved_ms")) }
 
-    /** Looks before saving anything, so a new phone offers the old one's copy first. */
     fun begin(backup: BackupModel) {
         wanted = false
         if (restoring) return work("finding backups…", ::list) {
-            copies = it
+            // What this phone saved is mostly still on it, so another phone's copy is the better suggestion.
+            val device = CloudBackup.device(app)
+            copies = it.sortedBy { copy -> copy.device == device }
             none = it.isEmpty()
-            if (none) message = "no backup for this email. try another one." else open(it.first(), backup)
+            if (none) message = "no backup for this email. try another one." else open(copies.first(), backup)
         }
-        if (CloudBackup.resume(app)) { refresh(); return save() }
-        val device = CloudBackup.device(app)
-        work("finding backups…", { list(it).filter { copy -> copy.device != device } }) {
-            copies = it
-            deciding = it.isNotEmpty()
-            if (deciding) open(it.first(), backup) else turnOn(null)
-        }
+        enable()
     }
 
-    fun open(copy: Copy, backup: BackupModel) = work("opening backup…", {
-        val content = it.call("read_backup", JSONObject().put("copy", copy.id)).optString("content")
+    /** On right away. Older copies are never in the way: they stay online next to this phone's, and restore brings them back. */
+    fun enable() {
+        if (CloudBackup.resume(app)) { refresh(); return save() }
+        CloudBackup.start(app)
+        refresh()
+        val device = CloudBackup.device(app)
+        work("turning on…", {
+            val newest = list(it).firstOrNull { copy -> copy.device != device }
+            val locked = newest != null && !Archive.packed(read(it, newest.id))
+            prefs.edit().putBoolean("older", newest != null).run { if (locked) putString("locked", newest!!.id) else remove("locked") }.commit()
+            // Turned off again meanwhile.
+            if (!locked && CloudBackup.starting(app)) { CloudBackup.turnOn(app, null); saveOrSchedule(it) }
+        })
+    }
+
+    /** The phrase has to open the older copy, so a typo can't lock the new ones for good. */
+    fun startWith(phrase: String, done: () -> Unit) = work("checking…", {
+        Archive.open(read(it, prefs.getString("locked", null) ?: throw AccountError("turn backup on again.")), phrase)
+        CloudBackup.turnOn(app, phrase)
+        saveOrSchedule(it)
+    }) { done() }
+
+    private fun read(server: BackupServer, copy: String): ByteArray {
+        val content = server.call("read_backup", JSONObject().put("copy", copy)).optString("content")
         if (content.isEmpty()) throw AccountError("that backup is gone. choose another.")
-        Base64.decode(content, Base64.NO_WRAP)
-    }) { bytes -> backup.found(bytes) { phrase -> if (on) save() else if (!restoring || keep) turnOn(phrase) } }
+        return Base64.decode(content, Base64.NO_WRAP)
+    }
+
+    fun open(copy: Copy, backup: BackupModel) = work("opening backup…", { read(it, copy.id) }) { bytes -> backup.found(bytes) { phrase -> if (on) save() else if (keep) turnOn(phrase) } }
 
     /** [phrase] is the one that opened the restored copy, so a locked backup stays locked on the new phone. */
     fun turnOn(phrase: String?) = work("saving…", {
@@ -331,7 +372,6 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         saveOrSchedule(it)
     }) {
         copies = emptyList()
-        deciding = false
     }
 
     fun save() = work("saving…", ::saveOrSchedule)
@@ -357,7 +397,6 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         if (switching) want(restore = true) else wanted = false
         switching = false
         copies = emptyList()
-        deciding = false
         message = ""
         refresh()
     }

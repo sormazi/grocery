@@ -34,13 +34,15 @@ They live on the server and come back by signing in with the same email, so a re
 A lost phrase cannot be recovered. Files saved before an erase still contain that history, and a new phone has no record of the erase unless a newer backup is restored first.
 
 ## Online backup
-Optional, off until someone turns it on, and hidden unless the build sets `GROCERY_CLOUD_BACKUP=true`. It uses the email sign-in shared lists already use. Code: `Cloud.kt`, `BackupScreen.kt`; sign-in is `CloudScreen.kt`. Server: `supabase/backup/`.
+On by default for anyone who signs in, and hidden unless the build sets `GROCERY_CLOUD_BACKUP=true`. It uses the email sign-in shared lists already use. Code: `Cloud.kt`, `BackupScreen.kt`; sign-in is `CloudScreen.kt`. Server: `supabase/backup/`.
 
+- **Turning on:** the sign-in form has "daily backup" preselected, with what is saved and who can read it, before anything is sent. Someone who was signed in before this existed gets one line above the list instead, because Google Play wants a tap after that text. The switch on the backup page turns it on right away. Older copies are never in the way.
+- **Older copies with a phrase:** backup asks for that phrase before the first save, and checks it against the older copy. "go without" saves unlocked from then on.
 - **Contents:** the same as a file. Voice, reminders, settings and purchase sharing choices are never included.
 - **Format:** without a phrase, `GROCERYU` and gzipped JSON, readable by whoever can read the database. With a phrase, exactly file format 1. The phrase is kept on the phone under an Android Keystore key. If it cannot be read, nothing is saved rather than saving unlocked.
 - **When:** once a day, also when the app is not opened, and after leaving the app. Both need a connection. Unchanged content and a completely empty phone are not sent. The daily one stops after 7 days without opening the app, so a phone in a drawer does not keep offering its old personal list as the newest backup. Limit 2 MiB. Above it, purchases in shared lists are left out first.
 - **Kept:** one copy per UTC day for each install, the newest three days, for the three installs that saved last. The install id is random, so an empty new phone never replaces the old phone's copy.
-- **New phone:** other installs' copies are looked up before anything is saved. Restore uses the preview and rules above, and leaves backup off unless "back up this phone" is picked, which then keeps the same phrase if the copy had one.
+- **New phone:** its copies sit next to the other installs' ones, and restore suggests the newest of those first. Restore uses the preview and rules above, and turns backup on unless "back up this phone" is switched off. It keeps the same phrase if the copy had one.
 - **Replacing:** erasing history or changing the phrase deletes every older copy with the next successful save, including other phones' copies. This is remembered until it succeeds.
 - **Confirming:** deleting copies, removing the phrase and replacing copies each ask once and say what is lost.
 - **Stopping:** the toggle pauses backup and keeps the copies and the phrase. Erasing history while paused replaces the copies with the first save after it is turned on again. "Delete backups" deletes all copies and turns it off. Signing out stops this phone and keeps them. Deleting the account deletes them through the foreign key.

@@ -88,7 +88,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var tourUpdate by rememberSaveable { mutableStateOf(shownBefore.isNotEmpty()) }
     var tourStep by rememberSaveable { mutableIntStateOf(if (lessons.isEmpty() || alerted) TOUR_CLOSED else 0) }
     val firstVisit = rememberSaveable { !app.walkthroughSeen }
-    var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("backupNoticeSeen", false)) }
+    var backupNotice by rememberSaveable { mutableStateOf(!uiPrefs.getBoolean("dailyNoticeSeen", false)) }
     // Stays until it is dismissed or the list is in use, so someone who closes the app first still finds it.
     var restoreOffer by rememberSaveable { mutableStateOf(firstVisit || uiPrefs.getBoolean("restoreOffer", false)) }
     /** Something was said this visit, so nothing else is. */
@@ -224,6 +224,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
         home = false
         if (code != null) directory.acceptInvite(code) else directory.createList(name!!, createTemporary)
     }
+    var signedOut by rememberSaveable { mutableStateOf(household.uid == null) }
+    LaunchedEffect(household.uid, household.busy) {
+        val cloud = app.cloud
+        if (household.uid == null) signedOut = true
+        if (household.uid == null || household.busy || !cloud.configured) return@LaunchedEffect
+        // Signed in just now with backup picked on the form, or an earlier try that was cut off.
+        if (signedOut && !cloud.wanted && !cloud.restoring && cloud.daily || cloud.starting && !cloud.needsPhrase) cloud.enable()
+        signedOut = false
+    }
     LaunchedEffect(household.arrived) {
         household.arrived?.let { inviteCandidate = it }
         household.arrived = null
@@ -326,10 +335,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val said = when {
                         // On a small screen with large text it would push the box being typed in behind the keyboard.
                         tour || typing || noticed || householdStatus.isNotBlank() || app.nearStore != null || household.invite.isNotBlank() -> null
-                        restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && !app.cloud.on -> Notice.Restore
+                        restoreOffer && app.items.isEmpty() && app.stock.isEmpty() && (!app.cloud.on || app.cloud.older) -> Notice.Restore
+                        app.cloud.needsPhrase -> Notice.Phrase
                         app.historyNotice && app.stock.isNotEmpty() -> Notice.History
                         app.sharing.asking -> Notice.Sharing
-                        !firstVisit && backupNotice && app.items.isNotEmpty() && app.cloud.configured && !app.cloud.on -> Notice.Backup
+                        !firstVisit && backupNotice && app.items.isNotEmpty() && app.cloud.configured && !app.cloud.on && !app.cloud.starting -> Notice.Backup
                         else -> null
                     }
                     fun heard(about: Notice) {
@@ -337,8 +347,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         when (about) {
                             Notice.Restore -> { restoreOffer = false; uiPrefs.edit().remove("restoreOffer").apply() }
                             Notice.History -> app.acknowledgeHistory()
-                            Notice.Sharing -> {}
-                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean("backupNoticeSeen", true).apply() }
+                            Notice.Sharing, Notice.Phrase -> {}
+                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean("dailyNoticeSeen", true).apply() }
                         }
                     }
                     Appearing(said, Modifier.arrive(part(1))) { about ->
@@ -348,7 +358,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             when (about) {
                                 Notice.Restore -> openHome(BACKUP, restore = true)
                                 Notice.Sharing -> openHome(SHARING)
-                                Notice.Backup -> openHome(BACKUP)
+                                Notice.Backup, Notice.Phrase -> openHome(BACKUP)
                                 Notice.History -> {}
                             }
                         }, onDismiss = { heard(about); if (about == Notice.Sharing) app.leaveSharing() })
@@ -553,7 +563,8 @@ private enum class Notice(val text: String, val action: String) {
     Restore("used grocery before?", "restore"),
     History("grocery uses your list history to spot restocks.", "ok"),
     Sharing("share purchases for research? optional.", "details"),
-    Backup("back up your list?", "set up")
+    Phrase("backup needs your recovery phrase.", "enter"),
+    Backup("back up every day?", "set up")
 }
 
 @Composable
@@ -869,7 +880,7 @@ private fun Home(
                     else -> {
                         TextButton(onClick = { onOpen(ACCOUNT) }) { Text(if (app.household.configured && app.household.uid == null) "> sign in" else "> $ACCOUNT") }
                         TextButton(onClick = { onOpen(BACKUP) }) {
-                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (!app.cloud.on) " · off" else if (app.cloud.problem.isEmpty()) " · on" else " · not saving")
+                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
                         }
                         if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
                         TextButton(onClick = onReplayTour) { Text("> how to use") }

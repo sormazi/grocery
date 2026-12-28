@@ -91,8 +91,9 @@ Never apply these mechanically.
 - Never cut: what is uploaded, who can read it, background location, what
   can't be undone. Say it where the choice is made, not earlier.
 - Say "encrypted" only when a recovery phrase is set.
-- An account is not consent. Backup and purchase sharing are each their own
-  choice, off until picked.
+- Daily backup comes with signing in: preselected on the form, with what is
+  saved and who can read it, and easy to switch off. Someone already signed in
+  turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
 ## Grocery: look
 - Black, white, monospace; pixel font for headings only. Coral is for the

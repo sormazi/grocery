@@ -24,7 +24,7 @@ internal fun AccountScreen(app: GroceryActivity, reason: String, modifier: Modif
     ) {
         if (!household.configured) Note("sign-in isn't available in this version.")
         else if (household.uid == null)
-            SignInForm(household, reason.ifEmpty { "sign in to share lists. your personal list works without it." })
+            SignInForm(household, reason.ifEmpty { "sign in to share lists. your personal list works without it." }, app.cloud)
         else {
             StatusNote(if (household.busy) "working…" else friendlyMessage(household.message).ifEmpty { "signed in" })
             TextButton(enabled = !household.busy, onClick = { household.run("logout") }) { Text("> sign out") }

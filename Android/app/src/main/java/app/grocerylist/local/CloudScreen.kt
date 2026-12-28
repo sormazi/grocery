@@ -68,10 +68,13 @@ internal fun codeComplete(code: String, before: String): Boolean {
     }
 }
 
-/** Email, then the code from that email. [reason] says why, before the first step. */
+/**
+ * Email, then the code from that email. [reason] says why, before the first step. With [backup], signing in also turns
+ * on the daily backup: what it saves is said here, before anything is sent, and it can be switched off here.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun SignInForm(household: Household, reason: String = "") {
+internal fun SignInForm(household: Household, reason: String = "", backup: CloudModel? = null) {
     var email by rememberSaveable { mutableStateOf(household.codeEmail) }
     var emailLeft by rememberSaveable { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -113,6 +116,10 @@ internal fun SignInForm(household: Household, reason: String = "") {
             keyboardActions = KeyboardActions(onDone = { send() })
         )
         error?.let { StatusNote(friendlyMessage(it)) }
+        if (backup?.configured == true) {
+            Toggle("daily backup", backup.daily, !busy) { backup.chooseDaily(!backup.daily) }
+            if (backup.daily) Note(DISCLOSURE, quiet = true)
+        }
         NoticeButton(if (busy) "sending…" else "send code", emailValid && !busy, Modifier.fillMaxWidth(), ::send)
         if (emailValid) TextButton(enabled = !busy, onClick = { entering = true }) { Text("> have a code") }
         return
