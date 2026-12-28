@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +67,39 @@ class InviteTest {
     @Test fun aNormalStartAsksNothing() {
         start(null)
         screen.onNodeWithText("join list?").assertDoesNotExist()
+    }
+    /** Needs a build with a list server, such as -PSUPABASE_URL=https://test.supabase.co -PSUPABASE_PUBLISHABLE_KEY=sb_publishable_x. */
+    private fun openLists(owner: String) {
+        assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
+        val list = "11111111-0229-4139-911d-65b1d4c43555"
+        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "me").putString("house", list).putString("file", "shared-me-$list.db")
+            .putString("lists", """[{"id":"$list","name":"friday party","temporary":false,"owner":"$owner"}]""").commit()
+        start(null)
+        screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()
+        screen.waitForIdle()
+    }
+    private fun settle() = screen.waitUntil(20_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        !controller!!.get().household.busy
+    }
+    @Test fun theOwnerSeesWhatALinkAllowsAndCanTurnItOff() {
+        openLists("me")
+        settle()
+        screen.onNodeWithText("invite").assertIsDisplayed()
+        screen.onNodeWithText("if they join, they also see its home and history", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("> turn off link").assertDoesNotExist()
+        controller!!.get().household.linkOn = true
+        screen.onNodeWithText("> turn off link").performClick()
+        screen.onNodeWithText("turn off link?").assertIsDisplayed()
+        screen.onNodeWithText("cancel").performClick()
+        screen.onNodeWithText("turn off link?").assertDoesNotExist()
+        assertTrue(controller!!.get().household.linkOn)
+    }
+    @Test fun aMemberCannotInvite() {
+        openLists("someone")
+        settle()
+        screen.onNodeWithText("> new list").assertExists()
+        screen.onNodeWithText("invite").assertDoesNotExist()
     }
     @Test fun findsTheInviteInPlaysText() {
         assertEquals(code, referredInvite("invite=$code"))

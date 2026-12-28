@@ -21,8 +21,13 @@ internal val Household.directory: ListDirectory get() = this
 
 internal const val INVITE_URL = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
 
+/** What is shared with a link. [group] links also let people add items in a browser. */
+internal fun inviteText(code: String, list: String, group: Boolean) =
+    "\"$list\" on grocery. " + (if (group) "see it and add to it, no app needed:" else "see it here, no app needed:") + "\n" + INVITE_URL + code
+
 internal fun inviteCode(value: String): String? {
-    val input=value.trim()
+    // People also paste the whole message, not only the link in it.
+    val input=value.trim().let { text -> text.indexOf(INVITE_URL).let { if (it>0) text.substring(it).split(Regex("\\s"))[0] else text } }
     val raw=when {
         input.startsWith(INVITE_URL) -> input.removePrefix(INVITE_URL)
         input.startsWith("https://sormazi.github.io/grocery/join/") -> input.substringAfter("/join/")

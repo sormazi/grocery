@@ -13,7 +13,7 @@ Apply 202612240002_lists.sql after 1.15. The legacy RPC stays on the first membe
 
 For public email login configure a verified sender under Supabase Auth SMTP, set both confirmation and magic-link templates to include `{{ .Token }}`, then test a non-team inbox. Keep SMTP credentials on Supabase. Sign-in links remain a fallback.
 
-The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with an unused code can redeem it for 24 hours. Generating a new invite replaces the previous one.
+The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with a working code can join the list with it.
 
 The invite page can show the live list. Until it is set up it only shows the code.
 
@@ -21,7 +21,16 @@ The invite page can show the live list. Until it is set up it only shows the cod
 2. From invites/, run `npx wrangler secret put SUPABASE_URL` and `npx wrangler secret put SUPABASE_KEY` with the project URL and the publishable key (never the service key), then `npx wrangler deploy`.
 3. Once the app is on Play, set STORE_URL to https://play.google.com/store/apps/details?id=app.grocerylist.local in wrangler.jsonc. People without the app then go to Play, and the app offers the invite after the install.
 
-An invite works in the browser for as long as the code itself: 24 hours, until someone joins with it, or until a new one is made. Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
+### One link for a group
+
+Run supabase/group/schema.sql after guest/schema.sql, then deploy the Worker from invites/, then release the app, in that order. The page and apps from before keep working in between.
+
+- Current apps make a group link. It has no end date and any number of people can use it, up to 50 members on a list. The owner gets the same link each time they tap invite, until they turn it off. Removing a member turns it off too, so that person can't come back with it.
+- In a browser, a group link can also add items, and take back items that were added from a browser. All browser changes share the limit of 500 a day for each list.
+- Older apps keep making links for one person and 24 hours, which can't add. If a group link is on, they share that one.
+- Undo it with supabase/group/rollback.sql, which ends every group link. Run that before guest/rollback.sql. Deploy the earlier Worker too, or its page offers nothing to add but still works.
+
+Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
 
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
 

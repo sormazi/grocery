@@ -31,14 +31,17 @@ function openLink(code, origin, store) {
 async function list(request, env, code) {
   let body
   try { body = JSON.parse((await request.text()).slice(0,1000)) } catch { return status(400) }
-  const {known=-1, item=null, done=null, op=null} = body ?? {}
+  const {known=-1, item=null, done=null, op=null, name=null, remove=false} = body ?? {}
   const change = item !== null
-  if (!Number.isSafeInteger(known) || change && !(typeof item === 'string' && item.length <= 100 && typeof done === 'boolean' && uuid.test(op))) return status(400)
+  // One change at a time: a check, a new item, or taking back an item.
+  const kinds = [typeof done === 'boolean', typeof name === 'string' && /^[^\p{Cc}]{1,100}$/u.test(name) && uuid.test(item), remove === true]
+  if (!Number.isSafeInteger(known) || change && !(typeof item === 'string' && item.length <= 100 && uuid.test(op)
+    && kinds.filter(Boolean).length === 1 && [done, name, remove || null].filter(value => value !== null).length === 1)) return status(400)
   try {
     const answer = await fetch(env.SUPABASE_URL+'/rest/v1/rpc/grocery_guest', {
       method:'POST', signal:AbortSignal.timeout(10000),
       headers:{apikey:env.SUPABASE_KEY, 'Content-Type':'application/json'},
-      body:JSON.stringify({link:code, known, ...change && {item, checked:done, change:op}})
+      body:JSON.stringify({link:code, known, ...change && {item, change:op, ...name !== null ? {name} : remove ? {remove} : {checked:done}}})
     })
     const result = await answer.json()
     if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)

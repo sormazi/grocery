@@ -25,6 +25,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
+    /** Whether the group invite link of this list is on. Only its owner is told. */
+    var linkOn by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
@@ -167,6 +169,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         house=next
         members=emptyList()
         lastChange=emptyMap()
+        linkOn=false
         ownerId=activeList.ownerId
         disconnect()
         if (file!=oldFile) {
@@ -179,7 +182,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     fun run(command:String,arg:String?=null,email:String="") {
         if (command=="create") return createList("shared list",false)
-        request(command,arg,email,JSONObject())
+        // One link for the whole group. The server gives the same one each time until it is turned off.
+        request(command,arg,email,JSONObject().apply { if (command=="invite") put("group",true) })
     }
 
     private fun request(command:String,arg:String?,email:String,options:JSONObject) {
@@ -232,10 +236,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     members=response.optJSONArray("members")?.objects().orEmpty().map {
                         it.getString("id") to it.getString("name")
                     }
+                    linkOn=response.optBoolean("link")
                     if (command=="join") dismissInvite()
                     if (command=="invite" && !response.isNull("invite")) {
-                        val url=INVITE_URL+response.getString("invite")
-                        val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
+                        val text=inviteText(response.getString("invite"),activeList.name,linkOn)
+                        val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text)
                         app.startActivity(Intent.createChooser(send,"invite"))
                     }
                     switch(next,false)

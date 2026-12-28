@@ -98,6 +98,7 @@ internal class HouseApi(context:Context) : BackupServer {
             val response = it.body?.string().orEmpty()
             if (!it.isSuccessful) throw AccountError(when {
                 "remove members first" in response -> "remove other members first"
+                "list full" in response -> "list full"
                 "invite expired" in response -> "invite expired or already used"
                 it.code==429 -> "try again later"
                 path.contains("verify") -> "invalid or expired sign-in link or code"
