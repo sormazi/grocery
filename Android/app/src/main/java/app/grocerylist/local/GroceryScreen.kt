@@ -222,6 +222,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (app.backup.restored == 0) return@LaunchedEffect
         val message = app.backup.message
         app.reloadPersonal()
+        if (app.backup.brought) { app.backup.brought = false; household.run("status") }
         if (restoredSeen == app.backup.restored) return@LaunchedEffect
         restoredSeen = app.backup.restored
         home = false

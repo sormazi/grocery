@@ -3,7 +3,7 @@
 Settings → `> backup`, then `> export file` or `> restore`. A backup file needs no account, network or permission. Online backup is described at the end. Shared-list import (`exportPersonal`) is unrelated and must not be used as a backup.
 
 ## What is saved
-`memory.db` remains the source of truth. An archive holds the exact `checklist` (order, checked state), `stock` and `events` rows (ids, sources, timestamps, trips, feedback, edits), plus ids of removed rows. A file never holds shared caches, the sync journal, sign-in, stores, locations, reminders, voice data or settings. Checked, purchased and consumed stay distinct, and missing history is never inferred.
+`memory.db` remains the source of truth. An archive holds the exact `checklist` (order, checked state), `stock` and `events` rows (ids, sources, timestamps, trips, feedback, edits), plus ids of removed rows. It also has the saved stores with their coordinates and a copy of every shared list: name, items, home items and purchases. It never holds the sync journal, who the members are, sign-in, reminders, voice data or settings. Files saved before 1.17 have no stores or shared lists. Checked, purchased and consumed stay distinct, and missing history is never inferred.
 
 ## Schema 4 (`memory.db` only)
 - `events.uid`: random identity assigned once on upgrade, then by trigger. Row ids are reused after an erase and collide between phones, so they are never used as identity.
@@ -13,7 +13,7 @@ Settings → `> backup`, then `> export file` or `> restore`. A backup file need
 
 ## File format 1
 `GROCERYB` (8) · version `1` (1) · PBKDF2 rounds, big-endian int (4) · salt (16) · nonce (12) · AES-256-GCM ciphertext with 16-byte tag.
-The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`. A `stock` row has `place`, the category, and `room`, the nearest one that releases with only four know. A row without `place` was written by one of those. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
+The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`, and optionally `stores` and `lists`, which older versions ignore. A `stock` row has `place`, the category, and `room`, the nearest one that releases with only four know. A row without `place` was written by one of those. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
 
 ## Restore rules
 1. Authenticate, parse strictly, then dry-run the real merge in a rolled-back transaction. That is the preview.
@@ -22,14 +22,23 @@ The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000
 4. On an empty phone row ids are kept exactly. Otherwise archived events are appended in order and identified by uid.
 5. Confirm purchases, undo and home edits wait from the start of a restore until its rows are on screen. `confirm` and `revert` also refuse to write when home differs from what the trip expects.
 
+## Shared lists
+They live on the server and come back by signing in with the same email, so a restore never touches them. The copies in a backup are for a list this account is no longer in: deleted, left, or shared under another email.
+
+- The preview names those lists. "add as new" is off, because signing in with the right email brings back the real ones, with their members.
+- When picked, each becomes a new list owned by this account with nobody else in it. Trying again after a failure fills the same new list.
+- A copy is made from the phone's own copy, newer changes read from the server, and changes not sent yet. The phone's copy is not changed by this.
+- Making a file without a connection works when every shared list has been opened on this phone. Otherwise it is refused rather than leaving one out.
+- After leaving a list, its copy stays in older backups until they are replaced.
+
 A lost phrase cannot be recovered. Files saved before an erase still contain that history, and a new phone has no record of the erase unless a newer backup is restored first.
 
 ## Online backup
 Optional, off until someone turns it on, and hidden unless the build sets `GROCERY_CLOUD_BACKUP=true`. It uses the email sign-in shared lists already use. Code: `Cloud.kt`, `BackupScreen.kt`; sign-in is `CloudScreen.kt`. Server: `supabase/backup/`.
 
-- **Contents:** the same snapshot as a file, plus saved stores with their coordinates. Shared lists come back by signing in. Voice, reminders, settings and purchase sharing choices are never included.
+- **Contents:** the same as a file. Voice, reminders, settings and purchase sharing choices are never included.
 - **Format:** without a phrase, `GROCERYU` and gzipped JSON, readable by whoever can read the database. With a phrase, exactly file format 1. The phrase is kept on the phone under an Android Keystore key. If it cannot be read, nothing is saved rather than saving unlocked.
-- **When:** leaving the app schedules a job that needs a connection. Unchanged content and a completely empty phone are not sent. Limit 2 MiB.
+- **When:** once a day, also when the app is not opened, and after leaving the app. Both need a connection. Unchanged content and a completely empty phone are not sent. The daily one stops after 7 days without opening the app, so a phone in a drawer does not keep offering its old personal list as the newest backup. Limit 2 MiB. Above it, purchases in shared lists are left out first.
 - **Kept:** one copy per UTC day for each install, the newest three days, for the three installs that saved last. The install id is random, so an empty new phone never replaces the old phone's copy.
 - **New phone:** other installs' copies are looked up before anything is saved. Restore uses the preview and rules above, and leaves backup off unless "back up this phone" is picked, which then keeps the same phrase if the copy had one.
 - **Replacing:** erasing history or changing the phrase deletes every older copy with the next successful save, including other phones' copies. This is remembered until it succeeds.

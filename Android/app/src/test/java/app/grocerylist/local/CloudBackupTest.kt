@@ -28,6 +28,31 @@ private class FakeCloud : BackupServer {
     var rows = listOf<Row>()
     val calls = mutableListOf<String>()
     var down = false
+    /** Shared lists on the server: id to name, and the changes in each. */
+    val lists = linkedMapOf<String, String>()
+    val changes = mutableMapOf<String, MutableList<JSONObject>>()
+    var refuseSync = false
+    private fun house(body: JSONObject): JSONObject {
+        val list = body.optString("house")
+        when (body.getString("command")) {
+            "create" -> {
+                val id = "new-${lists.size}"
+                lists[id] = body.getJSONObject("options").getString("name")
+                return house(JSONObject().put("command", "status")).put("house", id)
+            }
+            "sync" -> {
+                if (refuseSync) throw AccountError("could not complete request · try again")
+                if (list !in lists) return JSONObject()
+                val log = changes.getOrPut(list) { mutableListOf() }
+                body.getJSONArray("ops").objects().forEach { op -> if (log.none { it.getString("id") == op.getString("id") }) log += op }
+                val after = body.getInt("after_seq")
+                return JSONObject().put("house", list).put("revision", log.size).put("changes", JSONArray(
+                    log.withIndex().drop(after).take(2).map { (at, op) -> JSONObject().put("seq", at + 1).put("actor", "me").put("payload", op) }))
+            }
+        }
+        return JSONObject().put("lists", JSONArray(lists.map { (id, name) ->
+            JSONObject().put("id", id).put("name", name).put("temporary", false).put("owner", "me") }))
+    }
     var refuse: String? = null
     private var clock = 1_800_000_000_000L
     fun put(device: String, content: ByteArray) {
@@ -37,6 +62,7 @@ private class FakeCloud : BackupServer {
     override fun call(function: String, body: JSONObject): JSONObject {
         if (down) throw IOException("offline")
         refuse?.let { throw AccountError(it) }
+        if (function == "grocery_v2") return house(body)
         calls += function
         return when (function) {
             "save_backup" -> {
@@ -259,6 +285,160 @@ class CloudBackupTest {
         until { app.cloud.on && app.cloud.busy.isEmpty() && !app.inventoryBusy }
         assertEquals(2, cloud.rows.size)
         assertEquals(edit { snapshot() }, decodeSnapshot(Archive.unpack(cloud.rows.first().content)).first)
+    }
+
+    // Shared lists
+
+    private fun add(vararg names: String) = listOperation(names.map { Change(Item(it, false, "id-$it"), "add", "typed") })
+    private fun party() {
+        cloud.lists["l1"] = "party"
+        cloud.changes["l1"] = mutableListOf(add("cake"), add("chips"), add("cups"))
+    }
+    private fun names(copy: ListCopy) = JSONObject(copy.data).getJSONArray("rows").objects().map { it.getString("name") }
+    private fun savedLists() = decodeLists(Archive.unpack(cloud.rows.first().content))
+
+    @Test fun everySharedListIsSavedAsItIsNow() {
+        party()
+        cloud.lists["l2"] = "home"
+        signIn(); CloudBackup.turnOn(context, null)
+        // This phone has the first change of one list and one it has not sent. The other list was never opened here.
+        Fixture.open("shared-me-l1.db") { _, db ->
+            db.receive(JSONArray().put(JSONObject().put("seq", 1).put("actor", "me").put("payload", cloud.changes["l1"]!![0])))
+            db.enqueue(add("ice"))
+        }
+        save()
+        assertEquals(listOf("party", "home"), savedLists().map(ListCopy::name))
+        assertEquals(listOf("ice", "cups", "chips", "cake"), names(savedLists().first()))
+        Fixture.open("shared-me-l1.db") { _, db -> assertEquals("the phone's copy is not touched", 1L, db.cursor()) }
+        // Another member's change is a reason to save again. Nothing new is not.
+        save()
+        assertEquals(1, cloud.calls.size)
+        assertTrue(CloudBackup.prefs(context).getLong("checked", 0) > 0)
+        cloud.changes["l1"]!! += add("juice")
+        save()
+        assertEquals(2, cloud.calls.size)
+        assertTrue("juice" in names(savedLists().first()))
+        cloud.lists.remove("l1")
+        save()
+        assertEquals(listOf("home"), savedLists().map(ListCopy::name))
+    }
+
+    @Test fun aRefusedListKeepsWhatThisPhoneHas() {
+        party()
+        signIn(); CloudBackup.turnOn(context, null)
+        edit { saveList(listOf(Item("eggs"))) }
+        Fixture.open("shared-me-l1.db") { _, db -> db.enqueue(add("ice")) }
+        cloud.refuseSync = true
+        save()
+        assertEquals(listOf("ice"), names(savedLists().single()))
+    }
+
+    @Test fun aDailySaveIsPlannedUntilBackupStopsAndSkipsAnUnusedPhone() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        signIn(); CloudBackup.turnOn(context, null)
+        val job = jobs.getPendingJob(CloudBackup.DAILY)!!
+        assertTrue(job.isPeriodic && job.isPersisted)
+        assertEquals(DAY, job.intervalMillis)
+        assertFalse(CloudBackup.unused(context))
+        CloudBackup.prefs(context).edit().putLong("opened", System.currentTimeMillis() - 8 * DAY).commit()
+        assertTrue(CloudBackup.unused(context))
+        CloudBackup.pause(context)
+        assertNull(jobs.getPendingJob(CloudBackup.DAILY))
+        assertTrue(CloudBackup.resume(context))
+        assertNotNull(jobs.getPendingJob(CloudBackup.DAILY))
+        CloudBackup.forget(context)
+        assertNull(jobs.getPendingJob(CloudBackup.DAILY))
+    }
+
+    private fun copies() = listOf(ListCopy("gone", "party", false,
+        JSONObject(add("cake", "chips").toString()).put("stock", JSONArray(listOf(Stock("h9", "soap", "bathroom", "low").json())))
+            .put("sales", JSONArray(listOf(JSONObject().put("row", "x").put("time", 5).put("stock", "h9").put("trip", "t"))))
+            .apply { remove("id"); remove("kind"); remove("time") }.toString()))
+    private fun withLists() {
+        val saved = Snapshot(listOf(Item("eggs", false, "i1")), emptyList(), emptyList(), emptyList())
+        cloud.put("old", Archive.pack(saved.encode(1, listOf(market), copies())))
+    }
+
+    @Test fun aListThisAccountIsNotInCanComeBackAsANewOne() {
+        withLists()
+        open()
+        restore()
+        until { app.backup.preview != null }
+        screen.onNodeWithText("not in this account: party.", substring = true).assertExists()
+        screen.onNodeWithText("add as new").performScrollTo().assertIsOff().performClick()
+        cloud.refuseSync = true
+        tap("restore")
+        until { app.backup.restored == 1 && !app.inventoryBusy }
+        assertTrue("couldn't bring back" in app.backup.message)
+        assertEquals("the rest is restored", listOf(market), app.stores)
+        assertEquals("eggs", app.items.single().name)
+        // A second try fills the same list.
+        cloud.refuseSync = false
+        bringBack(context, cloud, copies())
+        bringBack(context, cloud, copies())
+        assertEquals(listOf("party"), cloud.lists.values.toList())
+        val state = HouseholdState()
+        cloud.changes.values.single().single().let { state.apply(it, null) }
+        assertEquals(listOf("cake", "chips"), state.list.map(Item::name))
+        assertEquals("bathroom", state.stock.values.single().room)
+        assertEquals(1, state.sales.size)
+        context.getSharedPreferences("house", 0).edit()
+            .putString("lists", JSONArray().put(JSONObject().put("id", "new-0").put("name", "party").put("temporary", false).put("owner", "me")).toString()).commit()
+        assertTrue("not offered twice", missingLists(context, copies()).isEmpty())
+    }
+
+    @Test fun withoutPickingItNoListIsMade() {
+        withLists()
+        open()
+        restore()
+        until { app.backup.preview != null }
+        tap("restore")
+        until { app.backup.restored == 1 && !app.inventoryBusy }
+        assertTrue(cloud.lists.isEmpty())
+        assertEquals("restored 1 list item · 1 saved store", app.backup.message)
+    }
+
+    @Test fun anotherEmailCanBeUsedFromTheRestorePage() {
+        signIn()
+        open(seen = true)
+        app.cloud.want(restore = true)
+        app.cloud.begin(app.backup)
+        until { app.cloud.message.isNotEmpty() }
+        assertEquals("no backup for this email. try another one.", app.cloud.message)
+        app.cloud.switchEmail()
+        app.cloud.signedOut()
+        assertTrue(app.cloud.wanted && app.cloud.restoring && !app.cloud.switching)
+        app.cloud.left()
+        app.cloud.signedOut()
+        assertFalse(app.cloud.wanted)
+    }
+
+    @Test fun damagedListsAreRejected() {
+        val empty = Snapshot(emptyList(), emptyList(), emptyList(), emptyList())
+        assertTrue(decodeLists(empty.encode(1)).isEmpty())
+        assertEquals(copies(), decodeLists(empty.encode(1, null, copies())))
+        for (bad in listOf(copies() + copies(), listOf(copies()[0].copy(name = " ")), listOf(copies()[0].copy(data = "{\"rows\":[{}]}"))))
+            assertThrows(BackupError::class.java) { decodeLists(empty.encode(1, null, bad)) }
+    }
+
+    @Test fun aFileHasListsAndStoresToo() {
+        party()
+        signIn()
+        GroceryData(context).stores = listOf(market)
+        open(seen = true)
+        val copies = Household.network.submit(java.util.concurrent.Callable { sharedCopiesForFile(context) }).get()
+        assertEquals(listOf("cups", "chips", "cake"), names(copies.single()))
+        app.backup.phrase = phrase
+        app.backup.seal()
+        until { app.backup.busy.isEmpty() }
+        assertEquals("", app.backup.message)
+        // Offline, a list that was never opened here is not left out in silence.
+        cloud.down = true
+        context.getSharedPreferences("house", 0).edit()
+            .putString("lists", JSONArray().put(JSONObject().put("id", "l1").put("name", "party").put("temporary", false).put("owner", "me")).toString()).commit()
+        app.backup.seal()
+        until { app.backup.busy.isEmpty() }
+        assertEquals("connect to the internet to include your shared lists.", app.backup.message)
     }
 
     @Test fun aLockedBackupNeedsItsPhraseAndStaysLocked() {

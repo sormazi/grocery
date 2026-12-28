@@ -29,7 +29,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-// Online backup of the personal list. The rules are described in BACKUP.md, the server side is in supabase/backup/.
+// Online backup of every list and the saved stores. The rules are described in BACKUP.md, the server side is in supabase/backup/.
 
 internal interface BackupServer { fun call(function: String, body: JSONObject): JSONObject }
 
@@ -67,6 +67,10 @@ internal object CloudBackup {
     var box: PhraseBox = KeystoreBox
     const val LIMIT = 2 shl 20
     const val JOB = 71
+    const val DAILY = 72
+    private const val DAY = 86_400_000L
+    /** A phone left in a drawer must not keep offering its old personal list as the newest backup. */
+    const val UNUSED = 7 * DAY
 
     fun prefs(context: Context) = context.getSharedPreferences("cloud_backup", Context.MODE_PRIVATE)
     private fun user(context: Context) = context.getSharedPreferences("house", Context.MODE_PRIVATE).getString("uid", null)
@@ -84,9 +88,10 @@ internal object CloudBackup {
 
     fun turnOn(context: Context, phrase: String?) {
         val user = user(context) ?: throw AccountError("sign in again")
-        val edit = prefs(context).edit().putString("on", user).remove("saved").remove("last").remove("problem").remove("paused")
+        val edit = prefs(context).edit().putString("on", user).remove("saved").remove("last").remove("problem").remove("paused").remove("checked")
         if (phrase == null) edit.remove("phrase") else edit.putString("phrase", box.seal(phrase))
         check(edit.commit())
+        opened(context)
     }
 
     /** Null saves without a phrase. The next save also removes every copy made under the old choice. */
@@ -105,20 +110,22 @@ internal object CloudBackup {
     fun pause(context: Context) {
         val user = prefs(context).getString("on", null) ?: return
         check(prefs(context).edit().putString("paused", user).remove("on").commit())
-        context.getSystemService(JobScheduler::class.java).cancel(JOB)
+        cancel(context)
     }
+
+    private fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java).run { cancel(JOB); cancel(DAILY) }
 
     /** Picks up after [pause] with the same phrase. False when this account did not pause here. */
     fun resume(context: Context): Boolean {
         val user = user(context) ?: return false
         if (prefs(context).getString("paused", null) != user) return false
-        return prefs(context).edit().putString("on", user).remove("paused").remove("problem").commit()
+        return prefs(context).edit().putString("on", user).remove("paused").remove("problem").commit().also { opened(context) }
     }
 
     fun forget(context: Context) {
         val device = device(context)
         prefs(context).edit().clear().putString("device", device).commit()
-        context.getSystemService(JobScheduler::class.java).cancel(JOB)
+        cancel(context)
     }
 
     private class Content(val replace: Int, val snapshot: Snapshot, val stores: List<Store>)
@@ -126,6 +133,7 @@ internal object CloudBackup {
     fun save(context: Context, server: BackupServer) {
         if (!on(context)) return
         val prefs = prefs(context)
+        val lists = sharedCopies(context, server)
         // Read together on the list's own queue, so an erase is either fully in this copy or fully in the next.
         val content = try {
             Memory.queue.submit(Callable {
@@ -133,39 +141,57 @@ internal object CloudBackup {
             }).get()
         } catch (e: ExecutionException) { throw e.cause ?: e }
         val replace = content.replace > prefs.getInt("replaced", 0)
-        val nothing = content.stores.isEmpty() && content.snapshot.run { checklist.isEmpty() && stock.isEmpty() && events.isEmpty() && retired.isEmpty() }
+        val nothing = lists.isEmpty() && content.stores.isEmpty() && content.snapshot.run { checklist.isEmpty() && stock.isEmpty() && events.isEmpty() && retired.isEmpty() }
         if (nothing && !replace) return
         val sealed = prefs.getString("phrase", null)
-        val print = MessageDigest.getInstance("SHA-256").digest("${content.snapshot}${content.stores}".toByteArray())
+        val print = MessageDigest.getInstance("SHA-256").digest("${content.snapshot}${content.stores}${lists.ifEmpty { "" }}".toByteArray())
             .joinToString("") { "%02x".format(it) }
-        if (!replace && print == prefs.getString("saved", null)) return
-        val bytes = content.snapshot.encode(System.currentTimeMillis(), content.stores).let { plain ->
+        if (!replace && print == prefs.getString("saved", null)) {
+            prefs.edit().putLong("checked", System.currentTimeMillis()).remove("problem").commit()
+            return
+        }
+        fun pack(lists: List<ListCopy>) = content.snapshot.encode(System.currentTimeMillis(), content.stores, lists).let { plain ->
             // A phrase that cannot be read must never turn into an unlocked copy.
             if (sealed == null) Archive.pack(plain) else Archive.seal(plain, runCatching { box.open(sealed) }.getOrNull()
                 ?: throw AccountError("enter your recovery phrase again"))
         }
+        // The server still has the purchases of shared lists, so those give way first.
+        val bytes = pack(lists).let { if (it.size > LIMIT && lists.isNotEmpty()) pack(lists.map(ListCopy::withoutPurchases)) else it }
         if (bytes.size > LIMIT) throw AccountError("too much history to save online. export a file instead.")
         val response = server.call("save_backup", JSONObject().put("device", device(context))
             .put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("replace_all", replace))
         val at = response.getLong("saved_ms")
         // The user may have signed out or changed the phrase while this was on its way.
         if (!on(context)) return
-        prefs.edit().putString("saved", print).putLong("last", at).putInt("replaced", content.replace).remove("problem").commit()
+        prefs.edit().putString("saved", print).putLong("last", at).putLong("checked", at).putInt("replaced", content.replace).remove("problem").commit()
     }
 
     /** Called when the app leaves the screen. Android runs it once there is a connection, even after the app is closed. */
     fun schedule(context: Context) {
         if (!on(context)) return
+        opened(context)
         val jobs = context.getSystemService(JobScheduler::class.java)
         if (jobs.getPendingJob(JOB) != null) return
         jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, CloudJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
     }
+
+    /** Backs up once a day as well, for days when only other members change a list. Survives a restart. */
+    private fun opened(context: Context) {
+        prefs(context).edit().putLong("opened", System.currentTimeMillis()).commit()
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        if (jobs.getPendingJob(DAILY) != null) return
+        jobs.schedule(JobInfo.Builder(DAILY, ComponentName(context, CloudJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(DAY).setPersisted(true).build())
+    }
+
+    fun unused(context: Context) = System.currentTimeMillis() - prefs(context).getLong("opened", 0) > UNUSED
 }
 
 class CloudJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val server = CloudBackup.server?.invoke(applicationContext) ?: return false
+        if (params.jobId == CloudBackup.DAILY && CloudBackup.unused(applicationContext)) return false
         Household.network.execute {
             val error = runCatching { CloudBackup.save(applicationContext, server) }.exceptionOrNull()
             // No connection is worth another try. A refusal is shown in settings and tried again after the next visit.
@@ -192,6 +218,9 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         private set
     var last by mutableLongStateOf(0)
         private set
+    /** Nothing had changed since [last] when this phone last looked. */
+    var checked by mutableLongStateOf(0)
+        private set
     var locked by mutableStateOf(false)
         private set
     var problem by mutableStateOf("")
@@ -213,6 +242,12 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         private set
     /** While [restoring]: also back up this phone from now on. Off until the user picks it. */
     var keep by mutableStateOf(false)
+    /** This email has no backup, so another email is the next thing to try. */
+    var none by mutableStateOf(false)
+        private set
+    /** Signing out only to restore with another email. */
+    var switching by mutableStateOf(false)
+        private set
     /** Paused on this phone, with copies still online. */
     var paused by mutableStateOf(false)
         private set
@@ -221,10 +256,15 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
 
     fun want(restore: Boolean) {
         restoring = restore
+        none = false
         keep = false
         message = ""
         wanted = true
     }
+
+    /** The caller signs out. [signedOut] then goes on to the sign-in form. */
+    fun switchEmail() { switching = true; message = "" }
+    fun left() { wanted = false; switching = false; none = false; message = "" }
 
     fun pause() {
         CloudBackup.pause(app)
@@ -237,6 +277,7 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         on = CloudBackup.on(app)
         paused = prefs.contains("paused")
         last = prefs.getLong("last", 0)
+        checked = prefs.getLong("checked", 0)
         locked = prefs.contains("phrase")
         problem = prefs.getString("problem", null).orEmpty()
     }
@@ -266,7 +307,8 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
         wanted = false
         if (restoring) return work("finding backups…", ::list) {
             copies = it
-            if (it.isEmpty()) message = "no backup found for this email." else open(it.first(), backup)
+            none = it.isEmpty()
+            if (none) message = "no backup for this email. try another one." else open(it.first(), backup)
         }
         if (CloudBackup.resume(app)) { refresh(); return save() }
         val device = CloudBackup.device(app)
@@ -312,7 +354,8 @@ internal class CloudModel(app: Application) : AndroidViewModel(app) {
     /** Copies stay online for the next sign-in. Only this phone stops. */
     fun signedOut() {
         CloudBackup.forget(app)
-        wanted = false
+        if (switching) want(restore = true) else wanted = false
+        switching = false
         copies = emptyList()
         deciding = false
         message = ""
