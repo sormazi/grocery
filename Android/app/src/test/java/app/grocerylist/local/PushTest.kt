@@ -57,7 +57,7 @@ class PushTest {
         Push(Fixture.context).show(mapOf("user" to user, "house" to list, "list" to "home", "text" to text), at)
     private fun shown(list: String = home): Notification? = manager.activeNotifications.singleOrNull { it.tag == list }?.notification
     private fun open(intent: Intent) {
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         Fixture.context.getSharedPreferences("GroceryActivity", 0).edit()
             .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java, intent).setup()

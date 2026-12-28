@@ -7,6 +7,7 @@ import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.Manifest.permission.RECORD_AUDIO
 import android.location.LocationManager
 import android.annotation.SuppressLint
 import android.app.NotificationManager
@@ -158,6 +159,71 @@ class GroceryActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK && text != null) add(text, spoken = true)
     }
 
+    /** What is still asked before the list. Everything answered is remembered, so nobody is asked twice. */
+    internal var setup by mutableStateOf(Setup.Done)
+        private set
+    /** Android's prompts are on screen. */
+    internal var askingSetup by mutableStateOf(false)
+        private set
+    internal var missingPermissions by mutableStateOf<List<Permission>>(emptyList())
+        private set
+    private val uiPrefs by lazy { getSharedPreferences("grocery_ui", MODE_PRIVATE) }
+
+    private fun refreshSetup() {
+        // The phone's own dictation needs no permission from this app, and older phones allow notifications by default.
+        missingPermissions = listOfNotNull(
+            Permission.Microphone.takeIf { BuildConfig.VOICE_URL.isNotEmpty() && !allowed(RECORD_AUDIO) },
+            Permission.Notifications.takeIf { Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) },
+            Permission.Location.takeIf { !allowed(ACCESS_FINE_LOCATION) }
+        )
+        val reached = Setup.entries[uiPrefs.getInt("setup", 0).coerceIn(Setup.entries.indices)]
+        setup = setupStep(reached, missingPermissions.isNotEmpty(), allowed(ACCESS_FINE_LOCATION), allowed(ACCESS_BACKGROUND_LOCATION))
+        if (setup != reached) uiPrefs.edit().putInt("setup", setup.ordinal).apply()
+    }
+
+    private fun setupReached(step: Setup) {
+        uiPrefs.edit().putInt("setup", step.ordinal).apply()
+        refreshReminderPermissions()
+        registerSavedStores()
+        refreshSetup()
+    }
+
+    private val setupPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        askingSetup = false
+        // Empty means Android closed its prompts without an answer, so the button can be pressed again.
+        if (answers.isEmpty()) return@registerForActivityResult
+        getPreferences(MODE_PRIVATE).edit().apply {
+            if (POST_NOTIFICATIONS in answers) putBoolean("asked", true)
+            if (ACCESS_FINE_LOCATION in answers) putBoolean("askedPrecise", true)
+        }.apply()
+        setupReached(Setup.Background)
+    }
+
+    private val setupBackground = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        askingSetup = false
+        setupReached(Setup.Done)
+    }
+
+    internal fun continueSetup() {
+        if (askingSetup) return
+        askingSetup = true
+        if (setup == Setup.Background) return setupBackground.launch(ACCESS_BACKGROUND_LOCATION)
+        setupPermissions.launch(missingPermissions.flatMap {
+            when (it) {
+                Permission.Microphone -> listOf(RECORD_AUDIO)
+                Permission.Notifications -> listOf(POST_NOTIFICATIONS)
+                Permission.Location -> listOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+            }
+        }.toTypedArray())
+    }
+
+    internal fun skipBackground() = setupReached(Setup.Done)
+
+    /** What this phone calls the choice, in its own language. */
+    internal val allTheTime: String get() =
+        
+        (if (Build.VERSION.SDK_INT >= 30) packageManager.backgroundPermissionOptionLabel.toString().lowercase() else "").ifBlank { "allow all the time" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
@@ -180,6 +246,7 @@ class GroceryActivity : ComponentActivity() {
             openSharedList(this, alerted)
             intent.data = null
         }
+        refreshSetup()
         listFile=Memory.activeFile(this)
         household.link(intent)
         if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
@@ -231,6 +298,9 @@ class GroceryActivity : ComponentActivity() {
             reminders.allowPriority()
         }
         refreshReminderPermissions()
+        // Permissions can change in Android's settings while a setup screen is open.
+        askingSetup = false
+        refreshSetup()
         if (backup.stale) reloadPersonal() else if (!saveBusy) refreshMemory()
         registerSavedStores()
         noticing = nearby.enabled
@@ -648,7 +718,7 @@ class GroceryActivity : ComponentActivity() {
             return
         }
         if (BuildConfig.VOICE_URL.isEmpty()) return nativeDictation()
-        val permission = android.Manifest.permission.RECORD_AUDIO
+        val permission = RECORD_AUDIO
         if (!allowed(permission)) {
             askingMic = true
             audioAccess.launch(permission)
@@ -1030,9 +1100,6 @@ class GroceryActivity : ComponentActivity() {
     internal var listAlertsAllowed by mutableStateOf(false)
         private set
 
-    /** Android has not been asked yet, so one tap on the offer above the list can allow them. */
-    internal val offersListAlerts get() = BuildConfig.PUSH && !listAlertsAllowed && Build.VERSION.SDK_INT >= 33 && !dataAskedForNotifications()
-
     internal fun allowListAlerts() {
         if (Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) && !dataAskedForNotifications()) requestNotifications()
         else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
@@ -1046,11 +1113,6 @@ class GroceryActivity : ComponentActivity() {
             priorityRequestPending = true
             openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
-    }
-
-    internal fun testArrivalAlert() {
-        status = if (reminders.testAlert()) "test alert sent."
-            else "allow Store arrivals in alert sound first."
     }
 
     private fun openSettings(intent: Intent) {

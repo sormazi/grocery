@@ -7,26 +7,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiLogicTest {
-    @Test fun onboardingEntryPreservesPriorCompletion() {
-        assertEquals(OnboardingEntry.Tour, onboardingEntry(walkthroughSeen = false, whatsNewSeen = false))
-        assertEquals(OnboardingEntry.WhatsNew, onboardingEntry(walkthroughSeen = true, whatsNewSeen = false))
-        assertEquals(OnboardingEntry.None, onboardingEntry(walkthroughSeen = true, whatsNewSeen = true))
-        assertEquals(OnboardingEntry.Tour, onboardingEntry(walkthroughSeen = false, whatsNewSeen = true))
+    @Test fun permissionsAreAskedOnceAndLocationAllTheTimeLast() {
+        fun step(reached: Setup, missing: Boolean, precise: Boolean, background: Boolean = false) = setupStep(reached, missing, precise, background)
+        assertEquals(Setup.Ask, step(Setup.Ask, missing = true, precise = false))
+        assertEquals(Setup.Ask, step(Setup.Ask, missing = true, precise = true))
+        assertEquals(Setup.Background, step(Setup.Ask, missing = false, precise = true))
+        assertEquals(Setup.Done, step(Setup.Ask, missing = false, precise = true, background = true))
+        // Turned down: Android has nothing more to offer, and it isn't asked again.
+        assertEquals(Setup.Done, step(Setup.Background, missing = true, precise = false))
+        assertEquals(Setup.Background, step(Setup.Background, missing = true, precise = true))
+        assertEquals(Setup.Done, step(Setup.Done, missing = true, precise = true))
     }
 
-    @Test fun onboardingNavigationAndCoverage() {
-        assertEquals(TOUR_START, 0)
-        assertEquals(1, tourNext(0, tourSteps.size))
-        assertEquals(TOUR_CLOSED, tourNext(tourSteps.lastIndex, tourSteps.size))
+    @Test fun anUpdateTeachesOnlyWhatIsNewOrChanged() {
+        val all = Lesson.entries.map(Lesson::key).toSet()
+        assertEquals(Lesson.entries.toList(), lessonsDue(emptySet()))
+        assertEquals(emptyList<Lesson>(), lessonsDue(all))
+        assertEquals(listOf(Lesson.Stores), lessonsDue(all - Lesson.Stores.key))
+        assertEquals(listOf(Lesson.Speak), lessonsDue(all - Lesson.Speak.key + "speak: how it used to work."))
+    }
+
+    @Test fun tourNavigation() {
+        assertEquals(1, tourNext(0, 3))
+        assertEquals(TOUR_CLOSED, tourNext(2, 3))
+        assertEquals(TOUR_CLOSED, tourNext(0, 1))
         assertEquals(TOUR_CLOSED, tourBack(0))
         assertEquals(1, tourBack(2))
-        assertEquals(listOf("add items", "speak", "check off", "lists", "home", "restock", "stores"), tourSteps.map { it.title })
-        assertEquals(
-            setOf(TARGET_ADD, TARGET_ITEM, TARGET_MIC, TARGET_LISTS, TARGET_KITCHEN, TARGET_LIST, TARGET_STORES),
-            tourSteps.map { it.target }.toSet()
-        )
         // One short sentence each, so nobody has to stop and read.
-        tourSteps.forEach { assertTrue(it.title, it.body.isNotBlank() && it.body.length <= 70) }
+        Lesson.entries.forEach { assertTrue(it.title, it.body.isNotBlank() && it.body.length <= 70) }
+        assertEquals(Lesson.entries.size, Lesson.entries.map(Lesson::key).toSet().size)
     }
 
     @Test fun codesAreSentByThemselvesOnlyWhenWhole() {

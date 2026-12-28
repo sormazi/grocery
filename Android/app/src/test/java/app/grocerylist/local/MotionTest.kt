@@ -36,7 +36,7 @@ class MotionTest {
     }
     @Before fun start() {
         Fixture.open { _, db -> db.saveList(listOf(Item("milk"), Item("eggs"), Item("tea"))) }
-        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         house.edit().putString("uid", "u1")
             .putString("lists", """[{"id":"l1","name":"weekend trip","temporary":false,"owner":"u1"}]""").commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
@@ -151,6 +151,25 @@ class MotionTest {
         screen.onNodeWithText("> how to use").assertIsDisplayed()
         screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("milk").assertIsDisplayed()
+    }
+
+    @Test fun signingInFromSettingsGoesStraightToTheList() {
+        app.runOnUiThread { app.household.uid = null }
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("sign in", substring = true).assertDoesNotExist() // this build has no account server
+        screen.onNodeWithText("> account").performClick()
+        screen.waitForIdle()
+        app.runOnUiThread { app.household.busy = true; app.household.uid = "u1" }
+        screen.waitForIdle()
+        screen.onNodeWithText("milk").assertDoesNotExist()
+        app.runOnUiThread { app.household.busy = false }
+        screen.waitForIdle()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNodeWithText("signed in.").assertIsDisplayed()
+        // Someone already signed in who opens the page stays on it.
+        screen.onNodeWithText("settings").performClick()
+        screen.onNodeWithText("> account").performClick()
+        screen.onNodeWithText("back").assertIsDisplayed()
     }
 
     @Test fun loadingDoesNotMoveTheList() {
