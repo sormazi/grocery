@@ -1,3 +1,7 @@
 # The database calls this function with a random id that works once, so there is no user token to verify.
 [functions.notify]
 verify_jwt = false
+
+# People are signed out when they call this one. It checks Google's answer itself.
+[functions.gmail]
+verify_jwt = false

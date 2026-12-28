@@ -32,6 +32,28 @@ Run supabase/group/schema.sql after guest/schema.sql, then deploy the Worker fro
 
 Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
 
+### The invite card
+
+Shows who sent a group link and the list's name, in the message preview, on the invite page and in the app. The preview reaches the chat app a link is sent with, which invites/policy.mjs says. Run supabase/invite/schema.sql after group/schema.sql, deploy the Worker from invites/, and release the app. Each step works without the next one.
+
+- Whoever has the link, and every chat app it is sent through, can get the sender's name, the list's name, and how many members and unchecked items it has. The preview itself shows only the sender's name and the list's name.
+- The preview names nothing until the owner taps invite in an app that asked for their name. "no name" leaves the person out and still names the list. Links for one person never show more than "a shared grocery list".
+- "get the app" shows on Android once STORE_URL is set in invites/wrangler.jsonc.
+- Undo it with supabase/invite/rollback.sql, before group/rollback.sql.
+
+### Signing in with Gmail
+
+Android can confirm a Gmail address without an email code, through Google Play services. The `gmail` function checks Google's signature, that the answer was made on that phone, for this app and for this request, and then gives the app a token that signs in once. Other addresses get a code by email.
+
+1. In the SQL editor run `functions/gmail/schema.sql`.
+2. From the repository root: `npx supabase functions deploy gmail --project-ref PROJECT_REF`
+3. Build the app with `-PGROCERY_GMAIL_SIGN_IN=true`. Without it the button is hidden.
+4. Before the Play launch add the fingerprint of Google's signing key to `APPS` in functions/gmail/gmail.mjs. Until then an app installed from Play is refused and falls back to the code.
+
+It needs an Android phone with Google Play services 25.49 or later, and has to be tried on a real one: the tests use stand-ins for Google. To stop it, delete the function; the app then asks for the email address.
+
+Tests: `node --test supabase/tests/gmail.test.mjs`.
+
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
 
 ## Shared list notifications

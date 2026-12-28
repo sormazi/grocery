@@ -7,7 +7,7 @@
 - Voice: the text describes Gemini's free plan. After moving to a paid plan, say that Google does not use recordings to improve its products.
 - Remove online backup or purchase sharing from both pages if that feature is still off.
 - Invite links: the text describes group links (`../supabase/group/schema.sql`). If that is undone, go back to links for one person and 24 hours.
-- Invite previews: if links start to show the sender's name or the list's name in chat apps, say so before that goes live. The policy does not mention it.
+- Invite previews and Gmail sign-in: the text describes both. If `../supabase/invite/schema.sql` or the `gmail` function is not live yet, take that part out.
 - Purchase sharing: the 24 months are true only with the scheduled job in `../sharing/README.md`.
 - If store detection moves to Google Places, say that Google receives the rounded location.
 - "Within 30 days" on the deletion page is a promise. Someone has to read that inbox.

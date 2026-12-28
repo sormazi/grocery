@@ -1,3 +1,4 @@
+import card from './card.mjs'
 import font from './font.mjs'
 import { codePage, listPage } from './page.mjs'
 import { policyPage } from './policy.mjs'
@@ -29,6 +30,19 @@ function openLink(code, origin, store) {
     .replaceAll('&','&amp;')
 }
 
+const file = (data, type) => new Response(Uint8Array.from(atob(data), c => c.charCodeAt(0)),
+  {headers:{'Content-Type':type, 'Cache-Control':'public, max-age=31536000, immutable'}})
+const rpc = (env, name, body, wait) => fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {method:'POST', signal:AbortSignal.timeout(wait),
+  headers:{apikey:env.SUPABASE_KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)})
+
+/** Who sent the link and what it opens. The page works without it, so it never holds the page up for long. */
+async function invite(env, code) {
+  try {
+    const answer = await rpc(env, 'invite_card', {link:code}, 2500)
+    return answer.ok ? await answer.json() : null
+  } catch { return null }
+}
+
 async function list(request, env, code) {
   let body
   try { body = JSON.parse((await request.text()).slice(0,1000)) } catch { return status(400) }
@@ -39,11 +53,8 @@ async function list(request, env, code) {
   if (!Number.isSafeInteger(known) || change && !(typeof item === 'string' && item.length <= 100 && uuid.test(op)
     && kinds.filter(Boolean).length === 1 && [done, name, remove || null].filter(value => value !== null).length === 1)) return status(400)
   try {
-    const answer = await fetch(env.SUPABASE_URL+'/rest/v1/rpc/grocery_guest', {
-      method:'POST', signal:AbortSignal.timeout(10000),
-      headers:{apikey:env.SUPABASE_KEY, 'Content-Type':'application/json'},
-      body:JSON.stringify({link:code, known, ...change && {item, change:op, ...name !== null ? {name} : remove ? {remove} : {checked:done}}})
-    })
+    const answer = await rpc(env, 'grocery_guest',
+      {link:code, known, ...change && {item, change:op, ...name !== null ? {name} : remove ? {remove} : {checked:done}}}, 10000)
     const result = await answer.json()
     if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)
     return result ? Response.json(result,{headers}) : status(410)
@@ -64,8 +75,8 @@ export default {
         components:[{'/':'/grocery/join/*'}]
       }]}})
     }
-    if (path === '/grocery/font.woff2') return new Response(Uint8Array.from(atob(font), c => c.charCodeAt(0)),
-      {headers:{'Content-Type':'font/woff2','Cache-Control':'public, max-age=31536000, immutable'}})
+    if (path === '/grocery/font.woff2') return file(font, 'font/woff2')
+    if (path === '/grocery/card.png') return file(card, 'image/png')
     const policy = policyPage(path, env)
     if (policy) {
       const page = html(policy)
@@ -74,10 +85,10 @@ export default {
       return page
     }
     if (data || !uuid.test(code)) return new Response('invite unavailable',{status:404,headers})
-    // Serving the page never contacts Supabase, so link previews learn nothing about the list.
     if (!live) return html(codePage(code))
     const nonce = crypto.randomUUID()
     const open = /Android/.test(request.headers.get('User-Agent')) ? openLink(code,url.origin,env.STORE_URL) : ''
-    return html(listPage({code, nonce, open, missing:url.searchParams.get('app') === 'missing'}), nonce)
+    return html(listPage({code, nonce, open, store:!!env.STORE_URL, origin:url.origin, invite:await invite(env,code),
+      missing:url.searchParams.get('app') === 'missing'}), nonce)
   }
 }

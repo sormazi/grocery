@@ -72,7 +72,7 @@ private val typography = Typography(
 private const val PURCHASED = "purchased"
 private const val EMPTY = "empty"
 
-private enum class Page { Setup, List, Kitchen, Stores, Settings }
+private enum class Page { Blank, Invite, Setup, List, Kitchen, Stores, Settings }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,8 +98,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
         app.finishWalkthrough()
         uiPrefs.edit().putBoolean("restoreOffer", restoreOffer).apply()
     }
+    /** An invite is open. It comes before the setup and the tutorial, because it is what the person came for. */
+    var reviewing by rememberSaveable { mutableStateOf(app.household.arrived != null) }
+    val inviting = reviewing && app.household.invite.isNotBlank()
     val setup = app.setup != Setup.Done && !alerted
-    val tour = tourStep >= 0 && !setup
+    val tour = tourStep >= 0 && !setup && !inviting
     val targets = remember { mutableStateMapOf<Lesson, Rect>() }
     val listState = rememberLazyListState()
     val closeTour = {
@@ -135,9 +138,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var kitchen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showLists by rememberSaveable { mutableStateOf(false) }
-    var inviteCandidate by rememberSaveable { mutableStateOf<String?>(null) }
     /** What signing in was for. It happens by itself once that is done. */
-    var joinAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
     var createAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
     var createTemporary by rememberSaveable { mutableStateOf(false) }
     val household = app.household
@@ -223,25 +224,23 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var editName by rememberSaveable { mutableStateOf("") }
     /** The account page is open for signing in, so it closes once that worked. */
     var signingIn by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(joinAfterSignIn, createAfterSignIn, household.uid, household.busy, home, homeOpen) {
+    LaunchedEffect(createAfterSignIn, household.uid, household.busy, home, homeOpen) {
         val onAccount = home && homeOpen == ACCOUNT
         if (household.uid == null) signingIn = onAccount
         if (household.uid == null || household.busy) return@LaunchedEffect
         val signedIn = signingIn && onAccount
         signingIn = false
-        val code = joinAfterSignIn
         val name = createAfterSignIn
-        if (code == null && name == null) {
+        if (name == null) {
             if (signedIn) {
                 home = false
                 app.say("signed in.")
             }
             return@LaunchedEffect
         }
-        joinAfterSignIn = null
         createAfterSignIn = null
         home = false
-        if (code != null) directory.acceptInvite(code) else directory.createList(name!!, createTemporary)
+        directory.createList(name, createTemporary)
     }
     var signedOut by rememberSaveable { mutableStateOf(household.uid == null) }
     LaunchedEffect(household.uid, household.busy) {
@@ -253,11 +252,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
         signedOut = false
     }
     LaunchedEffect(household.arrived) {
-        household.arrived?.let { inviteCandidate = it }
+        if (household.arrived != null) reviewing = true
         household.arrived = null
-    }
-    LaunchedEffect(household.invite) {
-        if (household.invite.isBlank()) joinAfterSignIn = null
     }
     var restoredSeen by rememberSaveable { mutableIntStateOf(app.backup.restored) }
     LaunchedEffect(app.backup.restored) {
@@ -302,15 +298,18 @@ internal fun GroceryScreen(app: GroceryActivity) {
     }
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
-            val page = if (setup) Page.Setup else if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
+            val page = if (inviting) Page.Invite else if (setup && app.seekingInvite) Page.Blank else if (setup) Page.Setup else if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
-            if (shownPage == Page.Setup) Box {
+            if (shownPage == Page.Blank) Box(Modifier.fillMaxSize())
+            else if (shownPage == Page.Invite) Box {
+                InviteScreen(app) { reviewing = false }
+            } else if (shownPage == Page.Setup) Box {
                 SetupScreen(app)
             } else if (shownPage == Page.Settings) Box {
                 Home(
                     app = app, open = homeOpen, onOpen = { homeOpen = it }, direct = homeDirect, restore = homeRestore,
-                    reason = if (joinAfterSignIn != null) "sign in to join the list." else if (createAfterSignIn != null) "sign in to share \"$createAfterSignIn\"." else "",
-                    onClose = { home = false; joinAfterSignIn = null; createAfterSignIn = null },
+                    reason = if (createAfterSignIn != null) "sign in to share \"$createAfterSignIn\"." else "",
+                    onClose = { home = false; createAfterSignIn = null },
                     onReplayTour = {
                         home = false
                         lessons = ArrayList(Lesson.entries)
@@ -335,8 +334,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 ) {
                     ListHeader(app, localOpen, { if (next == null) showLists = true },
                         Modifier.padding(top = 12.dp, bottom = 12.dp).teaches(Lesson.Lists), next != null, if (rows) 0 else null)
-                    Appearing(household.invite.takeIf { !tour && household.configured && it.isNotBlank() }, Modifier.arrive(part(1))) { invite ->
-                        TextButton(onClick = { inviteCandidate = invite }, Modifier.padding(bottom = 12.dp)) {
+                    Appearing(household.invite.takeIf { !tour && household.configured && it.isNotBlank() }, Modifier.arrive(part(1))) {
+                        TextButton(onClick = { reviewing = true }, Modifier.padding(bottom = 12.dp)) {
                             Text("> invited to a list · review", color = notice)
                         }
                     }
@@ -559,36 +558,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 activeOpen = localOpen,
                 onDismiss = { showLists = false },
                 onPick = ::pick,
-                onReviewInvite = { if (joinedList(app, it) != null) household.offer(it) else inviteCandidate = it },
+                onReviewInvite = { reviewing = true },
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)
                     else { createTemporary = temporary; createAfterSignIn = name; openHome(ACCOUNT) }
-                }
-            )
-        }
-        // An invite waits until the setup and the tutorial are done.
-        inviteCandidate?.takeIf { !setup && !tour }?.let { code ->
-            InviteDialog(
-                code = code,
-                signedIn = household.uid != null,
-                configured = household.configured,
-                busy = household.busy,
-                onConfirm = {
-                    inviteCandidate = null
-                    if (household.uid == null) {
-                        joinAfterSignIn = code
-                        directory.acceptInvite(code)
-                        openHome(ACCOUNT)
-                    } else {
-                        directory.acceptInvite(code)
-                    }
-                },
-                onLater = { inviteCandidate = null },
-                onDismissInvite = {
-                    inviteCandidate = null
-                    joinAfterSignIn = null
-                    directory.dismissInvite()
                 }
             )
         }

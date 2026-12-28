@@ -179,6 +179,8 @@ internal object ListHandoff {
     var shot: Bitmap? = null
     /** The next activity shows a list that was just opened. */
     var arriving = false
+    /** What the next activity tells the person first, such as which list they joined. */
+    var said = ""
 
     suspend fun picture(activity: Activity): Bitmap? {
         val window = activity.window

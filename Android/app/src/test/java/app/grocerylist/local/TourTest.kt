@@ -214,15 +214,16 @@ class TourTest {
         assertTrue("${box.boundsInRoot}", box.positionInRoot.y + box.size.height <= screen.onRoot().fetchSemanticsNode().size.height)
     }
 
-    @Test fun anInviteWaitsForTheSetupAndTheTutorial() {
+    @Test fun anInviteComesBeforeTheSetupAndTheTutorial() {
         open(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("grocerylist://join/36b3e1ae-0229-4139-911d-65b1d4c43555")))
-        screen.onNodeWithText("join list?").assertDoesNotExist()
+        screen.onNodeWithText("you're invited to", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("continue").assertDoesNotExist()
+        screen.onNodeWithText("skip").assertDoesNotExist()
+        tap(if (BuildConfig.SUPABASE_URL.isBlank()) "ok" else "not now")
+        screen.onNodeWithText("you're invited to", substring = true).assertDoesNotExist()
         tap("continue")
         answer()
         heading(1, Lesson.entries.size, Lesson.Add)
-        screen.onNodeWithText("join list?").assertDoesNotExist()
-        tap("skip")
-        screen.onNodeWithText("join list?").assertIsDisplayed()
     }
 
     // Whether it is still true

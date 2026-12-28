@@ -26,7 +26,7 @@ internal const val INVITE_URL = "https://grocery-invite.grocery-pilot-7c61985.wo
 
 /** What is shared with a link. [group] links also let people add items in a browser. */
 internal fun inviteText(code: String, list: String, group: Boolean) =
-    "\"$list\" on grocery. " + (if (group) "see it and add to it, no app needed:" else "see it here, no app needed:") + "\n" + INVITE_URL + code
+    (if (group) "add to our list \"$list\". no app needed:" else "\"$list\" on grocery. see it here, no app needed:") + "\n" + INVITE_URL + code
 
 internal fun inviteCode(value: String): String? {
     // People also paste the whole message, not only the link in it.
