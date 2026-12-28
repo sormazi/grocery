@@ -142,8 +142,8 @@ class CloudBackupTest {
         return saved
     }
     private fun open(seen: Boolean = false) {
+        context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         if (seen) {
-            context.getSharedPreferences("grocery_ui", 0).edit().putBoolean("v116WhatsNewSeen", true).commit()
             context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
         }
         controller = Robolectric.buildActivity(GroceryActivity::class.java).setup()

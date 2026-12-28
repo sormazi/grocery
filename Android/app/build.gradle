@@ -91,3 +91,19 @@ dependencies {
         implementation 'androidx.fragment:fragment:1.8.6'
     }
 }
+
+// The tutorial has to match the app that ships, so a release first does what every step of it says. See Lesson in Onboarding.kt.
+afterEvaluate {
+    def unit = tasks.named('testDebugUnitTest')
+    def tour = tasks.register('checkTour', Test) {
+        group = 'verification'
+        description = 'Checks that the tutorial still describes the app.'
+        dependsOn unit.get().taskDependencies
+        testClassesDirs = unit.get().testClassesDirs
+        classpath = unit.get().classpath
+        filter { includeTestsMatching 'app.grocerylist.local.TourTest' }
+    }
+    if (!project.hasProperty('skipTourCheck')) ['packageRelease', 'packageReleaseBundle'].each { name ->
+        tasks.named(name) { dependsOn tour }
+    }
+}

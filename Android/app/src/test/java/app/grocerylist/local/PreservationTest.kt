@@ -12,6 +12,9 @@ import org.robolectric.RobolectricTestRunner
 internal const val DAY = 86400000L
 
 /** Synthetic databases written with the frozen DDL that earlier releases shipped. */
+/** A phone that has answered the permissions and seen the whole tutorial. */
+internal fun android.content.SharedPreferences.Editor.onboarded() = putInt("setup", Setup.Done.ordinal).allLessonsShown()
+
 internal object Fixture {
     val context: Context get() = ApplicationProvider.getApplicationContext()
 
