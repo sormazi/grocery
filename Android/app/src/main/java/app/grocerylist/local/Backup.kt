@@ -109,10 +109,15 @@ internal fun decodeSnapshot(content: ByteArray): Pair<Snapshot, Long> {
         fun JSONObject.maybe(key: String) = if (isNull(key)) null else getString(key)
         val created = root.getLong("created")
         val checklist = root.getJSONArray("checklist").objects().map { Item(it.text("name"), it.getBoolean("done"), it.text("id")) }
-        val stock = root.getJSONArray("stock").objects().map { Stock(it.text("id"), it.text("name"), it.text("room"), it.text("level")) }
         val events = root.getJSONArray("events").objects().map {
             Event(it.text("uid"), it.getLong("id"), it.text("item"), it.getString("name"), it.text("action"), it.getString("source"),
                 it.getLong("at"), it.maybe("previous"), it.maybe("trip"), it.maybe("stock"), it.maybe("value"))
+        }
+        val chosen = events.filter { it.action == "category" }.map(Event::stock).toSet()
+        val stock = root.getJSONArray("stock").objects().map {
+            it.text("room")
+            val name = it.text("name")
+            Stock(it.text("id"), name, if (it.text("id") in chosen) it.room() else it.roomOf(name), it.text("level"))
         }
         val retired = root.getJSONArray("retired").objects().map { Retired(it.text("kind"), it.text("id"), it.maybe("into")) }
         fun <T, K> distinct(rows: List<T>, key: (T) -> K) = require(rows.distinctBy(key).size == rows.size)

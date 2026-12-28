@@ -13,7 +13,7 @@ Settings → `> backup`, then `> export file` or `> restore`. A backup file need
 
 ## File format 1
 `GROCERYB` (8) · version `1` (1) · PBKDF2 rounds, big-endian int (4) · salt (16) · nonce (12) · AES-256-GCM ciphertext with 16-byte tag.
-The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
+The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`. A `stock` row has `place`, the category, and `room`, the nearest one that releases with only four know. A row without `place` was written by one of those. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
 
 ## Restore rules
 1. Authenticate, parse strictly, then dry-run the real merge in a rolled-back transaction. That is the preview.

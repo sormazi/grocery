@@ -872,6 +872,7 @@ private fun Home(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) {
     var name by rememberSaveable(entry.id) { mutableStateOf(entry.name) }
@@ -890,11 +891,10 @@ internal fun StockEditor(app: GroceryActivity, entry: Stock, close: () -> Unit) 
             TextButton(onClick = { level = value }, Modifier.semantics { selected = level == value }) { Text(if (level == value) "[$value]" else value) }
         }
     }
-    rooms.chunked(2).forEach { pair ->
-        Row {
-            pair.forEach { value ->
-                TextButton(onClick = { room = value }, Modifier.semantics { selected = room == value }) { Text(if (room == value) "[$value]" else value) }
-            }
+    Text("keep in", Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
+    FlowRow {
+        rooms.forEach { value ->
+            TextButton(onClick = { room = value }, Modifier.semantics { selected = room == value }) { Text(if (room == value) "[$value]" else value) }
         }
     }
     Row {

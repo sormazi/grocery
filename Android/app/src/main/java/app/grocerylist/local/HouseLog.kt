@@ -9,7 +9,17 @@ internal fun operation(kind: String) = JSONObject().put("kind",kind)
     .put("id",UUID.randomUUID().toString()).put("time",System.currentTimeMillis())
 
 internal fun Item.json() = JSONObject().put("name",name).put("id",id).put("done",done)
-internal fun Stock.json() = JSONObject().put("name",name).put("id",id).put("room",room).put("level",level)
+internal fun Stock.json() = JSONObject().put("name",name).put("id",id).putRoom(room).put("level",level)
+
+/** Versions with only the first four rooms hide items in any other, so they get the nearest one they know. */
+private val olderRoom = mapOf("self-care" to "bathroom", "medicine" to "bathroom", "baby" to "bathroom", "pets" to "other", "household" to "other")
+internal fun JSONObject.putRoom(room: String): JSONObject = put("room",olderRoom[room] ?: room).put("place",room)
+/** The room as [putRoom] wrote it, by this version or another one. */
+internal fun JSONObject.room() = listOf(optString("place"),getString("room")).firstOrNull { it in rooms } ?: "other"
+/** The room of a stored item. One that an earlier version only guessed is sorted again. */
+internal fun JSONObject.roomOf(name: String, learned: Map<String,String> = emptyMap()) =
+    if (!has("place") && wasGuessed(name,getString("room"))) roomFor(name,learned) else room()
+
 internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 internal fun listOperation(changes: List<Change>) = operation("list").put("rows",JSONArray(changes.map {
     it.item.json().put("action",it.action).put("source",it.source)
@@ -73,6 +83,14 @@ private fun SQLiteDatabase.replay(): HouseholdState {
     return state
 }
 
+/** The rooms people chose in this list. A shared list has them in its journal, a personal one in its history. */
+internal fun SQLiteDatabase.learned(): Map<String,String> {
+    if (rawQuery("SELECT 1 FROM journal LIMIT 1",null).use { it.moveToFirst() }) return replay().learned
+    return rawQuery("SELECT name,value FROM events WHERE action='category' ORDER BY at_ms,id",null).use { rows ->
+        buildMap { while (rows.moveToNext()) { remove(rows.getString(0)); if (rows.getString(1) in rooms) put(rows.getString(0),rows.getString(1)) } }
+    }
+}
+
 internal data class PersonalImportPreview(
     val file:String, val version:String, val payload:String,
     val listItems:Int, val homeItems:Int, val purchases:Int, val overlaps:Int
@@ -102,6 +120,8 @@ internal class HouseholdState {
     val list = mutableListOf<Item>()
     val stock = mutableMapOf<String,Stock>()
     val sales = mutableMapOf<String,Sale>()
+    /** Rooms people chose, by item name, the latest last. */
+    val learned = mutableMapOf<String,String>()
     private val bought = mutableMapOf<String,List<Bought>>()
     private val seen = mutableSetOf<String>()
     private val aliases = mutableMapOf<String,String>()
@@ -114,7 +134,7 @@ internal class HouseholdState {
             aliases[key] = match.id
             return match
         }
-        return Stock(key,name,row.getString("room"),row.getString("level")).also { stock[key]=it }
+        return Stock(key,name,row.roomOf(name,learned),row.getString("level")).also { stock[key]=it }
     }
 
     fun apply(op:JSONObject, actor:String?) {
@@ -153,7 +173,7 @@ internal class HouseholdState {
                     val item = list.removeAt(index)
                     val name = normalized(item.name)
                     val prior = stock.values.find { it.name == name }
-                    val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
+                    val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
                     stock[updated.id]=updated
                     sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,name,time,id,updated.id))
                     batch.add(Bought(item,prior,updated,index,actor))
@@ -181,8 +201,13 @@ internal class HouseholdState {
                 val patch = op.optJSONObject("patch")
                 if (patch == null) stock.remove(real) else {
                     val name = normalized(patch.optString("name",prior.name))
-                    stock[real]=prior.copy(name=if (stock.values.any { it.name==name }) prior.name else name,
-                        room=patch.optString("room",prior.room),level=patch.optString("level",prior.level))
+                    val updated=prior.copy(name=if (stock.values.any { it.name==name }) prior.name else name,
+                        room=if (patch.has("room")) patch.room() else prior.room,level=patch.optString("level",prior.level))
+                    stock[real]=updated
+                    if (patch.has("room")) {
+                        learned.remove(updated.name)
+                        learned[updated.name]=updated.room
+                    }
                 }
             }
         }

@@ -76,11 +76,12 @@ internal fun SQLiteDatabase.confirm(trip: Trip) {
     // The screen can be behind the database. Replacing an item it never showed would orphan its purchases.
     check(inventory().rows() == trip.stock.rows())
     val now = System.currentTimeMillis()
+    val learned = learned()
     val old = trip.stock.associateBy { it.name }
     for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
         val name = normalized(item.name)
         val prior = old[name]
-        val stock = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
+        val stock = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
         // v1.12 allowed confirming while the checked row stayed on the list.
         val confirmed = rawQuery("""SELECT action FROM events WHERE item_id=? AND action IN ('purchase','check')
             ORDER BY id DESC LIMIT 1""", arrayOf(item.id)).use { it.moveToFirst() && it.getString(0)=="purchase" }
@@ -95,13 +96,14 @@ private fun SQLiteDatabase.has(sql: String, vararg args: String) = rawQuery(sql,
 
 internal fun SQLiteDatabase.revert(trip: Trip) {
     check(listItems() == trip.before.filterNot(Item::done))
+    val learned = learned()
     val old = trip.stock.associateBy { it.name }
     // Exactly what confirm left behind. Anything else arrived later and is not this trip's to undo.
     val expected = trip.stock.associateByTo(mutableMapOf(), Stock::name)
     val merges = has("SELECT 1 FROM sqlite_master WHERE type='table' AND name='retired'")
     for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
         val name = normalized(item.name)
-        val stock = old[name]?.copy(level="have") ?: Stock(item.id,name,roomFor(name),"have")
+        val stock = old[name]?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
         if (!has("SELECT 1 FROM events WHERE trip_id=? AND stock_id=? AND action='purchase'", trip.id, stock.id)) continue
         expected[name] = stock
         if (name in old) continue
