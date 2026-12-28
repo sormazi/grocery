@@ -236,4 +236,25 @@ class EasierListTest {
         screen.onNode(hasSetTextAction()).performTextInput("eg")
         assertEquals("only the line on the list", 1, screen.onAllNodesWithText("eggs").fetchSemanticsNodes().size)
     }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-mdpi", fontScale = 1.5f)
+    fun everythingForATripFitsASmallScreenWithLargeText() {
+        start("milk", "sponges", "eggs")
+        check("milk")
+        listOf("done shopping", "undo check", "kitchen", "eggs", "stores", "settings").forEach { screen.onNodeWithText(it).assertIsDisplayed() }
+        screen.onNode(hasSetTextAction()).assertIsDisplayed()
+        assertTrue(screen.onNodeWithText("done shopping").fetchSemanticsNode().size.height >= 48)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h480dp-mdpi", fontScale = 1.5f)
+    fun suggestionsFitASmallScreenWithLargeText() {
+        start("eggs", stock = listOf(Stock("s1", "milk", "kitchen", "have"), Stock("s2", "mint", "kitchen", "have"), Stock("s3", "miso paste", "kitchen", "have")))
+        screen.onNode(hasSetTextAction()).performTextInput("mi")
+        screen.waitForIdle()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNode(hasSetTextAction()).assertIsDisplayed()
+        screen.onNodeWithText("miso paste").performScrollTo().performClick()
+        idle()
+        assertEquals("miso paste", names.first())
+    }
 }

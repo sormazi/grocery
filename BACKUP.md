@@ -3,9 +3,9 @@
 Settings → `> backup`, then `> export file` or `> restore`. A backup file needs no account, network or permission. Online backup is described at the end. Shared-list import (`exportPersonal`) is unrelated and must not be used as a backup.
 
 ## What is saved
-`memory.db` remains the source of truth. An archive holds the exact `checklist` (order, checked state), `stock` and `events` rows (ids, sources, timestamps, trips, feedback, edits), plus ids of removed rows. It also has the saved stores with their coordinates and a copy of every shared list: name, items, home items and purchases. It never holds the sync journal, who the members are, sign-in, reminders, voice data or settings. Files saved before 1.17 have no stores or shared lists. Checked, purchased and consumed stay distinct, and missing history is never inferred.
+`memory.db` remains the source of truth. An archive holds the exact `checklist` (order, checked state), `stock` and `events` rows (ids, sources, timestamps, trips, feedback, edits), plus ids of removed rows. It also has the saved stores with their coordinates every private list with the same rows as the personal one, and a copy of every shared list: name, items, home items and purchases. It never holds the sync journal, who the members are, sign-in, reminders, voice data or settings. Files saved before 1.17 have no stores or shared lists. Checked, purchased and consumed stay distinct, and missing history is never inferred.
 
-## Schema 4 (`memory.db` only)
+## Schema 4 (`memory.db` and `private-*.db`)
 - `events.uid`: random identity assigned once on upgrade, then by trigger. Row ids are reused after an erase and collide between phones, so they are never used as identity.
 - `retired(kind,id,target)`: maintained by triggers when an event, list row or home item disappears (delete, undo, confirm, erase history). It holds ids only, no names. `target` records a home item merged into another by name.
 - Shared caches get the version bump and nothing else.
@@ -13,7 +13,7 @@ Settings → `> backup`, then `> export file` or `> restore`. A backup file need
 
 ## File format 1
 `GROCERYB` (8) · version `1` (1) · PBKDF2 rounds, big-endian int (4) · salt (16) · nonce (12) · AES-256-GCM ciphertext with 16-byte tag.
-The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`, and optionally `stores` and `lists`, which older versions ignore. A `stock` row has `place`, the category, and `room`, the nearest one that releases with only four know. A row without `place` was written by one of those. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
+The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000 rounds. The 41-byte header is additional authenticated data. Plaintext is gzipped JSON: `kind`, `format`, `id`, `created`, `checklist`, `stock`, `events`, `retired`, and optionally `stores`, `lists` and `private`, which older versions ignore. Each row of `private` has `id`, `name`, `temporary` and `content` with the same four arrays. A `stock` row has `place`, the category, and `room`, the nearest one that releases with only four know. A row without `place` was written by one of those. Limits: 8 MiB file, 32 MiB content, checked on save as well as restore.
 
 ## Restore rules
 1. Authenticate, parse strictly, then dry-run the real merge in a rolled-back transaction. That is the preview.
@@ -21,6 +21,9 @@ The key is PBKDF2-HMAC-SHA256 over the UTF-8 phrase after NFKC and trim, 600,000
 3. Restore only adds. A row present here keeps this phone's version. A retired id stays removed. A same-named home item absorbs the archived one, and its purchases follow.
 4. On an empty phone row ids are kept exactly. Otherwise archived events are appended in order and identified by uid.
 5. Confirm purchases, undo and home edits wait from the start of a restore until its rows are on screen. `confirm` and `revert` also refuse to write when home differs from what the trip expects.
+
+## Private lists
+More lists for one person (`PrivateLists.kt`). They are only on the phone, need no account, and stay when someone signs out. A restore adds the ones that are missing under the same id and merges the others by the rules above. One that was deleted on this phone comes back, because that is what restoring asks for.
 
 ## Shared lists
 They live on the server and come back by signing in with the same email, so a restore never touches them. The copies in a backup are for a list this account is no longer in: deleted, left, or shared under another email.

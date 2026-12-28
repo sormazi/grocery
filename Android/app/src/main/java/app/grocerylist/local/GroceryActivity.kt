@@ -380,12 +380,14 @@ class GroceryActivity : ComponentActivity() {
     internal fun reloadPersonal() {
         stores = data.stores
         registerSavedStores()
-        if (listFile != "memory.db") return backup.reloaded()
+        household.reloadPrivate()
+        if (isSharedFile(listFile)) return backup.reloaded()
+        val file = listFile
         if (reloading) return
         reloading = true
         val request = ++revision
         Memory.queue.execute {
-            val fresh = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.run { listItems() to inventory() } } }
+            val fresh = runCatching { Memory(applicationContext, file).use { it.readableDatabase.run { listItems() to inventory() } } }
             runOnUiThread {
                 reloading = false
                 if (isDestroyed || listFile != Memory.activeFile(this)) return@runOnUiThread
@@ -405,7 +407,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun importPersonal(preview:PersonalImportPreview) {
         val target=Memory.activeFile(this)
-        if (target=="memory.db" || preview.file!=target) return
+        if (!isSharedFile(target) || preview.file!=target) return
         saveBusy=true
         val expected=revision
         Memory.queue.execute {
@@ -448,7 +450,7 @@ class GroceryActivity : ComponentActivity() {
     internal val undoTrip get() = trip != null
     private var saveBusy by mutableStateOf(true)
     /** Also true from the start of a restore until its rows are on screen, so nothing acts on the old home list. */
-    internal val inventoryBusy get() = saveBusy || (backup.stale && listFile == "memory.db")
+    internal val inventoryBusy get() = saveBusy || (backup.stale && !isSharedFile(listFile))
 
     internal fun acknowledgeHistory() {
         getPreferences(MODE_PRIVATE).edit().putBoolean("historyNoticeSeen", true).apply()
@@ -479,7 +481,7 @@ class GroceryActivity : ComponentActivity() {
                     db.beginTransaction()
                     try {
                         db.write()
-                        if (op!=null && file!="memory.db") db.enqueue(op)
+                        if (op!=null && isSharedFile(file)) db.enqueue(op)
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     val copied = db.copied()

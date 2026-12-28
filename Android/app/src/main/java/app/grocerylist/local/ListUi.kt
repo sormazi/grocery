@@ -76,7 +76,7 @@ internal fun emailLooksValid(value: String): Boolean =
 
 internal fun listDisplayName(list: ListSummary): String = when {
     list.id == null && list.name == PERSONAL -> "personal list"
-    list.id == null -> list.name
+    !list.shared -> list.name
     list.temporary -> "shared · ${list.name} · temporary"
     else -> "shared · ${list.name}"
 }
@@ -135,7 +135,7 @@ internal fun ListHeader(
 ) {
     val household = app.household
     val list = household.directory.activeList
-    val members = if (list.id == null || leaving) emptyList() else household.members
+    val members = if (!list.shared || leaving) emptyList() else household.members
     val here = members.filter { it.first in household.present && it.first != household.uid }
     Row(
         modifier.fillMaxWidth().heightIn(min = 56.dp).loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
@@ -204,7 +204,7 @@ internal fun ListSheet(
     onDismiss: () -> Unit,
     onPick: (ListSummary) -> Unit,
     onReviewInvite: (String) -> Unit,
-    onCreate: (name: String, temporary: Boolean) -> Unit
+    onCreate: (name: String, temporary: Boolean, share: Boolean) -> Unit
 ) {
     val household = app.household
     val directory = household.directory
@@ -214,6 +214,7 @@ internal fun ListSheet(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var createName by rememberSaveable { mutableStateOf("") }
     var createTemporary by rememberSaveable { mutableStateOf(false) }
+    var createShared by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf("") }
     var removing by rememberSaveable { mutableStateOf("") }
@@ -231,7 +232,7 @@ internal fun ListSheet(
     }
     fun create() {
         if (household.busy || createError != null) return
-        close { onCreate(createName.trim(), createTemporary) }
+        close { onCreate(createName.trim(), createTemporary, createShared) }
     }
     val ownsActive = household.uid != null && (household.owner || active.ownerId == household.uid)
 
@@ -296,42 +297,43 @@ internal fun ListSheet(
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
 
-            if (active.id != null && ownsActive && !showCreate) {
+            if (active.shared && ownsActive && !showCreate) {
                 NoticeButton("invite", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
                 Note("anyone with the link can see this list and add to it until you turn it off. if they join, they also see its home and history.", quiet = true)
                 if (household.linkOn) TextButton(enabled = !household.busy, onClick = { confirm = "link" }) { Text("> turn off link") }
             }
-            if (household.configured) {
-                if (showCreate) {
-                    OutlinedTextField(
-                        value = createName,
-                        onValueChange = { createName = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("list name") },
-                        singleLine = true,
-                        enabled = !household.busy,
-                        isError = createName.isNotBlank() && createError != null,
-                        supportingText = if (createName.isNotBlank() && createError != null) ({ Text(createError) }) else null,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { create() })
-                    )
-                    Toggle("temporary · no restock ideas", createTemporary, !household.busy) { createTemporary = !createTemporary }
-                    Note(SERVER_READS, quiet = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlineButton("cancel") { showCreate = false; createName = ""; createTemporary = false }
-                        NoticeButton("create", !household.busy && createError == null, Modifier.weight(1f), ::create)
-                    }
-                } else {
-                    TextButton(enabled = !household.busy, onClick = { showCreate = true }) { Text("> new list") }
-                    JoinCodeEntry(enabled = !household.busy, onReview = { close { onReviewInvite(it) } })
+            if (showCreate) {
+                OutlinedTextField(
+                    value = createName,
+                    onValueChange = { createName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("list name") },
+                    singleLine = true,
+                    enabled = !household.busy,
+                    isError = createName.isNotBlank() && createError != null,
+                    supportingText = if (createName.isNotBlank() && createError != null) ({ Text(createError) }) else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { create() })
+                )
+                if (household.configured) {
+                    Toggle("share with others", createShared, !household.busy) { createShared = !createShared }
+                    if (createShared) Note(SERVER_READS + if (household.uid == null) " you'll sign in first." else "", quiet = true)
                 }
+                Toggle("temporary · no restock ideas", createTemporary, !household.busy) { createTemporary = !createTemporary }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlineButton("cancel") { showCreate = false; createName = ""; createTemporary = false; createShared = false }
+                    NoticeButton("create", !household.busy && createError == null, Modifier.weight(1f), ::create)
+                }
+            } else {
+                TextButton(enabled = !household.busy, onClick = { showCreate = true }) { Text("> new list") }
+                if (household.configured) JoinCodeEntry(enabled = !household.busy, onReview = { close { onReviewInvite(it) } })
             }
             if (!showCreate) {
                 Fold("list settings", settings) { settings = !settings }
                 if (settings) ListSettings(
                     app, active, ownsActive,
                     onRemove = { removing = it },
-                    onEnd = { confirm = if (ownsActive) "delete" else "leave" }
+                    onEnd = { confirm = if (ownsActive || !active.shared) "delete" else "leave" }
                 )
             }
         }
@@ -370,7 +372,9 @@ internal fun ListSheet(
             title = { Text(if (deleting) "delete list?" else "leave list?") },
             text = {
                 Text(
-                    if (deleting) {
+                    if (!active.shared) {
+                        "deletes its items, home and history. this can't be undone."
+                    } else if (deleting) {
                         "every member loses this list, its home items and history. this can't be undone."
                     } else {
                         "you lose access to its items, home and history. you need a new invite to come back."
@@ -394,7 +398,7 @@ internal fun ListSheet(
 internal const val SERVER_READS = "members and grocery's operators can see its items, home and history."
 
 private fun listKind(list: ListSummary) = when {
-    list.id == null -> "only you"
+    !list.shared -> if (list.temporary) "only you · temporary" else "only you"
     list.temporary -> "temporary"
     else -> "shared"
 }
@@ -426,7 +430,7 @@ private fun ListSettings(
     app: GroceryActivity, list: ListSummary, owns: Boolean, onRemove: (String) -> Unit, onEnd: () -> Unit
 ) {
     val household = app.household
-    val shared = list.id != null
+    val shared = list.shared
     val focus = LocalFocusManager.current
     var name by rememberSaveable(list.id, list.name) { mutableStateOf(list.name) }
     val changed = name.trim() != list.name
@@ -457,7 +461,11 @@ private fun ListSettings(
         } else {
             Text("only the owner can rename this list.", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
-        if (!shared) return@Column
+        if (!shared) {
+            // The personal list is always there.
+            if (list.id != null) TextButton(onClick = onEnd) { Text("> delete list", color = muted) }
+            return@Column
+        }
 
         if (household.members.isEmpty()) Text(
             if (household.offline) "members show when you're online." else "loading members…",

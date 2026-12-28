@@ -72,7 +72,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         visible = house
         house?.let(push::clear)
         if (house!=null) sync()
-        if (uid!=null && !busy) run("status")
+        if (uid==null) refreshInactive() else if (!busy) run("status")
     }
 
     fun pause() {
@@ -89,17 +89,19 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         main.removeCallbacks(heartbeat)
     }
 
-    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName))
+    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName,app.privateLists()))
         private set
-    override val activeList get() = lists.firstOrNull { it.id==house }
-        ?: ListSummary(house,"shared list",false,ownerId)
+    /** The open list: a shared one, a private one, or null for the personal list. */
+    private val open get() = house ?: privateIn(file)
+    override val activeList get() = open.let { id -> lists.firstOrNull { it.id==id }
+        ?: ListSummary(id,"shared list",false,ownerId) }
 
     override fun selectList(id:String?) {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
     }
     /** Opens the list of a tapped notification, waiting out a save or request already under way. */
     fun open(id:String?,tries:Int=20) {
-        if (app.isDestroyed || house==id) return
+        if (app.isDestroyed || open==id) return
         if (busy || app.inventoryBusy) {
             if (tries>0) main.postDelayed({ open(id,tries-1) },250)
         } else selectList(id)
@@ -109,8 +111,31 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (house!=null) return named("rename",name,false)
         val clean=name.trim()
         if (validateListName(clean)!=null) { message="use 1–48 characters"; return }
-        app.personalName=clean
-        lists=lists.map { if (it.id==null) it.copy(name=clean) else it }
+        val own=open
+        if (own==null) app.personalName=clean else app.savePrivateLists(app.privateLists().map { if (it.id==own) it.copy(name=clean) else it })
+        lists=lists.map { if (it.id==own) it.copy(name=clean) else it }
+    }
+    override fun createPrivate(name:String,temporary:Boolean) {
+        if (busy || app.inventoryBusy) return
+        val clean=name.trim()
+        if (validateListName(clean)!=null) { message="use 1–48 characters"; return }
+        val list=newPrivateList(clean,temporary)
+        app.savePrivateLists(app.privateLists()+list)
+        reloadPrivate()
+        switch(list.id,false)
+    }
+    /** A restore may have brought some back. */
+    fun reloadPrivate() {
+        val counts=lists.associate { it.id to it.unchecked }
+        lists=lists.take(1)+app.privateLists().map { it.copy(unchecked=counts[it.id]) }+lists.filter { it.shared }
+    }
+    private fun deletePrivate(id:String) {
+        if (busy || app.inventoryBusy) return
+        app.savePrivateLists(app.privateLists().filterNot { it.id==id })
+        reloadPrivate()
+        switch(null,false)
+        // Behind every write to it that is still waiting.
+        discard(listOf(listFile(id,null)))
     }
     private fun named(command:String,name:String,temporary:Boolean) {
         val clean=name.trim()
@@ -120,7 +145,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         }
         request(command,null,"",JSONObject().put("name",clean).put("temporary",temporary))
     }
-    override fun deleteList() { if (owner) run("drop_list") }
+    override fun deleteList() { privateIn(file)?.let { return deletePrivate(it) }; if (owner) run("drop_list") }
     override fun dismissInvite() {
         invite=""
         prefs.edit().remove("pendingInvite").apply()
@@ -150,23 +175,27 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     private fun discard(files:List<String>) {
         Memory.queue.execute { files.forEach { app.deleteDatabase(it) } }
     }
+    /** Shared lists leave this phone with the account. The others stay, also the one that is open. */
+    fun signedOut() = switch(privateIn(file),true)
     private fun switch(next:String?, clear:Boolean) {
         val oldFile=file
+        val before=open
+        val shared=next.takeUnless(::isPrivate)
         val editor=prefs.edit()
         if (clear) {
             discard(cacheNames(uid))
             app.cloud.signedOut()
             editor.clear()
-            lists=summaries("[]",app.personalName)
+            lists=summaries("[]",app.personalName,app.privateLists())
             uid=null
             emailSent=false
             codeEmail=""
             codeSentAt=0
             invite=""
         }
-        editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
-        if (house==next && !clear) return
-        house=next
+        editor.putString("house",shared).putString("file",next?.let { listFile(it,uid) }).commit()
+        if (before==next && !clear) return
+        house=shared
         members=emptyList()
         lastChange=emptyMap()
         linkOn=false
@@ -221,13 +250,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                 }.onSuccess { response ->
                     if (command=="otp") { emailSent=true; codeEmail=email; codeSentAt=System.currentTimeMillis(); message=OTP_SENT_MESSAGE; return@onSuccess }
                     if (command=="delete") app.sharing.stop()
-                    if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
+                    if (command=="logout" || command=="delete") { signedOut(); return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val directory=response.optJSONArray("lists")
                     if (directory==null) { message="refresh lists"; return@onSuccess }
                     offline=false
                     val counts=lists.associate { it.id to it.unchecked }
-                    lists=summaries(directory.toString(),app.personalName).map { it.copy(unchecked=counts[it.id]) }
+                    lists=summaries(directory.toString(),app.personalName,app.privateLists()).map { it.copy(unchecked=counts[it.id]) }
                     prefs.edit().putString("lists",directory.toString()).apply()
                     val allowed=lists.map { "shared-$uid-${it.id}.db" }.toSet()
                     discard(cacheNames(uid).filterNot { it in allowed })
@@ -243,11 +272,12 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text)
                         app.startActivity(Intent.createChooser(send,"invite"))
                     }
-                    switch(next,false)
+                    // The server only knows about shared lists.
+                    switch(next ?: privateIn(file),false)
                     if (next==current) {
                         refreshInactive()
                         refreshActivity()
-                        if (lists.size>1) push.register(api,network)
+                        if (lists.any { it.shared }) push.register(api,network)
                     }
                 }
             }
@@ -265,8 +295,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     }
 
     private fun refreshInactive() {
-        val user=uid ?: return
-        val current=house
+        val user=uid
+        val current=open
         val snapshot=lists
         val epoch=generation
         val now=android.os.SystemClock.elapsedRealtime()
@@ -274,7 +304,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (refresh) lastRefresh=now
         snapshot.forEach { entry ->
             val id=entry.id
-            val path=if (id==null) "memory.db" else "shared-$user-$id.db"
+            val path=listFile(id,user)
             fun count() {
                 Memory.queue.execute {
                     val n=runCatching { Memory(app.applicationContext,path).use {
@@ -284,7 +314,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         lists=lists.map { if (it.id==id) it.copy(unchecked=n) else it } }
                 }
             }
-            if (!refresh || id==null || id==current) { count(); return@forEach }
+            if (!refresh || !entry.shared || id==current) { count(); return@forEach }
             network.execute {
                 if (prefs.getString("uid",null)!=user || file!=app.listFile || app.isDestroyed) return@execute
                 runCatching {

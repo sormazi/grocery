@@ -74,6 +74,9 @@ Never apply these mechanically.
   only the steps that are new or changed. It can be skipped and replayed.
 - A feature and its step (`Lesson` in Onboarding.kt) change together, in the
   same pull request. TourTest fails when they no longer match.
+- A new list is private and on the phone unless sharing is picked.
+- The list is grouped by the rooms of home. One main button ends the trip; undo
+  is always about the last change only.
 - Everything on the phone works without an account. Ask for sign-in only
   when someone shares, joins or backs up, then finish what they started.
 - One line above the list is the only place the app speaks first

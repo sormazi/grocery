@@ -126,12 +126,12 @@ internal class Reminders(private val context: Context) {
     fun openItems(items: List<Item> = GroceryData(context).items): OpenItems {
         val prefs=context.getSharedPreferences("house",0)
         val uid=prefs.getString("uid",null)
-        val active=prefs.getString("house",null)
-        val entries=summaries(prefs.getString("lists",null) ?: "[]",context.personalName).toMutableList()
+        val active=prefs.getString("house",null) ?: privateIn(Memory.activeFile(context))
+        val entries=summaries(prefs.getString("lists",null) ?: "[]",context.personalName,context.privateLists()).toMutableList()
         if (entries.none { it.id==active }) entries.add(ListSummary(active,"shared list",false,null))
         val names=linkedMapOf<String,MutableSet<String>>()
         entries.sortedByDescending { it.id==active }.forEach { entry ->
-            val path=entry.id?.let { "shared-$uid-$it.db" } ?: "memory.db"
+            val path=listFile(entry.id,uid)
             val rows=if (entry.id==active) items else if (context.getDatabasePath(path).exists())
                 runCatching { Memory(context,path).use { it.readableDatabase.listItems() } }.getOrDefault(emptyList())
                 else emptyList()

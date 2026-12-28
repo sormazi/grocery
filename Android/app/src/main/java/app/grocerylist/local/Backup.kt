@@ -38,7 +38,7 @@ internal data class RestoreCounts(
     val present: Int, val kept: Int, val erased: Int
 ) { val changes get() = list + home + history }
 
-/** Schema 4, memory.db only: stable event identity plus a record of what was removed, maintained by SQLite itself. */
+/** Schema 4, for the lists that are only on this phone: stable event identity plus a record of what was removed, maintained by SQLite itself. */
 internal fun SQLiteDatabase.protectHistory() {
     execSQL("ALTER TABLE events ADD COLUMN uid TEXT")
     execSQL("UPDATE events SET uid=lower(hex(randomblob(16)))")
@@ -82,9 +82,8 @@ private const val KIND = "grocery-personal"
 private const val FORMAT = 1
 private val retiredKinds = setOf("event", "checklist", "stock")
 
-/** Older versions ignore [stores] and [lists]. */
-internal fun Snapshot.encode(created: Long, stores: List<Store>? = null, lists: List<ListCopy>? = null): ByteArray = JSONObject().put("kind", KIND).put("format", FORMAT)
-    .put("id", UUID.randomUUID().toString()).put("created", created)
+/** The rows of one list on this phone. */
+internal fun Snapshot.json(): JSONObject = JSONObject()
     .put("checklist", JSONArray(checklist.map { it.json() }))
     .put("stock", JSONArray(stock.map { it.json() }))
     .put("events", JSONArray(events.map {
@@ -93,6 +92,11 @@ internal fun Snapshot.encode(created: Long, stores: List<Store>? = null, lists: 
             .put("previous", it.previous).put("trip", it.trip).put("stock", it.stock).put("value", it.value)
     }))
     .put("retired", JSONArray(retired.map { JSONObject().put("kind", it.kind).put("id", it.id).put("into", it.into) }))
+
+/** Older versions ignore [stores], [lists] and the private lists in [own]. */
+internal fun Snapshot.encode(created: Long, stores: List<Store>? = null, lists: List<ListCopy>? = null, own: List<PrivateCopy>? = null): ByteArray = json()
+    .put("kind", KIND).put("format", FORMAT).put("id", UUID.randomUUID().toString()).put("created", created)
+    .put("private", own?.let { rows -> JSONArray(rows.map(PrivateCopy::json)) })
     .put("stores", stores?.let { rows -> JSONArray(rows.map {
         JSONObject().put("id", it.id).put("name", it.name).put("lat", it.lat).put("lon", it.lon)
     }) })
@@ -108,35 +112,40 @@ internal fun decodeSnapshot(content: ByteArray): Pair<Snapshot, Long> {
         if (root.getString("kind") != KIND) throw BackupError("this is not a personal grocery backup")
         if (root.getInt("format") > FORMAT) throw BackupError("this backup needs a newer version of grocery")
         require(root.getInt("format") == FORMAT)
-        fun JSONObject.text(key: String) = getString(key).also { require(it.isNotEmpty()) }
-        fun JSONObject.maybe(key: String) = if (isNull(key)) null else getString(key)
-        val created = root.getLong("created")
-        val checklist = root.getJSONArray("checklist").objects().map { Item(it.text("name"), it.getBoolean("done"), it.text("id")) }
-        val events = root.getJSONArray("events").objects().map {
-            Event(it.text("uid"), it.getLong("id"), it.text("item"), it.getString("name"), it.text("action"), it.getString("source"),
-                it.getLong("at"), it.maybe("previous"), it.maybe("trip"), it.maybe("stock"), it.maybe("value"))
-        }
-        val chosen = events.filter { it.action == "category" }.map(Event::stock).toSet()
-        val stock = root.getJSONArray("stock").objects().map {
-            it.text("room")
-            val name = it.text("name")
-            Stock(it.text("id"), name, if (it.text("id") in chosen) it.room() else it.roomOf(name), it.text("level"))
-        }
-        val retired = root.getJSONArray("retired").objects().map { Retired(it.text("kind"), it.text("id"), it.maybe("into")) }
-        fun <T, K> distinct(rows: List<T>, key: (T) -> K) = require(rows.distinctBy(key).size == rows.size)
-        distinct(checklist, Item::id)
-        distinct(stock, Stock::id)
-        distinct(stock, Stock::name)
-        distinct(events, Event::uid)
-        distinct(retired) { it.kind to it.id }
-        require(events.zipWithNext().all { (a, b) -> a.id < b.id } && events.all { it.id in 1 until (1L shl 53) && it.at >= 0 })
-        require(retired.all { it.kind in retiredKinds })
-        return Snapshot(checklist, stock, events, retired) to created
+        return snapshotOf(root) to root.getLong("created")
     } catch (e: BackupError) {
         throw e
     } catch (_: Exception) {
         throw BackupError(DAMAGED)
     }
+}
+
+internal fun <T> damaged(read: () -> T): T = try { read() } catch (_: Exception) { throw BackupError(DAMAGED) }
+
+internal fun snapshotOf(root: JSONObject): Snapshot {
+    fun JSONObject.text(key: String) = getString(key).also { require(it.isNotEmpty()) }
+    fun JSONObject.maybe(key: String) = if (isNull(key)) null else getString(key)
+    val checklist = root.getJSONArray("checklist").objects().map { Item(it.text("name"), it.getBoolean("done"), it.text("id")) }
+    val events = root.getJSONArray("events").objects().map {
+        Event(it.text("uid"), it.getLong("id"), it.text("item"), it.getString("name"), it.text("action"), it.getString("source"),
+            it.getLong("at"), it.maybe("previous"), it.maybe("trip"), it.maybe("stock"), it.maybe("value"))
+    }
+    val chosen = events.filter { it.action == "category" }.map(Event::stock).toSet()
+    val stock = root.getJSONArray("stock").objects().map {
+        it.text("room")
+        val name = it.text("name")
+        Stock(it.text("id"), name, if (it.text("id") in chosen) it.room() else it.roomOf(name), it.text("level"))
+    }
+    val retired = root.getJSONArray("retired").objects().map { Retired(it.text("kind"), it.text("id"), it.maybe("into")) }
+    fun <T, K> distinct(rows: List<T>, key: (T) -> K) = require(rows.distinctBy(key).size == rows.size)
+    distinct(checklist, Item::id)
+    distinct(stock, Stock::id)
+    distinct(stock, Stock::name)
+    distinct(events, Event::uid)
+    distinct(retired) { it.kind to it.id }
+    require(events.zipWithNext().all { (a, b) -> a.id < b.id } && events.all { it.id in 1 until (1L shl 53) && it.at >= 0 })
+    require(retired.all { it.kind in retiredKinds })
+    return Snapshot(checklist, stock, events, retired)
 }
 
 internal fun decodeStores(content: ByteArray): List<Store> = try {

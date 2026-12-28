@@ -16,7 +16,7 @@ internal class Memory(private val context: Context, private val file:String = ac
     SQLiteOpenHelper(context, file, null, 4) {
     companion object {
         fun activeFile(context: Context) = context.getSharedPreferences("house",0)
-            .getString("file",null) ?: "memory.db"
+            .getString("file",null) ?: PERSONAL_FILE
         val queue = Executors.newSingleThreadExecutor()
     }
 
@@ -32,21 +32,21 @@ internal class Memory(private val context: Context, private val file:String = ac
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if (old < 2) {
             db.createInventory()
-            if (file == "memory.db") db.saveList(GroceryData(context).legacyItems())
+            if (file == PERSONAL_FILE) db.saveList(GroceryData(context).legacyItems())
         }
         if (old < 3) {
             db.execSQL("CREATE TABLE journal(op TEXT PRIMARY KEY,seq INTEGER UNIQUE,actor TEXT,payload TEXT NOT NULL)")
         }
         // Shared caches are rebuilt from their journal and are never backed up.
-        if (old < 4 && file == "memory.db") db.protectHistory()
+        if (old < 4 && !isSharedFile(file)) db.protectHistory()
     }
 
     override fun onOpen(db: SQLiteDatabase) {
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
-        val personal = file == "memory.db"
-        if (personal && prefs.contains("items")) prefs.edit().remove("items").apply()
+        val personal = !isSharedFile(file)
+        if (file == PERSONAL_FILE && prefs.contains("items")) prefs.edit().remove("items").apply()
         // Once for each release that sorts differently: after this, every room is either today's guess or someone's choice.
-        val key = if (personal) "sorted" else "sorted:$file"
+        val key = if (file == PERSONAL_FILE) "sorted" else "sorted:$file"
         val version = prefs.getInt(key, 0)
         if (db.isReadOnly || version >= SORTED) return
         runCatching {

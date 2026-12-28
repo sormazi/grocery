@@ -268,7 +268,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (restoredSeen == app.backup.restored) return@LaunchedEffect
         restoredSeen = app.backup.restored
         home = false
-        app.say(if (household.house == null) message else "$message in your personal list")
+        app.say(if (currentList.id == null) message else "$message in your personal list")
     }
     // Once there is a list, a restore is in settings and no longer worth a line here.
     LaunchedEffect(app.items.isEmpty(), app.stock.isEmpty()) {
@@ -469,11 +469,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
                     }
                     Appearing(Unit.takeIf { shopping }) {
-                        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            // Said until something was bought once.
-                            if (app.stock.isEmpty()) Note("moves them to home and learns what runs low.", quiet = true)
-                            NoticeButton("done shopping", !app.inventoryBusy, Modifier.fillMaxWidth(), app::confirmPurchases)
-                        }
+                        NoticeButton("done shopping", !app.inventoryBusy, Modifier.padding(top = 12.dp).fillMaxWidth(), app::confirmPurchases)
                     }
                     val known = remember(app.stock, app.copied) { app.stock.filterNot { it.id in app.copied }.withoutChat() }
                     val offers = remember(draft, known, app.items, currentList.temporary) {
@@ -555,8 +551,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 onDismiss = { showLists = false },
                 onPick = ::pick,
                 onReviewInvite = { inviteCandidate = it },
-                onCreate = { name, temporary ->
-                    if (household.uid != null) directory.createList(name, temporary)
+                onCreate = { name, temporary, share ->
+                    if (!share) directory.createPrivate(name, temporary)
+                    else if (household.uid != null) directory.createList(name, temporary)
                     else { createTemporary = temporary; createAfterSignIn = name; openHome(ACCOUNT) }
                 }
             )
