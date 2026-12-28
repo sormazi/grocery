@@ -162,6 +162,12 @@ class GroceryActivity : ComponentActivity() {
     /** What is still asked before the list. Everything answered is remembered, so nobody is asked twice. */
     internal var setup by mutableStateOf(Setup.Done)
         private set
+    /** Play is being asked whether an invite brought this install. */
+    internal var seekingInvite by mutableStateOf(false)
+        private set
+    /** The list someone just joined, said on the setup that follows. */
+    internal var joined = ""
+        private set
     /** Android's prompts are on screen. */
     internal var askingSetup by mutableStateOf(false)
         private set
@@ -254,7 +260,20 @@ class GroceryActivity : ComponentActivity() {
         if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
-        findReferredInvite(this) { if (!isDestroyed && household.invite.isBlank()) household.offer(it) }
+        // Set first, because the answer can come before the call returns.
+        seekingInvite = true
+        val asked = findReferredInvite(this) {
+            runOnUiThread {
+                seekingInvite = false
+                if (it != null && !isDestroyed && household.invite.isBlank()) household.offer(it)
+            }
+        }
+        // Play normally answers at once. If it doesn't, nobody waits for it.
+        if (!asked) seekingInvite = false else if (seekingInvite) window.decorView.postDelayed({ seekingInvite = false }, 1_500)
+        if (ListHandoff.said.isNotEmpty()) {
+            if (setup == Setup.Done) say(ListHandoff.said) else joined = ListHandoff.said
+            ListHandoff.said = ""
+        }
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }

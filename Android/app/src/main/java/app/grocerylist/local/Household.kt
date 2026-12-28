@@ -32,6 +32,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
     /** An invite this launch came from, until the screen has offered it. */
     var arrived by mutableStateOf<String?>(null)
+    /** What [invite] opens, once the server said so. */
+    var card by mutableStateOf<InviteCard?>(null)
+    var cardState by mutableStateOf(InviteState.Loading)
     var emailSent by mutableStateOf(false)
     /** Where and when the last sign-in code went. */
     var codeEmail by mutableStateOf("")
@@ -94,6 +97,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     override val activeList get() = lists.firstOrNull { it.id==house }
         ?: ListSummary(house,"shared list",false,ownerId)
 
+    private fun activeName(id:String) = lists.firstOrNull { it.id==id }?.name ?: "the list"
+
     override fun selectList(id:String?) {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
     }
@@ -135,6 +140,60 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun link(intent: Intent) {
         offer(inviteLink(intent) ?: return)
         intent.data=null
+    }
+    /** Finds out what the invite opens. Joining works without it, so only a link that has ended stops anything. */
+    fun look() {
+        val code=invite
+        if (!configured || code.isBlank()) return
+        card=null
+        cardState=InviteState.Loading
+        network.execute {
+            val found=runCatching { api.card(code) }
+            main.post {
+                if (app.isDestroyed || invite!=code) return@post
+                found.onSuccess {
+                    card=it
+                    cardState=if (it==null) InviteState.Ended else InviteState.Ready
+                    // Already on it, from another phone or before this one kept track. The server then only opens the list.
+                    if (it?.list!=null && !busy) run("join",code)
+                }.onFailure { cardState=if (it is AccountError) InviteState.Ready else InviteState.Offline }
+            }
+        }
+    }
+    /** Shares the link of the open list. [name] is who it says it is from. */
+    fun invite(name:String) {
+        app.inviteName=name
+        request("invite",null,"",JSONObject().put("group",true),name)
+    }
+    fun renameInvites(name:String) {
+        app.inviteName=name
+        val list=house ?: return
+        network.execute {
+            val saved=runCatching { api.inviteFrom(list,name) }
+            if (saved.isFailure) main.post { if (!app.isDestroyed) message="could not complete request · try again" }
+        }
+    }
+    /** Signs in with a Gmail address that Google confirms on this phone. */
+    fun gmail() {
+        if (busy || !configured) return
+        busy=true
+        message=""
+        network.execute {
+            val nonce=runCatching { api.gmailNonce() }
+            main.post {
+                if (app.isDestroyed) return@post
+                fun failed(why:String) { busy=false; message=why }
+                nonce.onFailure { failed(if (it is AccountError) GMAIL_FAILED else "connection unavailable · retry") }.onSuccess {
+                    askGmail(app,it) { answer ->
+                        if (app.isDestroyed) return@askGmail
+                        answer.onFailure { failed(GMAIL_FAILED) }.onSuccess { given ->
+                            busy=false
+                            if (given!=null) run("gmail",given)
+                        }
+                    }
+                }
+            }
+        }
     }
     fun offer(code: String) {
         // Someone already on the list has nothing to join, so the link just opens it.
@@ -186,11 +245,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     fun run(command:String,arg:String?=null,email:String="") {
         if (command=="create") return createList("shared list",false)
-        // One link for the whole group. The server gives the same one each time until it is turned off.
-        request(command,arg,email,JSONObject().apply { if (command=="invite") put("group",true) })
+        request(command,arg,email,JSONObject())
     }
 
-    private fun request(command:String,arg:String?,email:String,options:JSONObject) {
+    private fun request(command:String,arg:String?,email:String,options:JSONObject,from:String?=null) {
         if (busy || !configured) return
         busy=true
         message=""
@@ -210,15 +268,23 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         api.verify(email,arg!!.trim())
                         api.rpc("status",null)
                     }
+                    "gmail" -> {
+                        api.gmail(arg!!)
+                        api.rpc("status",null)
+                    }
                     "logout" -> { push.forget(api); api.logout(); JSONObject() }
-                    else -> api.rpc(command,current,arg,options=options)
+                    // One link for the whole group. The server gives the same one each time until it is turned off.
+                    else -> api.rpc(command,current,arg,options=options).also {
+                        // The link works without a name, so a failure here must not hold it back.
+                        if (command=="invite" && from!=null && current!=null) runCatching { api.inviteFrom(current,from) }
+                    }
                 }
             }
             main.post {
                 busy=false
                 if (app.isDestroyed || file!=local) return@post
                 result.onFailure {
-                    if (command=="verify" && prefs.getString("uid",null)!=null)
+                    if ((command=="verify" || command=="gmail") && prefs.getString("uid",null)!=null)
                         uid=prefs.getString("uid",null)
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                     if (command=="status") offline=true
@@ -242,7 +308,12 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     }
                     linkOn=response.optBoolean("link")
                     if (command=="join") {
-                        if (next!=null) prefs.edit().putString(LINK+arg,next).apply()
+                        if (next!=null) {
+                            prefs.edit().putString(LINK+arg,next).apply()
+                            val opens=next!=house
+                            val said=if (card?.list==null) "you joined ${activeName(next)}." else "you're already on this list."
+                            if (opens) ListHandoff.said=said else app.say(said)
+                        }
                         dismissInvite()
                     }
                     if (command=="invite" && !response.isNull("invite")) {

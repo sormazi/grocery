@@ -193,3 +193,49 @@ require('node:test')('links from older apps stay for one person and one day, and
  assert.equal(await look(shared),null,'the undo script ends group links')
  await db.close()
 })
+
+require('node:test')('an invite card says who, what and how busy, to whoever holds the link',async()=>{
+ const {db,a,b,as,rpc}=await open('group/schema.sql','invite/schema.sql','invite/rollback.sql','invite/schema.sql')
+ const card=async token=>(await db.query('select public.invite_card($1) r',[token])).rows[0].r
+ const from=(house,name)=>db.query('select public.invite_from($1,$2)',[house,name])
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'friday party'})).house
+ const add=(name,done=false)=>({id:id(),kind:'list',time:1,rows:[{id:id(),name,done,action:'add',source:'typed'}]})
+ await rpc('sync',house,null,[add('ice'),add('chips'),add('cups',true)])
+ const token=(await rpc('invite',house,null,[],{group:true})).invite
+ await as(null,'anon')
+ assert.deepEqual(await card(token),{name:'friday party',group:true,people:1,left:2},'no name until the owner gave one')
+ assert.equal(await card(id()),null)
+ await assert.rejects(from(house,'eve'))
+ await as(b)
+ await from(house,'eve')
+ assert.equal((await card(token)).from,undefined,'only the owner puts a name on it')
+ await as(a)
+ await from(house,' avi ')
+ assert.deepEqual(await card(token),{name:'friday party',from:'avi',group:true,people:1,left:2,house},'someone on the list is told so')
+ for (const bad of ['x'.repeat(25),'go to evil.com/x','a@b','a\nb','<b>']) await assert.rejects(from(house,bad),bad)
+ await as(b)
+ assert.equal((await card(token)).house,undefined)
+ await rpc('join',null,token)
+ assert.deepEqual([(await card(token)).house,(await card(token)).people],[house,2])
+ await as(a)
+ await from(house,'')
+ assert.equal((await card(token)).from,'')
+ await rpc('uninvite',house)
+ assert.equal(await card(token),null)
+ const old=(await rpc('invite',house)).invite
+ await from(house,'avi')
+ assert.deepEqual([(await card(old)).from,(await card(old)).group],[undefined,false],'a link for one person carries no name')
+ await db.close()
+})
+
+require('node:test')('a sign-in request with Gmail counts once, and only for the server',async()=>{
+ const {db,a,as}=await open()
+ await db.exec('create role service_role')
+ await db.exec(read('functions/gmail/schema.sql'))
+ const use=async()=>(await db.query("select public.gmail_nonce('n') r")).rows[0].r
+ await as(null,'service_role')
+ assert.deepEqual([await use(),await use()],[true,false])
+ for (const role of ['anon','authenticated']) { await as(a,role); await assert.rejects(use()); await assert.rejects(db.query('select * from public.gmail_nonces')) }
+ await db.close()
+})

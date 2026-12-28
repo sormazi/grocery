@@ -1,6 +1,6 @@
 // Runs in the visitor's browser. Every request goes to this Worker, one at a time, so answers cannot overtake each other.
 const script = String.raw`
-const root=document.querySelector('main'),$=id=>document.getElementById(id)
+const root=document.querySelector('main'),people=+root.dataset.people,$=id=>document.getElementById(id)
 const code=root.dataset.code,key='unsaved-'+code,mineKey='added-'+code
 // unsaved: item id to the one change waiting for it, {done}, {name} for a new item or {gone}. mine: items added here, which can be removed here.
 let mine=[],adding=false,items=[],order=[],known=-1,unsaved={},busy=false,failed=false,ended=false,full=false,timer,active=Date.now()
@@ -56,8 +56,11 @@ function draw() {
  const waiting=Object.keys(unsaved).length
  say('status',full?'this link has reached its limit for today. join in the app to keep going.'
   :!all.length?adding?'nothing here yet. add the first item.':'nothing on this list yet. new items show up here.'
-  :left?left+' left to get':waiting?'all checked. saving…':'all done. everyone on the list can see it.')
+  :left?(people>1?people+' people · ':'')+left+' left to get':waiting?'all checked. saving…':'all done. everyone on the list can see it.')
  $('shared').hidden=!all.length; $('add').hidden=!adding||full; root.classList.toggle('adding',adding&&!full)
+ // Offered once they have put something on the list, and only where there is an app to get.
+ const offer=!!$('pitch')&&mine.some(id=>seen.has(id))
+ root.classList.toggle('offer',offer); if ($('pitch')) $('pitch').hidden=!offer
  $('problem').hidden=!failed
  if (failed) say('why',waiting?"can't reach the list. "+count(waiting)+' will save when you are back online.'
   :"can't reach the list. this may be out of date.")
@@ -70,7 +73,7 @@ function end() {
  say('name','this link has ended')
  say('status',(lost?count(lost)+' did not save. ':'')+'the link was turned off, ran out or was replaced.')
  $('ended').hidden=false
- for (const id of ['items','loading','shared','problem','join','bar','add']) if ($(id)) $(id).hidden=true
+ for (const id of ['from','items','loading','shared','problem','join','bar','add']) if ($(id)) $(id).hidden=true
 }
 async function sync() {
  if (busy||ended) return
@@ -157,6 +160,8 @@ code{display:block;user-select:all;-webkit-user-select:all;overflow-wrap:anywher
 #hint{min-height:0;font-size:14px;color:#ccc}#hint:not(:empty){margin-bottom:8px}
 .remove{border:0;padding:0 4px 0 12px;color:#b0b0b0;font-size:14px}
 .adding .go{margin-top:8px;min-height:48px;background:none;color:#ccc;font-size:14px}.adding .go::before{content:"> ";white-space:pre}
+.offer #add button{background:none;border:1px solid #8a8a8a;color:#fff}.offer .go{background:#ff8a66;color:#000;font-size:16px;min-height:52px}.offer .go::before{content:none}
+#pitch{margin-top:12px;font-size:14px;color:#ccc}
 #problem{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:12px;background:#161616;border-radius:8px;font-size:14px}
 #problem p{flex:1}
 button{min-height:48px;padding:0 16px;flex:none;border:1px solid #8a8a8a;border-radius:8px;background:none;color:#fff;font:inherit;cursor:pointer}
@@ -166,15 +171,22 @@ button:disabled{color:#b0b0b0;border-color:#6a6a6a}
 #missing{margin-bottom:12px;font-size:14px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `
-const shell = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const safe = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+const shell = (title, body, preview = {title:'a shared grocery list', text:'open it to see the list. no app needed.'}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000000">
-<title>${title}</title><meta property="og:title" content="a shared grocery list">
-<meta property="og:description" content="open it to see the list. no app needed."><link rel="icon" href="data:,">
+<title>${title}</title><meta property="og:site_name" content="grocery"><meta property="og:type" content="website">
+<meta property="og:title" content="${preview.title}"><meta property="og:description" content="${preview.text}">
+${preview.url ? `<meta property="og:url" content="${preview.url}">
+<meta property="og:image" content="${preview.image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="a list with one item checked off"><meta name="twitter:card" content="summary_large_image">
+` : ''}<link rel="icon" href="data:,">
 <style>${style}</style></head>${body}</html>`
 const byCode = code => `<p class="how">in the grocery app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
 
-export const listPage = ({code, nonce, open, missing}) => shell('shared list · grocery', `<body><main data-code="${code}">
-<h1 id="name">shared list</h1>
+/** Only a link whose owner chose what it says about them (invite.from) names the list to the chat app it is sent through. */
+export const listPage = ({code, nonce, open, store, origin, invite, missing}) => shell('shared list · grocery', `<body><main data-code="${code}" data-people="${Number(invite?.people) || 0}">
+${invite?.group ? `<p id="from" class="quiet">${invite.from ? safe(invite.from)+' invited you to' : "you're invited to"}</p>
+` : ''}<h1 id="name">${invite ? safe(invite.name) : 'shared list'}</h1>
 <p id="status" class="quiet" role="status">loading the list…</p>
 <div id="loading" aria-hidden="true"><i></i><i></i><i></i></div>
 <ul id="items" role="list" aria-labelledby="name"></ul>
@@ -186,8 +198,11 @@ export const listPage = ({code, nonce, open, missing}) => shell('shared list · 
 <p id="hint" role="status"></p>
 <form id="add" hidden autocomplete="off"><input id="new" aria-label="add an item" placeholder="add an item" maxlength="500" enterkeyhint="done" autocapitalize="none"><button>add</button></form>
 ${missing ? `<p id="missing" class="quiet">the grocery app isn't on this phone. you can keep using the list here.</p>`
-  : open ? `<a class="go" href="${open}">open in the grocery app</a>` : ''}</div>
-</main><script nonce="${nonce}">${script}</script></body>`)
+  : open ? `${store ? '<p id="pitch" hidden>know when the list changes, and keep your own lists.</p>' : ''}<a class="go" href="${open}">${store ? 'get the app' : 'open in the grocery app'}</a>` : ''}</div>
+</main><script nonce="${nonce}">${script}</script></body>`, {
+  url:`${origin}/grocery/join/${code}`, image:`${origin}/grocery/card.png`,
+  title:invite?.from == null ? 'a shared grocery list' : safe(`${invite.from ? invite.from+' invited you' : "you're invited"} to “${invite.name}”`),
+  text:invite?.group ? 'see the list and add to it. no app needed.' : 'open it to see the list. no app needed.'})
 
 export const codePage = code => shell('list invitation · grocery', `<body><main><h1>shared list invite</h1>
 <p class="quiet" style="margin-bottom:20px">join the list in the app with this code.</p>${byCode(code)}</main></body>`)

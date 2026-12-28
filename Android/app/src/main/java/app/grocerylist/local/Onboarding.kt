@@ -112,6 +112,7 @@ internal fun SetupScreen(app: GroceryActivity) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp).arrive(0),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                if (app.joined.isNotEmpty() && step != Setup.Background) StatusNote(app.joined)
                 Text(if (step == Setup.Background) "store alerts" else "permissions", Modifier.semantics { heading() },
                     fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
                 if (step == Setup.Background) {

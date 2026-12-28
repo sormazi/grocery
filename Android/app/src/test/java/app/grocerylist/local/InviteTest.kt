@@ -56,11 +56,63 @@ class InviteTest {
         screen.waitForIdle()
     }
 
+    private fun invited() = screen.onNodeWithText("you're invited to", substring = true).assertIsDisplayed()
+    private fun notInvited() = screen.onNodeWithText("you're invited to", substring = true).assertDoesNotExist()
+    /** The server can't be reached here, so what it would say is put in once the app has given up. */
+    private fun card(state: InviteState, card: InviteCard?) {
+        val household = controller!!.get().household
+        screen.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); household.cardState != InviteState.Loading }
+        household.card = card
+        household.cardState = state
+        screen.waitForIdle()
+    }
+    @Test fun theInviteSaysWhoWhatAndHowBusyThenAsksToSignIn() {
+        assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
+        start("$INVITE_URL$code")
+        card(InviteState.Offline, null)
+        screen.onNodeWithText("try again").assertIsDisplayed()
+        card(InviteState.Ready, InviteCard("friday party", "avi", 3, 4, null))
+        for (text in listOf("avi invited you to", "friday party", "3 people · 4 left to get", "sign in to join.", SERVER_READS))
+            screen.onNodeWithText(text, substring = true).assertExists(text)
+        screen.onNodeWithText("join").assertDoesNotExist()
+        screen.onNodeWithText("decline").performClick()
+        assertEquals("", controller!!.get().household.invite)
+        screen.onNodeWithText("friday party").assertDoesNotExist()
+    }
+    @Test fun someoneSignedInJoinsWithOneTap() {
+        assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
+        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "me").commit()
+        start("$INVITE_URL$code")
+        card(InviteState.Ready, InviteCard("friday party", "", 1, 0, null))
+        screen.onNodeWithText("you're invited to", substring = true).assertExists()
+        screen.onNodeWithText("join").assertIsDisplayed()
+        screen.onNodeWithText("sign in to join.").assertDoesNotExist()
+    }
+    @Test fun aLinkThatEndedSaysSoAndGoesAway() {
+        assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
+        start("$INVITE_URL$code")
+        card(InviteState.Ended, null)
+        screen.onNodeWithText("link ended", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("not now").assertDoesNotExist()
+        screen.onNodeWithText("ok").performClick()
+        assertEquals("", controller!!.get().household.invite)
+    }
+    @Test fun aNameFitsWhatTheServerTakes() {
+        for (good in listOf("avi", "", "José & Ana", "x".repeat(24))) assertTrue(good, inviteNameFits(good))
+        for (bad in listOf("x".repeat(25), "a/b", "a@b", "a:b", "<b>", "a\nb")) assertFalse(bad, inviteNameFits(bad))
+    }
+    @Test fun gmailIsAskedForTheAddressAndNothingElse() {
+        val data = org.json.JSONObject(gmailRequest("n1")).getJSONArray("requests").getJSONObject(0).getJSONObject("data")
+        assertEquals("n1", data.getString("nonce"))
+        val claims = data.getJSONObject("dcql_query").getJSONArray("credentials").getJSONObject(0).getJSONArray("claims")
+        assertEquals("""[{"path":["email"]},{"path":["email_verified"]},{"path":["hd"]}]""", claims.toString())
+    }
     @Test fun openingAnInviteAsksToJoinOnceAndKeepsIt() {
+        assumeTrue(BuildConfig.SUPABASE_URL.isNotBlank())
         start("grocerylist://join/$code")
-        screen.onNodeWithText("join list?").assertIsDisplayed()
+        invited()
         screen.onNodeWithText("not now").performClick()
-        screen.onNodeWithText("join list?").assertDoesNotExist()
+        notInvited()
         assertEquals("still there to review later", code, controller!!.get().household.invite)
         assertNull(controller!!.get().household.arrived)
     }
@@ -71,7 +123,7 @@ class InviteTest {
     @Test fun someoneAlreadyOnTheListGoesStraightToIt() {
         onTheList(open = false)
         start("$INVITE_URL$code")
-        screen.onNodeWithText("join list?").assertDoesNotExist()
+        notInvited()
         assertEquals(list, controller!!.get().household.house)
         assertEquals("", controller!!.get().household.invite)
         screen.onNodeWithText("invited to a list", substring = true).assertDoesNotExist()
@@ -81,18 +133,18 @@ class InviteTest {
         start(null)
         controller!!.newIntent(Intent(Intent.ACTION_VIEW, Uri.parse("$INVITE_URL$code")))
         screen.waitForIdle()
-        screen.onNodeWithText("join list?").assertDoesNotExist()
+        notInvited()
         screen.onNodeWithText("you're already on this list.").assertIsDisplayed()
     }
     @Test fun someoneWhoLeftIsAskedAgain() {
         onTheList(open = false)
         Fixture.context.getSharedPreferences("house", 0).edit().putString("lists", "[]").commit()
         start("$INVITE_URL$code")
-        screen.onNodeWithText("join list?").assertIsDisplayed()
+        invited()
     }
     @Test fun aNormalStartAsksNothing() {
         start(null)
-        screen.onNodeWithText("join list?").assertDoesNotExist()
+        notInvited()
     }
     /** Needs a build with a list server, such as -PSUPABASE_URL=https://test.supabase.co -PSUPABASE_PUBLISHABLE_KEY=sb_publishable_x. */
     private fun openLists(owner: String) {
@@ -119,6 +171,17 @@ class InviteTest {
         screen.onNodeWithText("cancel").performClick()
         screen.onNodeWithText("turn off link?").assertDoesNotExist()
         assertTrue(controller!!.get().household.linkOn)
+    }
+    /** The question itself can't be opened here: Robolectric hangs on a text field inside a dialog. */
+    @Test fun theNameIsAskedOnceAndShownBesideTheLink() {
+        Fixture.context.inviteName = ""
+        openLists("me")
+        settle()
+        controller!!.get().household.linkOn = true
+        screen.onNodeWithText("> your name · not shown").assertExists()
+        Fixture.context.inviteName = "avi"
+        screen.onNodeWithText("invite").performClick()
+        screen.onNodeWithText("your name").assertDoesNotExist()
     }
     @Test fun aMemberCannotInvite() {
         openLists("someone")

@@ -91,6 +91,7 @@ internal fun friendlyMessage(message: String): String = when (message) {
     "sync pending changes first" -> "changes are still syncing. try again in a moment."
     "remove members first", "remove other members first" -> "remove other members first."
     "invite expired or already used" -> "invite expired. ask for a new one."
+    GMAIL_FAILED -> "couldn't confirm a gmail address. use an email code."
     "list full" -> "this list is full. it has 50 members."
     "invalid invitation" -> "that invite isn't valid. ask for a new one."
     "invalid or expired sign-in link or code" -> "wrong or expired code. try again or resend."
@@ -203,7 +204,7 @@ internal fun ListSheet(
     activeOpen: Int,
     onDismiss: () -> Unit,
     onPick: (ListSummary) -> Unit,
-    onReviewInvite: (String) -> Unit,
+    onReviewInvite: () -> Unit,
     onCreate: (name: String, temporary: Boolean) -> Unit
 ) {
     val household = app.household
@@ -264,10 +265,7 @@ internal fun ListSheet(
             }
 
             if (household.configured && household.invite.isNotBlank()) {
-                TextButton(enabled = !household.busy, onClick = {
-                    val invite = household.invite
-                    close { onReviewInvite(invite) }
-                }) { Text("> invited to a list · review", color = notice) }
+                TextButton(enabled = !household.busy, onClick = { close(onReviewInvite) }) { Text("> invited to a list · review", color = notice) }
             }
 
             lists.forEach { entry ->
@@ -297,9 +295,17 @@ internal fun ListSheet(
             }
 
             if (active.id != null && ownsActive && !showCreate) {
-                NoticeButton("invite", !household.busy, Modifier.fillMaxWidth()) { household.run("invite") }
+                NoticeButton("invite", !household.busy, Modifier.fillMaxWidth()) {
+                    val name = app.inviteName
+                    if (name == null) confirm = "name" else household.invite(name)
+                }
                 Note("anyone with the link can see this list and add to it until you turn it off. if they join, they also see its home and history.", quiet = true)
-                if (household.linkOn) TextButton(enabled = !household.busy, onClick = { confirm = "link" }) { Text("> turn off link") }
+                if (household.linkOn) {
+                    TextButton(enabled = !household.busy, onClick = { confirm = "rename" }) {
+                        Text("> your name · " + app.inviteName.orEmpty().ifEmpty { "not shown" })
+                    }
+                    TextButton(enabled = !household.busy, onClick = { confirm = "link" }) { Text("> turn off link") }
+                }
             }
             if (household.configured) {
                 if (showCreate) {
@@ -323,7 +329,7 @@ internal fun ListSheet(
                     }
                 } else {
                     TextButton(enabled = !household.busy, onClick = { showCreate = true }) { Text("> new list") }
-                    JoinCodeEntry(enabled = !household.busy, onReview = { close { onReviewInvite(it) } })
+                    JoinCodeEntry(enabled = !household.busy, onReview = { close { household.offer(it) } })
                 }
             }
             if (!showCreate) {
@@ -352,7 +358,10 @@ internal fun ListSheet(
         )
     }
 
-    if (confirm == "link") AppDialog(
+    if (confirm == "name" || confirm == "rename") InviteNameDialog(app.inviteName, confirm == "name", { confirm = "" }) {
+        if (confirm == "name") household.invite(it) else household.renameInvites(it)
+        confirm = ""
+    } else if (confirm == "link") AppDialog(
         onDismissRequest = { confirm = "" },
         title = { Text("turn off link?") },
         text = { Text("this link stops working for good. members stay, and you can make a new link.") },
@@ -518,36 +527,4 @@ internal fun ListAlerts(app: GroceryActivity, list: String) {
             )
         }
     }
-}
-
-@Composable
-internal fun InviteDialog(
-    code: String,
-    signedIn: Boolean,
-    configured: Boolean,
-    busy: Boolean,
-    onConfirm: () -> Unit,
-    onLater: () -> Unit,
-    onDismissInvite: () -> Unit
-) {
-    AppDialog(
-        onDismissRequest = onLater,
-        title = { Text("join list?") },
-        text = {
-            Text(if (!configured) "sharing isn't available in this version."
-                else "$SERVER_READS your personal list stays private." + if (signedIn) "" else " you'll sign in first.")
-        },
-        confirmButton = {
-            TextButton(
-                enabled = configured && !busy && code.isNotBlank(),
-                onClick = onConfirm
-            ) { Text(if (busy) "working…" else if (signedIn) "join" else "sign in") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(enabled = !busy, onClick = onLater) { Text("not now") }
-                TextButton(enabled = !busy, onClick = onDismissInvite) { Text("decline", color = muted) }
-            }
-        }
-    )
 }
