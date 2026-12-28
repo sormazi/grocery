@@ -20,8 +20,10 @@ private fun houseCall(command: String, house: String?, after: Long = 0, ops: JSO
 
 private fun HouseholdState.content() = JSONObject()
     .put("rows", JSONArray(list.map { it.json().put("action", "add").put("source", "restore") }))
-    .put("stock", JSONArray(stock.values.map { it.json() }))
-    .put("sales", JSONArray(sales.values.map { JSONObject().put("row", it.row).put("time", it.time).put("stock", it.stock).put("trip", it.trip) }))
+    // Copied from a personal list, and still not a reason to suggest them after a restore.
+    .put("stock", JSONArray(stock.values.map { it.json().apply { if (it.id in copied) put("copied", true) } }))
+    .put("sales", JSONArray(sales.map { (key, it) -> JSONObject().put("row", it.row).put("time", it.time).put("stock", it.stock).put("trip", it.trip)
+        .apply { if (key in copiedSales) put("copied", true) } }))
 
 private class Entry(val op: JSONObject, val actor: String?)
 

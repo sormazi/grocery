@@ -322,6 +322,21 @@ class CloudBackupTest {
         assertEquals(listOf("home"), savedLists().map(ListCopy::name))
     }
 
+    @Test fun whatWasCopiedFromAPersonalListIsStillMarkedAfterARestore() {
+        party()
+        val milk = Stock("h1", "milk", "kitchen", "low")
+        val sale = JSONObject().put("row", "r1").put("time", 5).put("stock", "h1").put("trip", "t1")
+        cloud.changes["l1"]!! += operation("import").put("stock", JSONArray().put(milk.json())).put("sales", JSONArray().put(sale))
+        cloud.changes["l1"]!! += listOperation(listOf(Change(Item("cake", true, "id-cake"), "check", "typed")))
+        cloud.changes["l1"]!! += operation("buy").put("rows", JSONArray().put(Item("cake", true, "id-cake").json()))
+        signIn(); CloudBackup.turnOn(context, null)
+        save()
+        val again = HouseholdState().apply { apply(JSONObject(savedLists().single().data).put("kind", "list").put("id", "new").put("time", 9), "me") }
+        assertEquals(2, again.stock.size)
+        assertEquals("not what was bought in the list itself", setOf("h1"), again.copied)
+        assertEquals(setOf("t1:h1"), again.copiedSales)
+    }
+
     @Test fun aRefusedListKeepsWhatThisPhoneHas() {
         party()
         signIn(); CloudBackup.turnOn(context, null)
