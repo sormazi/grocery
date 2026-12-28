@@ -485,7 +485,7 @@ class GroceryActivity : ComponentActivity() {
         if (new!=null) {
             val patch=JSONObject()
             if (old.name!=new.name) patch.put("name",new.name)
-            if (old.room!=new.room) patch.put("room",new.room)
+            if (old.room!=new.room) patch.putRoom(new.room)
             if (old.level!=new.level) patch.put("level",new.level)
             edit.put("patch",patch)
         }

@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,6 +55,36 @@ class HouseTest {
         repeat(2) { state.apply(put, "a") }
         assertEquals(listOf(tea), state.stock.values.toList())
         assertEquals(listOf(back), state.list)
+    }
+
+    /** A phone that only knows the first four rooms drops an item in any other room from its screen. */
+    @Test fun olderPhonesGetARoomTheyKnow() {
+        val first = setOf("kitchen", "bathroom", "cleaning", "other")
+        for (room in rooms) {
+            val row = Stock("s", "thing", room, "have").json()
+            assertTrue(room, row.getString("room") in first)
+            val state = HouseholdState()
+            state.apply(listOperation(emptyList()).put("stock", JSONArray().put(row)), "a")
+            assertEquals(room, state.stock.values.single().room)
+
+            val patch = JSONObject().putRoom(room)
+            assertTrue(room, patch.getString("room") in first)
+            state.apply(operation("stock").put("stock", "s").put("patch", patch), "a")
+            assertEquals(room, state.stock.values.single().room)
+        }
+    }
+
+    @Test fun roomsFromOtherVersionsAreUnderstood() {
+        fun shared(name: String, room: String) = HouseholdState().also {
+            val row = JSONObject().put("name", name).put("id", "s").put("room", room).put("level", "have")
+            it.apply(listOperation(emptyList()).put("stock", JSONArray().put(row)), "a")
+        }
+        assertEquals("an older guess is sorted again", "medicine", shared("ibuprofen", "bathroom").stock.values.single().room)
+        assertEquals("anything else was chosen", "cleaning", shared("ibuprofen", "cleaning").stock.values.single().room)
+        assertEquals("a room this version lacks", "other", shared("ibuprofen", "garage").stock.values.single().room)
+        val state = shared("ibuprofen", "bathroom")
+        state.apply(operation("stock").put("stock", "s").put("patch", JSONObject().put("room", "bathroom")), "a")
+        assertEquals("set by hand on an older phone", "bathroom", state.stock.values.single().room)
     }
 
     @Test fun imports() {

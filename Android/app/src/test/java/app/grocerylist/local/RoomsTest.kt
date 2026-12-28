@@ -19,9 +19,25 @@ class RoomsTest {
         "bathroom" to """
             shampoo; kids shampoo; coconut oil shampoo; honey almond body wash; toothpaste; tooth paste; mint toothpaste; colgate; crest whitening strips; electric toothbrush heads
             toilet paper; toiletpaper; tp; charmin; hand soap; lavender hand soap; bar soap; dove soap; mouthwash; listerine; dental floss; q-tips; cotton balls; cotton swabs
-            deodorant; old spice; razor blades; shaving cream; aftershave; face wash; cerave moisturizer; hand cream; body butter; shea butter lotion; lip balm; chapstick; sunscreen
-            tampons; pads; tissues; kleenex; band-aids; advil; ibuprofen; vitamin c; cough drops; contact solution; nail polish remover; makeup wipes; baby wipes; diapers
-            shower curtain; bath towels; loofah; epsom salt; hair ties; hair spray; dry shampoo; face masks; conditioner; micellar water; rubbing alcohol; tea tree oil
+            deodorant; old spice; razor blades; shaving cream; tampons; pads; tissues; kleenex; shower curtain; bath towels; loofah; dry shampoo; conditioner; shampoo for dry hair
+        """,
+        "self-care" to """
+            face wash; cerave moisturizer; hand cream; body butter; shea butter lotion; lip balm; chapstick; sunscreen; nail polish remover; makeup wipes; mascara; foundation
+            hair ties; hair spray; hair dye; face masks; sheet masks; micellar water; tea tree oil; epsom salt; bath bombs; vitamin c serum; retinol; perfume; aftershave; nail file; body lotion
+        """,
+        "medicine" to """
+            advil; ibuprofen; children's tylenol; vitamin c; vitamin d3 gummies; multivitamins; cough drops; cough syrup; contact solution; eye drops; band-aids; neosporin; rubbing alcohol
+            allergy pills; claritin; antacids; tums; pepto bismol; melatonin; fish oil; probiotics; prescription; thermometer; hydrocortisone cream; calamine lotion; surgical masks; heating pad
+        """,
+        "baby" to """
+            diapers; size 3 diapers; pampers; huggies; baby wipes; diaper cream; baby shampoo; baby lotion; baby powder; baby food; baby formula; similac; pacifiers; baby bottles; sippy cup; nursing pads
+        """,
+        "pets" to """
+            dog food; cat food; cat litter; dog shampoo; chicken dog treats; bird seed; fish food; puppy pads; purina; flea collar; cat toys
+        """,
+        "household" to """
+            aa batteries; light bulbs; candles; vanilla candle; duct tape; extension cord; screws; air filter; motor oil; charcoal; lighter; matches; wd-40; super glue; potting soil; flowers; ant traps; bug spray
+            printer paper; pens; notebook; stamps; envelopes
         """,
         "cleaning" to """
             dish soap; dishsoap; lemon dish soap; dawn; dishwasher pods; dishwasher detergent; cascade pods; laundry detergent; tide pods; laundry soap; fabric softener; dryer sheets
@@ -30,9 +46,8 @@ class RoomsTest {
             rubber gloves; vacuum bags; febreze; air freshener; stain remover; oxiclean; orange scented floor cleaner; lint roller; microfiber cloths; furniture polish
         """,
         "other" to """
-            aa batteries; light bulbs; dog food; cat food; cat litter; dog shampoo; chicken dog treats; bird seed; birthday card; gift wrap; stamps; phone charger; usb c cable
-            candles; flowers; potting soil; printer paper; pens; duct tape; extension cord; screws; socks; air filter; motor oil; charcoal; lighter; wd-40; notebook
-            asdfgh; 12; ???
+            birthday card; gift wrap; phone charger; usb c cable; socks; balloons; umbrella
+            12; ???; x9
         """
     )
 
@@ -50,10 +65,10 @@ class RoomsTest {
         "bow tie pasta" to "kitchen", "honeycomb cereal" to "kitchen", "veggie dogs" to "kitchen", "blush wine" to "kitchen",
         "pad see ew noodles" to "kitchen", "black eyed peas" to "kitchen", "rib eye steak" to "kitchen", "bucket of fried chicken" to "kitchen",
         "plant based milk" to "kitchen", "lemon lime soda" to "kitchen", "rose wine" to "kitchen", "kitchen cleaner" to "cleaning",
-        "lemon lysol wipes" to "cleaning", "vinegar floor cleaner" to "cleaning", "apple scented hand soap" to "bathroom",
-        "oatmeal body lotion" to "bathroom", "charcoal toothpaste" to "bathroom", "strawberry lip gloss" to "bathroom",
-        "peanut butter dog biscuits" to "other", "salmon cat food" to "other", "vanilla candle" to "other", "apple watch band" to "other",
-        "tomato plant" to "other", "tissue paper" to "other", "starbucks gift card" to "other", "chicken wire" to "other"
+        "lemon lysol wipes" to "cleaning", "vinegar floor cleaner" to "cleaning", "baby spinach" to "kitchen", "baby carrots" to "kitchen", "baby bok choy" to "kitchen", "apple scented hand soap" to "bathroom",
+        "oatmeal body lotion" to "self-care", "charcoal toothpaste" to "bathroom", "strawberry lip gloss" to "self-care",
+        "peanut butter dog biscuits" to "pets", "salmon cat food" to "pets", "vanilla candle" to "household", "apple watch band" to "other",
+        "tomato plant" to "household", "tissue paper" to "other", "starbucks gift card" to "other", "chicken wire" to "household"
     ).forEach { (typed, room) -> assertEquals(typed, room, roomFor(typed)) }
 
     @Test fun slipsAndPluralsStillMatch() = mapOf(
@@ -63,7 +78,29 @@ class RoomsTest {
 
     /** A near miss of an unrelated word is worse than admitting the item is unknown. */
     @Test fun unknownWordsAreNotForcedIntoARoom() =
-        listOf("passport", "lamp", "table", "cable", "hammer", "book", "mouse", "bike pump", "tent", "curtains", "").forEach {
+        listOf("passport", "table", "cable", "book", "mouse", "bike pump", "tent", "").forEach {
             assertEquals(it, "other", roomFor(it))
         }
+
+    /** Nobody can list every product. Unknown names are mostly foods and brands of food, unless they end in an everyday word. */
+    @Test fun neverSeenNamesGetASensibleRoom() = mapOf(
+        "zorblax" to "kitchen", "takoyaki" to "kitchen", "maman gouda bites" to "kitchen", "zorblax 12" to "kitchen", "zorblax, extra large" to "kitchen", "table for two" to "other",
+        "zorblax table" to "other", "big tent" to "other", "zorblax shampoo" to "bathroom", "zorblax for dogs" to "pets"
+    ).forEach { (typed, room) -> assertEquals(typed, room, roomFor(typed)) }
+
+    @Test fun roomsPeopleChooseTeachTheRest() {
+        val learned = mapOf("zorblax" to "medicine", "oat milk" to "other", "oat milk powder" to "baby", "big table" to "household", "soap" to "household")
+        mapOf(
+            "zorblax" to "medicine", "Oat  Milks" to "other", "zorblax 200mg" to "medicine", "vanilla oat milk" to "other",
+            "organic oat milk powder" to "baby", "zorblax shampoo" to "bathroom", "small table" to "household",
+            "big mouse" to "other", "dish soap" to "cleaning", "milk" to "kitchen"
+        ).forEach { (typed, room) -> assertEquals(typed, room, roomFor(typed, learned)) }
+        assertEquals("the latest choice counts", "pets", roomFor("small zorblax", mapOf("zorblax bar" to "baby", "zorblax" to "pets")))
+    }
+
+    /** Only guesses of the last release may move, so they have to be reproduced exactly. */
+    @Test fun theLastReleaseIsRemembered() = mapOf(
+        "ibuprofen" to "bathroom", "baby food" to "kitchen", "diapers" to "bathroom", "dog food" to "other", "aa batteries" to "other",
+        "candles" to "other", "milk" to "kitchen", "bleach" to "cleaning", "zorblax" to "other", "lip balm" to "bathroom", "shampooo" to "bathroom"
+    ).forEach { (typed, room) -> assertEquals(typed, room, roomBefore(typed)) }
 }

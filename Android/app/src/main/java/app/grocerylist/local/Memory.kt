@@ -7,6 +7,9 @@ import java.util.concurrent.Executors
 
 internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
 
+/** Raise when [roomFor] changes enough to sort existing items again. [roomBefore] must then give the guesses of the release before. */
+private const val SORTED = 2
+
 internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
@@ -39,13 +42,19 @@ internal class Memory(private val context: Context, private val file:String = ac
     }
 
     override fun onOpen(db: SQLiteDatabase) {
-        if (file != "memory.db") return
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
-        if (prefs.contains("items")) prefs.edit().remove("items").apply()
-        // Once only: after this, every room is either today's guess or someone's choice.
-        if (!db.isReadOnly && prefs.getInt("sorted", 0) < 1) {
-            runCatching(db::sortAgain).onSuccess { prefs.edit().putInt("sorted", 1).apply() }
-        }
+        val personal = file == "memory.db"
+        if (personal && prefs.contains("items")) prefs.edit().remove("items").apply()
+        // Once for each release that sorts differently: after this, every room is either today's guess or someone's choice.
+        val key = if (personal) "sorted" else "sorted:$file"
+        val version = prefs.getInt(key, 0)
+        if (db.isReadOnly || version >= SORTED) return
+        runCatching {
+            if (personal) db.sortAgain(version) else {
+                db.beginTransaction()
+                try { db.rebuild(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+            }
+        }.onSuccess { prefs.edit().putInt(key, SORTED).apply() }
     }
 
     fun suggestions(open: Set<String>, now: Long, started: Long): List<Nudge> {

@@ -33,3 +33,7 @@ Places data from [Overture Maps Foundation](https://overturemaps.org), including
 The phone keeps store IDs and coordinates only, and erases the coordinates before 30 days, which Google requires. Names are looked up on arrival, shown with the provider's credit and not saved.
 
 Tests: `node stores/worker.test.mjs` and `python3 stores/overture_test.py`
+
+## Category word lists
+
+Items are sorted on the phone, without a server. `Rooms.kt` holds the products. `Android/app/src/main/resources/ordinary.txt` holds everyday words that are not food, stemmed like `stem` in `Rooms.kt`. It was derived from the [GloVe](https://nlp.stanford.edu/projects/glove/) word vectors (Public Domain Dedication and License 1.0).

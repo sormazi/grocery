@@ -47,7 +47,7 @@ class ChatTest {
 
     @Test fun homeLeavesTalkOutUnlessSomeoneSortedIt() {
         fun stock(name: String, room: String = roomFor(name), level: String = "have") = Stock(name, name, room, level)
-        val home = listOf(stock("milk"), stock("lol"), stock("omg", room = "kitchen"), stock("thanks", level = "low"))
+        val home = listOf(stock("milk"), stock("lol"), stock("omg", room = "cleaning"), stock("thanks", level = "low"))
         assertEquals(listOf("milk", "omg", "thanks"), home.withoutChat().map { it.name })
     }
 
