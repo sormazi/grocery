@@ -139,6 +139,36 @@ class MotionTest {
         assertEquals(3, app.items.size)
     }
 
+    @Test fun openingPurchasedAtTheEndOfALongListShowsWhatIsInIt() {
+        listOf("milk", "eggs").forEach { screen.onNodeWithContentDescription("Check $it").performClick() }
+        app.runOnUiThread { (1..14).forEach { app.add("thing $it") } }
+        until { !app.inventoryBusy && app.items.size == 17 }
+        screen.waitForIdle()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("> purchased (2)"))
+        screen.onNodeWithText("> purchased (2)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("v purchased (2)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Uncheck milk").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Uncheck eggs").assertIsDisplayed()
+        screen.onNodeWithText("v purchased (2)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("> purchased (2)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertDoesNotExist()
+    }
+
+    @Test fun openingManyPurchasedStopsWithTheirHeadingAtTheTop() {
+        app.runOnUiThread { (1..20).forEach { app.add("thing $it") }; app.items.filter { it.name.startsWith("thing") }.forEach(app::toggle) }
+        until { !app.inventoryBusy && app.items.count { it.done } == 20 }
+        screen.waitForIdle()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("> purchased (20)"))
+        screen.onNodeWithText("> purchased (20)").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("v purchased (20)").assertIsDisplayed()
+        screen.onNodeWithText("confirm purchases").assertIsDisplayed()
+        screen.onNodeWithText("tea").assertIsNotDisplayed()
+    }
+
     @Test fun typingIsWithinReachOfAThumb() {
         assertTrue(screen.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top > top("tea"))
         screen.onNodeWithContentDescription("Add item").assertIsNotEnabled()
