@@ -50,13 +50,14 @@ internal class Memory(private val context: Context, private val file:String = ac
 
     fun suggestions(open: Set<String>, now: Long, started: Long): List<Nudge> {
         val history = mutableMapOf<String, Pattern>()
+        val home = readableDatabase.inventory().withoutChat().map(Stock::name).toSet()
         readableDatabase.rawQuery("""SELECT s.name,e.action,e.at_ms FROM events e JOIN stock s ON e.stock_id=s.id
             WHERE e.action='purchase'
             UNION ALL SELECT name,action,at_ms FROM events WHERE action IN ('dismiss','undo','accept','shown')
             ORDER BY at_ms""", null).use { rows ->
             while (rows.moveToNext()) {
                 val name = rows.getString(0)
-                if (name in open) continue
+                if (name in open || name !in home) continue
                 val pattern = history.getOrPut(name) { Pattern() }
                 val time = rows.getLong(2)
                 when (rows.getString(1)) {
