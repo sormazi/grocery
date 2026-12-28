@@ -78,4 +78,54 @@ class ChatTest {
             Fixture.reset()
         }
     }
+
+    /** What someone copied over from their personal list says nothing about what this list needs. */
+    @Test fun copiedPersonalItemsAreNotSuggestedInASharedList() {
+        val shared = "shared-u-date.db"
+        Fixture.reset()
+        try {
+            weekly("memory.db", "oats", "coffee")
+            val copy = Memory(Fixture.context, "memory.db").use {
+                it.writableDatabase.putStock(Stock("crisp", "laogangma chilli crisp", "kitchen", "low"))
+                it.writableDatabase.exportPersonal()
+            }
+            fun low() = Memory(Fixture.context, shared).use { memory ->
+                val db = memory.writableDatabase
+                lowItems(memory.suggestions(emptySet(), System.currentTimeMillis(), 0), db.inventory().filterNot { it.id in db.copied().stock }, emptyList())
+                    .map(LowItem::name).toSet()
+            }
+            fun happens(op: org.json.JSONObject) = Memory(Fixture.context, shared).use { it.writableDatabase.run { enqueue(op); rebuild() } }
+            happens(copy)
+            Memory(Fixture.context, shared).use { assertEquals("still in home", 3, it.readableDatabase.inventory().size) }
+            assertEquals(emptySet<String>(), low())
+
+            happens(operation("stock").put("stock", "crisp").put("patch", org.json.JSONObject().put("room", "other")))
+            assertEquals("sorting it is not asking for it", emptySet<String>(), low())
+            val crisp = Item("laogangma chilli crisp", true)
+            happens(listOperation(listOf(Change(crisp, "add", "typed"))))
+            val trip = operation("buy").put("rows", org.json.JSONArray().put(crisp.json()))
+            happens(trip)
+            happens(operation("undo").put("trip", trip.getString("id")))
+            assertEquals("an undone purchase changes nothing", emptySet<String>(), low())
+            happens(operation("stock").put("stock", "crisp").put("patch", org.json.JSONObject().put("level", "out")))
+            assertEquals("marked in this list", setOf("laogangma chilli crisp"), low())
+
+            for (week in 5 downTo 1) {
+                val milk = Item("milk", true)
+                val at = System.currentTimeMillis() - week * 7 * 86_400_000L - 3_600_000
+                happens(listOperation(listOf(Change(milk, "add", "typed"))).put("time", at - 1))
+                happens(operation("buy").put("time", at).put("rows", org.json.JSONArray().put(milk.json())))
+            }
+            assertEquals("bought in this list", setOf("milk", "laogangma chilli crisp"), low())
+        } finally {
+            Fixture.context.deleteDatabase(shared)
+            Fixture.reset()
+        }
+    }
+
+    @Test fun aRealChatIsRecognised() {
+        val talk = lines("""so cool!!!; it will categorize in self care; so when you add skin care; i added automatic categorization; yess also think of more things
+            adding indicators is great idea; i'm free sunday; so that it says m and a on our correspodning additions; ill add indicators of who added what in the next update""")
+        assertEquals("", (talk - chatIn(talk + "milk")).joinToString("\n"))
+    }
 }

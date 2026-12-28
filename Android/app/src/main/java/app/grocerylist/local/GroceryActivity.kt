@@ -363,6 +363,9 @@ class GroceryActivity : ComponentActivity() {
 
     internal var stock by mutableStateOf(emptyList<Stock>())
         private set
+    /** Ids of home items copied in from a personal list and not used in this one yet. */
+    internal var copied by mutableStateOf(emptySet<String>())
+        private set
     private var trip by mutableStateOf<Trip?>(null)
     internal val undoTrip get() = trip != null
     private var saveBusy by mutableStateOf(true)
@@ -401,7 +404,8 @@ class GroceryActivity : ComponentActivity() {
                         if (op!=null && file!="memory.db") db.enqueue(op)
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
-                    db.inventory() to if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started)
+                    val copied = db.copied()
+                    Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
                 }
             }
             val restored = if (result.isFailure) runCatching {
@@ -424,7 +428,7 @@ class GroceryActivity : ComponentActivity() {
                 if (op!=null && result.isSuccess && file==Memory.activeFile(this)) household.sync()
                 if (request == revision) {
                     saveBusy = false
-                    result.onSuccess { (home, due) -> stock = home; suggestions = due }
+                    result.onSuccess { (home, due, elsewhere) -> stock = home; suggestions = due; copied = elsewhere }
                 }
             }
         }
