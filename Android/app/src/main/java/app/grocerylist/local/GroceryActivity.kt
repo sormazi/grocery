@@ -258,7 +258,8 @@ class GroceryActivity : ComponentActivity() {
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
         Memory.queue.execute {
             val initial = data.items
-            guess(initial)
+            // Also on an empty list: reading the words for the first time takes longest, and shouldn't wait for the first item.
+            guess(initial + Item("milk"))
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 items = initial

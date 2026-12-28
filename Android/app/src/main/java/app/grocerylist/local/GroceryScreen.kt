@@ -461,11 +461,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(low.takeIf { offerRestock && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
-                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { app.moved }).takeIf { it.isNotEmpty() }) {
+                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                     // In a row of its own, so the buttons below never move aside for it.
-                    Appearing(app.undoLabel?.takeIf { next == null }, Modifier.align(Alignment.End)) {
+                    // While something is being typed, the list needs the room more.
+                    Appearing(app.undoLabel?.takeIf { next == null && draft.isEmpty() }, Modifier.align(Alignment.End)) {
                         TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
                     }
                     Appearing(Unit.takeIf { shopping }) {
