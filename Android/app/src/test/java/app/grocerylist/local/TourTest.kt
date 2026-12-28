@@ -47,9 +47,11 @@ class TourTest {
         val field = type.declaredFields.single { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == type }
         field.isAccessible = true
         field.set(null, null)
+        Fixture.offline()
     }
     @After fun clean() {
         close()
+        Fixture.online()
         Fixture.reset()
     }
     private fun close() {
