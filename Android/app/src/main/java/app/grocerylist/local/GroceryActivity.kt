@@ -439,8 +439,9 @@ class GroceryActivity : ComponentActivity() {
         trip = batch
         deleted = null
         removedStock = null
-        val count = items.count(Item::done)
-        moved = if (count == 1) "1 item moved home." else "$count items moved home."
+        val chat = chatIn(items.map { normalized(it.name) })
+        val count = items.count { it.done && normalized(it.name) !in chat }
+        moved = when (count) { 0 -> "cleared."; 1 -> "1 item moved home."; else -> "$count items moved home." }
         saveBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
@@ -752,7 +753,7 @@ class GroceryActivity : ComponentActivity() {
     internal fun discoverStores(area: String = "") {
         if (discovering) return
         discoveryResults = emptyList()
-        if (items.none { !it.done }) {
+        if (items.none { !it.done && !isChat(it.name) }) {
             discoveryMessage = "add an item first."
             return
         }
@@ -812,7 +813,7 @@ class GroceryActivity : ComponentActivity() {
 
     private fun loadDiscovery(lat: Double, lon: Double) {
         discoveryMessage = "finding stores…"
-        val snapshot = items
+        val snapshot = items.filterNot { isChat(it.name) }
         discoveryItemCount = snapshot.count { !it.done }
         Thread {
             val result = runCatching { findNearbyStores(lat, lon, snapshot) }

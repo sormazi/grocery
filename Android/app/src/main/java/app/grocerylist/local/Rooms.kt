@@ -470,6 +470,12 @@ private val describing by lazy { words("""
 """).map(::stem).toSet() }
 private fun telling(word: String) = word.length > 2 && word.none(Char::isDigit) && word !in describing
 
+internal fun nameWords(name: String) = words(name)
+/** Which word the first product we know starts at, or null. Spelling slips don't count. */
+internal fun productAt(name: String): Int? = words(name).let { all ->
+    all.indices.firstOrNull { start -> (1..minOf(LONGEST, all.size - start)).any { all.subList(start, start + it).key() in index } }
+}
+
 /** What releases up to 1.16 guessed. Only used to tell their guesses from rooms people chose. */
 private val first = listOf(
     "cleaning" to Regex("""\b(detergent|cleaner|bleach|sponges?|dish soap|laundry|trash bags?|paper towels?|wipes?)\b"""),

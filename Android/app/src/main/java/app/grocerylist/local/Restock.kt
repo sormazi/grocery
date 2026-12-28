@@ -145,7 +145,9 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (selected != null) selected = null else onClose() }
     val query = normalized(search)
-    val found = app.stock.filter { query in it.name }
+    val home = remember(app.stock) { app.stock.withoutChat() }
+    // Search looks through everything, so an item mistaken for chat can be found and sorted.
+    val found = if (query.isEmpty()) home else app.stock.filter { query in it.name }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
         PageHeader("home", onClose)
         if (app.stock.isEmpty() && app.removedHome == null) {
@@ -153,8 +155,8 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
             return@Column
         }
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().arrive(1), singleLine = true,
-            label = { Text("search ${app.stock.size} items") })
-        if (found.isEmpty() && query.isNotEmpty()) Text("nothing called \"$query\".", Modifier.padding(vertical = 16.dp))
+            label = { Text("search ${home.size} items") })
+        if (found.isEmpty()) Text(if (query.isEmpty()) "what you buy is kept here." else "nothing called \"$query\".", Modifier.padding(vertical = 16.dp))
         Appearing(app.removedHome, Modifier.arrive(2)) {
             TextButton(onClick = app::undoRemoveStock, enabled = !app.inventoryBusy) { Text("undo remove ${it.name}") }
         }

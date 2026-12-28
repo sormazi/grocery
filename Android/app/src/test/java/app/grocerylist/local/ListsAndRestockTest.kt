@@ -117,6 +117,23 @@ class ListsAndRestockTest {
         screen.onNodeWithText("on your list").assertIsDisplayed()
     }
 
+    @Test fun talkStaysOnTheListButOutOfHome() {
+        start()
+        app.runOnUiThread { app.add("lol, where are you?") }
+        until { app.items.size == 4 && !app.inventoryBusy }
+        screen.onNodeWithText("where are you?").assertIsDisplayed()
+        app.runOnUiThread { app.items.filter { it.name != "eggs" }.forEach(app::toggle) }
+        until { !app.inventoryBusy }
+        app.runOnUiThread { app.confirmPurchases() }
+        until { !app.inventoryBusy && app.stock.any { it.name == "milk" } }
+        assertEquals("1 item moved home.", app.moved)
+        screen.onNodeWithText("home").performClick()
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNodeWithText("lol").assertDoesNotExist()
+        screen.onNode(hasSetTextAction()).performTextInput("where")
+        screen.onNodeWithText("where are you?").assertIsDisplayed()
+    }
+
     @Test fun personalListCanBeRenamedAndKeepsItsItems() {
         start()
         screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()

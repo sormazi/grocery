@@ -171,7 +171,7 @@ internal class Sharing(
     private fun before(history: List<PastPurchase>) = prefs.getLong("since", 0).let { since -> history.filter { it.at < since } }
 
     private fun match(purchases: List<PastPurchase>) =
-        purchases.mapNotNull { buy -> products.match(buy.name)?.let { Triple(buy.trip, it, week(buy.at)) } }.distinct()
+        purchases.filterNot { isChat(it.name) }.mapNotNull { buy -> products.match(buy.name)?.let { Triple(buy.trip, it, week(buy.at)) } }.distinct()
 
     fun bought(trip: String, names: List<String>, now: Long = System.currentTimeMillis()) {
         if (on) add(names.map { PastPurchase(trip, it, now) }, now)
