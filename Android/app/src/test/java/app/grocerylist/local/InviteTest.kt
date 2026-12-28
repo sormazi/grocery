@@ -44,6 +44,7 @@ class InviteTest {
         Fixture.reset()
     }
     private fun start(link: String?) {
+        Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         val intent = Intent(Intent.ACTION_VIEW, link?.let(Uri::parse))
         controller = Robolectric.buildActivity(GroceryActivity::class.java, intent).setup()
         screen.waitUntil(20_000) {

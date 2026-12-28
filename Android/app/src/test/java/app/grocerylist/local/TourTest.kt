@@ -1,0 +1,356 @@
+package app.grocerylist.local
+
+import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.Manifest.permission.POST_NOTIFICATIONS
+import android.Manifest.permission.RECORD_AUDIO
+import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Permissions first, then the tutorial, then the list. The tutorial must describe the app as it is, so this does what
+ * every lesson says. When it fails after a change to a feature, change the lesson in Onboarding.kt, not only this test.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi", sdk = [34])
+class TourTest {
+    @get:Rule val screen = createEmptyComposeRule()
+    private var controller: ActivityController<GroceryActivity>? = null
+    private val app get() = controller!!.get()
+    private val ui get() = Fixture.context.getSharedPreferences("grocery_ui", 0)
+    private val phone get() = shadowOf(Fixture.context as android.app.Application)
+
+    /** The factory keeps the first Application of the process, which belongs to another test. */
+    @Before fun freshFactory() {
+        val type = ViewModelProvider.AndroidViewModelFactory::class.java
+        val field = type.declaredFields.single { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == type }
+        field.isAccessible = true
+        field.set(null, null)
+    }
+    @After fun clean() {
+        close()
+        Fixture.reset()
+    }
+    private fun close() {
+        controller?.pause()?.stop()?.destroy()
+        controller = null
+        Memory.queue.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+    private fun until(done: () -> Boolean) = screen.waitUntil(20_000) {
+        Memory.queue.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+        done()
+    }
+    private fun open(intent: Intent? = null, items: List<Item> = emptyList()) {
+        if (items.isNotEmpty()) Fixture.open { _, db -> db.saveList(items) }
+        controller = Robolectric.buildActivity(GroceryActivity::class.java, intent).setup()
+        until { !app.inventoryBusy }
+        screen.waitForIdle()
+    }
+    private fun allowAll() = phone.grantPermissions(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, ACCESS_BACKGROUND_LOCATION)
+    private fun tap(text: String) {
+        screen.onNodeWithText(text).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        screen.waitForIdle()
+    }
+    /** What Android reports once its prompts are answered. */
+    private fun answer(vararg allowed: String) {
+        val asked = shadowOf(app).lastRequestedPermission
+        assertNotNull("Android was not asked", asked)
+        phone.grantPermissions(*allowed)
+        app.runOnUiThread {
+            app.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions,
+                IntArray(asked.requestedPermissions.size) { if (asked.requestedPermissions[it] in allowed) 0 else -1 })
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        screen.waitForIdle()
+    }
+    private fun heading(step: Int, of: Int, lesson: Lesson, new: Boolean = false) =
+        screen.onNodeWithText((if (new) "new · " else "") + (if (of > 1) "$step/$of · " else "") + lesson.title).assertIsDisplayed()
+
+    // Permissions
+
+    @Test fun everythingIsAskedAtTheStartThenTheTutorialThenTheList() {
+        open()
+        screen.onNodeWithText("permissions").assertIsDisplayed()
+        screen.onNodeWithText("add an item", substring = true).assertDoesNotExist()
+        tap("continue")
+        val asked = shadowOf(app).lastRequestedPermission.requestedPermissions.toSet()
+        assertTrue(asked.containsAll(setOf(POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)))
+        assertEquals(BuildConfig.VOICE_URL.isNotEmpty(), RECORD_AUDIO in asked)
+        // Android refuses all of them if this one is asked along with the others.
+        assertFalse(ACCESS_BACKGROUND_LOCATION in asked)
+        answer(*asked.toTypedArray())
+        screen.onNodeWithText("even when the app is closed or not in use", substring = true).assertIsDisplayed()
+        tap("continue")
+        assertArrayEquals(arrayOf(ACCESS_BACKGROUND_LOCATION), shadowOf(app).lastRequestedPermission.requestedPermissions)
+        answer(ACCESS_BACKGROUND_LOCATION)
+        heading(1, Lesson.entries.size, Lesson.Add)
+    }
+
+    @Test fun turningEverythingDownStillLeadsToTheListAndIsNotAskedAgain() {
+        open()
+        tap("continue")
+        answer()
+        heading(1, Lesson.entries.size, Lesson.Add)
+        tap("skip")
+        screen.onNodeWithText("nothing here yet.").assertIsDisplayed()
+        close()
+        open()
+        screen.onNodeWithText("permissions").assertDoesNotExist()
+        screen.onNodeWithText("nothing here yet.").assertIsDisplayed()
+    }
+
+    @Test fun closingTheAppHalfwayComesBackToTheSameQuestion() {
+        open()
+        tap("continue")
+        answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+        close()
+        open()
+        screen.onNodeWithText("store alerts").assertIsDisplayed()
+        tap("not now")
+        heading(1, Lesson.entries.size, Lesson.Add)
+        // It was never finished, so it starts over.
+        tap("next")
+        close()
+        open()
+        heading(1, Lesson.entries.size, Lesson.Add)
+    }
+
+    // Who sees it
+
+    @Test fun someoneWithAListWhoNeverSawItSeesAllOfIt() {
+        allowAll()
+        Fixture.context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("walkthroughSeen", true).commit()
+        open(items = listOf(Item("milk")))
+        Lesson.entries.forEachIndexed { index, lesson ->
+            heading(index + 1, Lesson.entries.size, lesson)
+            tap(if (index == Lesson.entries.lastIndex) "done" else "next")
+        }
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        close()
+        open()
+        screen.onNodeWithText("1/${Lesson.entries.size}", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun anUpdateShowsOnlyWhatChanged() {
+        allowAll()
+        ui.edit().putStringSet("tourShown", Lesson.entries.map(Lesson::key).toSet() - Lesson.Stores.key + "stores: old words.").commit()
+        open(items = listOf(Item("milk")))
+        heading(1, 1, Lesson.Stores, new = true)
+        tap("done")
+        close()
+        open()
+        screen.onNodeWithText("new · stores").assertDoesNotExist()
+    }
+
+    @Test fun anAlertOpensTheListAndTheTutorialWaits() {
+        allowAll()
+        open(Intent(OPEN_ARRIVAL_LIST), listOf(Item("milk")))
+        screen.onNodeWithText("milk").assertIsDisplayed()
+        screen.onNodeWithText("skip").assertDoesNotExist()
+        close()
+        open()
+        heading(1, Lesson.entries.size, Lesson.Add)
+    }
+
+    /** Closing it used to crash: the list read the step it was on after there was none. */
+    @Test fun itClosesFromEveryStep() {
+        allowAll()
+        listOf(emptyList(), listOf(Item("milk"))).forEach { items ->
+            Lesson.entries.indices.forEach { step ->
+                ui.edit().clear().commit()
+                open(items = items)
+                repeat(step) { tap("next") }
+                tap(if (step == Lesson.entries.lastIndex) "done" else "skip")
+                screen.onNodeWithText("${step + 1}/", substring = true).assertDoesNotExist()
+                screen.onNode(hasSetTextAction()).assertIsDisplayed()
+                close()
+            }
+            // The phone's own back on the first step.
+            ui.edit().clear().commit()
+            open()
+            app.runOnUiThread { app.onBackPressedDispatcher.onBackPressed() }
+            screen.waitForIdle()
+            screen.onNodeWithText("skip").assertDoesNotExist()
+            assertFalse(app.isFinishing)
+            close()
+        }
+    }
+
+    /** About what is left of a 320 dp phone above its keyboard. */
+    @Test @Config(qualifiers = "w320dp-h320dp-mdpi", fontScale = 1.5f)
+    fun theBoxStaysInViewWhileTypingOnASmallScreen() {
+        allowAll()
+        ui.edit().onboarded().commit()
+        open()
+        screen.onNodeWithText("used grocery before?").assertExists()
+        screen.onNode(hasSetTextAction()).performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        val box = screen.onNode(hasSetTextAction()).fetchSemanticsNode()
+        assertTrue("${box.boundsInRoot}", box.positionInRoot.y + box.size.height <= screen.onRoot().fetchSemanticsNode().size.height)
+    }
+
+    @Test fun anInviteWaitsForTheSetupAndTheTutorial() {
+        open(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("grocerylist://join/36b3e1ae-0229-4139-911d-65b1d4c43555")))
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+        tap("continue")
+        answer()
+        heading(1, Lesson.entries.size, Lesson.Add)
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+        tap("skip")
+        screen.onNodeWithText("join list?").assertIsDisplayed()
+    }
+
+    // Whether it is still true
+
+    private fun ready(vararg items: Item) {
+        allowAll()
+        ui.edit().onboarded().commit()
+        open(items = items.toList())
+    }
+
+    @Test fun everyLessonPointsAtItsFeature() {
+        ready(Item("milk"))
+        val whole = screen.onRoot().fetchSemanticsNode().boundsInRoot
+        Lesson.entries.forEach { lesson ->
+            val node = screen.onNodeWithTag(lesson.name, useUnmergedTree = true).fetchSemanticsNode("nothing to point at: $lesson")
+            val spot = node.boundsInRoot
+            assertTrue("$lesson is off the screen: $spot", spot.width > 0 && spot.height > 0 &&
+                spot.top >= whole.top && spot.bottom <= whole.bottom && spot.left >= whole.left && spot.right <= whole.right)
+            lesson.sign?.let { assertTrue("$lesson: no \"$it\" there", words(node).any { word -> it in word }) }
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h480dp-mdpi", fontScale = 1.5f)
+    fun everyLessonCanBeReadAndPassedOnASmallScreenWithLargeText() {
+        allowAll()
+        open()
+        Lesson.entries.forEachIndexed { index, lesson ->
+            heading(index + 1, Lesson.entries.size, lesson)
+            val button = if (index == Lesson.entries.lastIndex) "done" else "next"
+            screen.onNodeWithText(button).assertIsDisplayed()
+            tap(button)
+        }
+        screen.onNodeWithText("nothing here yet.").assertExists()
+    }
+
+    /** A new lesson doesn't compile here until someone says how to check it. */
+    @Test fun theAppDoesWhatEachLessonSays() = Lesson.entries.forEach { lesson ->
+        close()
+        Fixture.reset()
+        ready(Item("milk"))
+        when (lesson) {
+            Lesson.Add -> {
+                screen.onNode(hasSetTextAction()).performTextInput("bread")
+                screen.onNodeWithContentDescription("Add item").performClick()
+                until { app.items.any { it.name == "bread" } }
+                screen.onNode(hasSetTextAction()).performTextInput("- rice\n- tea")
+                until { app.items.map { it.name }.containsAll(listOf("rice", "tea")) }
+            }
+            Lesson.Speak -> screen.onNodeWithContentDescription("Dictate items").assertHasClickAction().assertTextEquals("mic")
+            Lesson.Check -> {
+                screen.onNodeWithContentDescription("Check milk").performClick()
+                until { app.items.single().done }
+                tap("> purchased (1)")
+                screen.onNodeWithText("confirm purchases").assertHasClickAction()
+            }
+            Lesson.Lists -> {
+                screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()
+                screen.onNodeWithText("personal", substring = true).assertExists()
+                // Creating and joining need the shared list server, which test builds may not have.
+                if (app.household.configured) listOf("new list", "join with code").forEach {
+                    screen.onNodeWithText(it, substring = true).assertExists()
+                }
+            }
+            Lesson.Home -> {
+                screen.onNodeWithContentDescription("Check milk").performClick()
+                until { app.items.single().done }
+                app.runOnUiThread(app::confirmPurchases)
+                until { app.stock.isNotEmpty() }
+                tap("home")
+                screen.onAllNodesWithText("milk", substring = true).onFirst().assertExists()
+            }
+            Lesson.Restock -> {
+                val now = System.currentTimeMillis()
+                Fixture.open { _, db ->
+                    db.putStock(Stock("s1", "coffee", "kitchen", "have"))
+                    listOf(61, 49, 37, 25, 13).forEachIndexed { n, days ->
+                        db.execSQL("""INSERT INTO events(item_id,name,action,source,at_ms,trip_id,stock_id,value)
+                            VALUES(?,'coffee','purchase','manual',?,?,'s1','have')""", arrayOf<Any>("c$n", now - days * 86_400_000L, "t$n"))
+                    }
+                }
+                close()
+                open()
+                until { app.suggestions.isNotEmpty() }
+                screen.onNodeWithContentDescription("restock card", substring = true).assertExists()
+            }
+            Lesson.Stores -> {
+                tap("stores")
+                screen.onNodeWithText("save a store to get your list when you arrive.").assertExists()
+                screen.onNodeWithText("> add by address").assertHasClickAction()
+            }
+            Lesson.Settings -> {
+                tap("settings")
+                screen.onNode(hasText("> sign in") or hasText("> account")).assertHasClickAction()
+                screen.onNodeWithText("> backup", substring = true).assertHasClickAction()
+                tap("> how to use")
+                heading(1, Lesson.entries.size, Lesson.Add)
+            }
+        }
+    }
+
+    /**
+     * Every control on the main pages, and whether the tutorial covers it. A new one fails here on purpose: give it a
+     * lesson, or change one, then add it below. If it needs neither, adding it below is the decision.
+     */
+    @Test fun aNewControlNeedsADecisionAboutTheTutorial() {
+        ready(Item("milk"))
+        fun check(page: String, vararg known: String) {
+            val names = screen.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { words(it).first() }
+            assertTrue("$page has no controls", names.isNotEmpty())
+            assertEquals("new on $page", emptyList<String>(), names.filterNot { name -> known.any { name.startsWith(it) } })
+        }
+        // The first two are the header, which says the list's name, and the box to type in.
+        check("the list", "personal", "add an item", "Check milk", "milk", "Delete milk", "Add item", "Dictate items", "stores", "home", "settings",
+            // One-line offers above the list.
+            "set up", "Dismiss")
+        tap("settings")
+        check("settings", "back", "> sign in", "> account", "> backup", "> purchase sharing", "> how to use", "> erase history")
+        tap("back")
+        tap("stores")
+        tap("> alert settings")
+        check("stores", "back", "> find nearby", "> add by address", "v alert settings", "> alert sound", "> do not disturb", "nearby stores")
+        screen.onNodeWithText("test alert", substring = true).assertDoesNotExist()
+    }
+
+    private fun words(node: SemanticsNode): List<String> {
+        val own = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text?.takeIf(String::isNotBlank))
+        return own + node.children.flatMap(::words)
+    }
+}
