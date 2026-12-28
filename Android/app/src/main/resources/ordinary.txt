@@ -3377,6 +3377,7 @@ checkpoint
 checkup
 chee
 cheek
+cheer
 cheered
 cheerful
 cheering
@@ -16754,6 +16755,7 @@ savio
 savior
 saviour
 savvy
+saw
 sawyer
 sax
 saxo
@@ -17593,6 +17595,7 @@ sleazy
 sled
 sledge
 sleek
+sleep
 sleeper
 sleeping
 sleepless
@@ -19780,6 +19783,7 @@ twister
 twisting
 twitch
 twitter
+ty
 tycoon
 tying
 tyler

@@ -323,7 +323,7 @@ private val groups = listOf(
         +pumpkin puree, +bone broth, +better than bouillon, +knorr, +swanson broth, +pacific food, +imagine soup, +rao soup, +ramen noodle, +cup of noodles, +instant noodle, +top ramen, +neoguri, +chapagetti, +chapaghetti,
         +nongshim, +paldo, +mama noodle, +mi goreng, +lee kum kee, +lao gan, +lky, +pearl river bridge, +san j, +mae ploy, +thai kitchen, +chaokoh, +aroy d, +golden mountain, +squid brand, +red boat, +three crabs, +maesri,
         +ottogi, +chungjungone, +cj bibigo, +bibigo, +pulmuone, +sempio, +glico, +calbee, +meiji, +morinaga, +ito en, +s and b curry, +golden curry, +vermont curry, +java curry, +tbsp, +teaspoon, +tablespoon, +lb, +lbs, +oz,
-        +ounce, +gallon, +dozen, +pint, +quart, +kilo, +kg, +gram, +bunch, +bushel, +carton of, +six pack, +6 pack, +bagged, +canister of, +jar, +mason jar, +tin, +can, +can of, +crock pot, +dutch oven, +roasting pan, +sheet pan,
+        +ounce, +gallon, +dozen, +pint, +quart, +kilo, +kg, +gram, +bunch, +bushel, +carton of, +six pack, +6 pack, +bagged, +canister of, +jar, +mason jar, +tin, +can of, +crock pot, +dutch oven, +roasting pan, +sheet pan,
         +pie dish, +pie plate, +casserole dish, +ramekin, +springform pan, +bundt pan, +loaf pan, +pizza stone, +pizza cutter, +griddle, +grill pan, +panini press, +waffle iron, +waffle maker, +bread maker, +stand mixer, +hand
         mixer, +immersion blender, +ninja blender, +vitamix, +nutribullet, +kitchenaid, +tefal, +pyrex, +corelle, +corningware, +rubbermaid container, +glad container, +glad press n seal, +press n seal, +reynolds wrap, +reynolds,
         +reynolds oven bag, +slow cooker liner, +oven bag, +butcher paper, +beeswax wrap, +stasher bag, +snack bag, +sandwich container, +bento box, +ice cube tray, +ice tray, +ice maker, +popsicle mold, +tumbler, +stanley cup,
@@ -341,24 +341,24 @@ private val groups = listOf(
         +origins, +fresh rose, +lush, +ponds, +burts, +benefit, +splat dye, +hawaiian
     """),
     Group("medicine", "bathroom", """
-        plaster, +remedy, +relief, +dose, +iu, +refill prescription, +pain, +fever, +sinus, +throat, +itching, +itch, +rash, +wound, +chewable, +ache, +sleep, +steroid, +potassium, +b12, +d3, +omega, +digestive enzyme, +enzymes,
+        plaster, +remedy, +relief, +dose, +iu, +refill prescription, +pain, +fever, +sinus, +throat, +itching, +itch, +rash, +wound, +chewable, +ache, +steroid, +potassium, +b12, +d3, +omega, +digestive enzyme, +enzymes,
         +now foods, +ritual vitamin, +thorne, +align, +azo, +diabetic, +diabetes, +cane, +walker, +knee, +ankle, +wrist, +splint, +sling, +compression
     """),
     Group("cleaning", "cleaning", """
-        +scrub, +stain, +solvent, +dust, +method, +grove, +bluing, +snuggle, +xtra, +era, +cheer, +shark vacuum, +vim, +ace detergent, +trash, +garbage, +glad
+        +scrub, +stain, +solvent, +dust, +method, +grove, +bluing, +snuggle, +xtra, +era, +shark vacuum, +vim, +ace detergent, +trash, +garbage, +glad
     """),
     Group("baby", "bathroom", """
         +newborn, +infant, +toddler, +maternity, +potty, +rattle, +avent, +spectra, +mustela, +frida, +nuk
     """),
     Group("household", "other", """
-        +stove, +fridge, +wall, +wood, +plank, +brick, +concrete, +tile, +magnet, +hook, +wire, +rope, +tool, +saw, +level, +clamp, +vise, +folder, +paper, +packaging, +packing, +sticker, +decal, +frame, +lantern, +torch, +led,
+        +stove, +fridge, +wall, +wood, +plank, +brick, +concrete, +tile, +magnet, +hook, +wire, +rope, +tool, +level, +clamp, +vise, +folder, +paper, +packaging, +packing, +sticker, +decal, +frame, +lantern, +torch, +led,
         +light, +outlet, +fuse box, +knob, +lock, +latch, +lid, +washers, +valve, +pipe, +nozzle, +patio, +log, +butane, +plant, +rose, +tulip, +daisy, +lily, +carnation, +fern, +ivy, +seedling, +sod, +yard, +garden, +pest, +bait,
         +bug, +ortho, +combat gel, +repel, +bedding, +furniture, +appliance, +dispenser, +organizer, +closet, +shelf, +shelves, +storage, +bin, +basket, +crate, +clock, +mirror, +sheets, +quilt, +fan, +heater, +3m, +command,
         +avery, +canvas
     """),
     Group("other", "other", """
         +christmas, +present, +cable, +speaker, +camera, +film, +dvd, +console, +controller, +switch game, +dice, +chess, +craft, +craft supplies, +fabric, +felt, +bead, +glitter, +scrapbook, +clothes, +clothing, +blazer, +suit,
-        +tie, +belt, +hat, +gloves, +stockings, +boxer, +robe, +vest, +polo, +uniform, +purse, +tote, +ring, +watch, +visor, +helmet, +swim, +baseball, +soccer, +volleyball, +fishing, +camping, +hiking, +map, +book, +novel,
+         +belt, +hat, +gloves, +stockings, +boxer, +robe, +vest, +polo, +uniform, +purse, +tote, +ring, +watch, +visor, +helmet, +swim, +baseball, +soccer, +volleyball, +fishing, +camping, +hiking, +map, +book, +novel,
         +journal, +souvenir, +valentine, +halloween, +party, +party supplies, +banner, +ticket stub
     """),
     Group("pets", "other", """
