@@ -59,6 +59,20 @@ internal fun SQLiteDatabase.lastChanges(): Map<String,Long> = rawQuery("""SELECT
     buildMap { while (rows.moveToNext()) put(rows.getString(0),JSONObject(rows.getString(1)).getLong("time")) }
 }
 
+/** Who added each item, by item id. Changes this phone hasn't sent yet are left out: they are its own. */
+internal fun SQLiteDatabase.authors(): Map<String,String> =
+    rawQuery("SELECT payload,actor FROM journal WHERE actor IS NOT NULL ORDER BY seq",null).use { changes ->
+        buildMap {
+            while (changes.moveToNext()) {
+                val op = JSONObject(changes.getString(0))
+                if (op.getString("kind") !in setOf("list","import")) continue
+                op.optJSONArray("rows")?.objects()?.forEach {
+                    if (it.optString("action","add") == "add") putIfAbsent(it.getString("id"),changes.getString(1))
+                }
+            }
+        }
+    }
+
 internal fun SQLiteDatabase.rebuild() {
     val state = replay()
     saveList(state.list)
