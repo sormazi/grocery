@@ -10,8 +10,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -68,6 +70,26 @@ internal fun Modifier.arrive(place: Int?): Modifier = if (place == null) this el
     graphicsLayer {
         alpha = here.value
         translationY = (1 - here.value) * rise.toPx()
+    }
+}
+
+/**
+ * Glides the list up until everything below [key] shows, or until [key] is at the top. What a line at the bottom of
+ * the screen opens would otherwise stay below the edge, as if the tap did nothing.
+ */
+internal suspend fun LazyListState.reveal(key: Any) = scroll {
+    var done = 0f
+    animate(0f, 1f, animationSpec = gliding()) { now, _ ->
+        val shown = layoutInfo.visibleItemsInfo
+        val line = shown.find { it.key == key }
+        if (line == null || done >= 1f) return@animate
+        val room = line.offset - layoutInfo.viewportStartOffset
+        // Rows further down have no height yet, so they count as one line each until they come into view.
+        val last = shown.last()
+        val end = last.offset + last.size + (layoutInfo.totalItemsCount - 1 - last.index) * line.size
+        val left = minOf(room, end - layoutInfo.viewportEndOffset)
+        if (left > 0) scrollBy(left * (now - done) / (1 - done))
+        done = now
     }
 }
 

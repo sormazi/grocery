@@ -170,6 +170,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val shownFirst = remember { arrayOf(first) }
     // Asked for before the list is measured, so the rows glide to make room instead of jumping.
     SideEffect { if (shownFirst[0] != first) { shownFirst[0] = first; listState.requestScrollToItem(0) } }
+    val shownOpen = remember { booleanArrayOf(expanded) }
+    LaunchedEffect(expanded) {
+        if (shownOpen[0] == expanded) return@LaunchedEffect
+        shownOpen[0] = expanded
+        if (expanded) listState.reveal(PURCHASED)
+    }
     fun check(item: Item) {
         if (!item.done && motionOn) {
             settling += item.id
@@ -422,12 +428,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         if (checked.isNotEmpty()) {
                             item(key = PURCHASED) {
-                                TextButton(onClick = {
+                                Fold("purchased (${checked.size})", expanded,
+                                    Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(PURCHASED) })) {
                                     if (!expanded) expect(listOf(CONFIRM) + checked.map(Item::id), 0)
                                     expanded = !expanded
-                                }, Modifier.animateItem(null, gliding(), going()).arrive(remember { arriving.remove(PURCHASED) }).semantics {
-                                    stateDescription = if (expanded) "expanded" else "collapsed"
-                                }) { Text("> purchased (${checked.size})") }
+                                }
                             }
                             if (expanded) {
                                 item(key = CONFIRM) {
@@ -587,8 +592,8 @@ internal fun PageHeader(title: String, back: () -> Unit) =
 
 /** Opens and closes what is below it. */
 @Composable
-internal fun Fold(text: String, open: Boolean, onClick: () -> Unit) =
-    TextButton(onClick, Modifier.semantics { stateDescription = if (open) "expanded" else "collapsed" }) {
+internal fun Fold(text: String, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    TextButton(onClick, modifier.semantics { stateDescription = if (open) "expanded" else "collapsed" }) {
         Text(if (open) "v $text" else "> $text")
     }
 
