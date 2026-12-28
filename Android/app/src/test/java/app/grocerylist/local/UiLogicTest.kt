@@ -29,19 +29,16 @@ class UiLogicTest {
         tourSteps.forEach { assertTrue(it.title, it.body.isNotBlank() && it.body.length <= 70) }
     }
 
-    @Test fun codesAreSentByThemselvesOnlyWhenWhole() {
-        assertEquals("123456", cleanCode(" 123 456\n", 0))
-        assertEquals("123456", cleanCode("1234567", 6))
-        assertEquals("https://x.supabase.co/auth/v1/verify?token=a", cleanCode("https://x.supabase.co/auth/v1/verify?token=a ", 6))
-        // Known length: exactly there, typed or pasted.
-        assertFalse(codeComplete("12345", "1234", 6))
-        assertTrue(codeComplete("123456", "12345", 6))
-        assertFalse(codeComplete("123456", "", 8))
-        // Unknown length: a typed six could be the start of an eight, a pasted six is whole.
-        assertFalse(codeComplete("123456", "12345", 0))
-        assertTrue(codeComplete("123456", "", 0))
-        assertTrue(codeComplete("12345678", "1234567", 0))
-        assertFalse(codeComplete("1234", "", 0))
+    @Test fun codesOfEveryLengthFitAndAreSentByThemselvesOnlyWhenWhole() {
+        assertEquals("123456", cleanCode(" 123 456\n"))
+        assertEquals("12345678", cleanCode("1234 5678"))
+        assertEquals("https://x.supabase.co/auth/v1/verify?token=a", cleanCode("https://x.supabase.co/auth/v1/verify?token=a "))
+        // A typed six could be the start of an eight, a pasted six is whole.
+        assertFalse(codeComplete("123456", "12345"))
+        assertTrue(codeComplete("123456", ""))
+        assertTrue(codeComplete("12345678", "1234567"))
+        assertTrue(codeComplete("12345678", ""))
+        assertFalse(codeComplete("1234", ""))
     }
 
     @Test fun listLabelsAlwaysDistinguishPersonalAndShared() {

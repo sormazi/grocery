@@ -46,24 +46,24 @@ private fun Modifier.autofill(type: AutofillType, fill: (String) -> Unit): Modif
     }
 }
 
+/** Supabase sends 6 to 8 digits, whatever the project is set to. The app must take all of them. */
 private const val LONGEST_CODE = 8
 private const val RESEND_MS = 60_000L
 
 /** Digits only, unless it is the sign-in link some emails have instead of a code. */
-internal fun cleanCode(value: String, length: Int = BuildConfig.OTP_LENGTH): String = value.trim().let { text ->
+internal fun cleanCode(value: String): String = value.trim().let { text ->
     if (text.startsWith("https://")) text.take(4096)
-    else text.filter { it in '0'..'9' }.take(if (length > 0) length else LONGEST_CODE)
+    else text.filter { it in '0'..'9' }.take(LONGEST_CODE)
 }
 
 /**
- * True once [code] can be sent without a tap. A build that does not know the project's code length waits for the
- * longest one when typed, because submitting too early would use up an attempt. A paste is always the whole code.
+ * True once [code] can be sent without a tap. A typed code waits for the longest one, because submitting too early
+ * would use up an attempt; shorter ones go with the button. A paste is always the whole code.
  */
-internal fun codeComplete(code: String, before: String, length: Int = BuildConfig.OTP_LENGTH): Boolean {
+internal fun codeComplete(code: String, before: String): Boolean {
     val pasted = code.length - before.length > 1
     return when {
         code.startsWith("https://") -> pasted
-        length > 0 -> code.length == length
         else -> code.length == LONGEST_CODE || pasted && code.length >= 6
     }
 }

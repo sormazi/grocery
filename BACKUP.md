@@ -9,7 +9,7 @@ Settings → `> backup`, then `> export file` or `> restore`. A backup file need
 - `events.uid`: random identity assigned once on upgrade, then by trigger. Row ids are reused after an erase and collide between phones, so they are never used as identity.
 - `retired(kind,id,target)`: maintained by triggers when an event, list row or home item disappears (delete, undo, confirm, erase history). It holds ids only, no names. `target` records a home item merged into another by name.
 - Shared caches get the version bump and nothing else.
-- versionCode is 24 so Android refuses to install an older build over schema 4.
+- versionCode is 24 or higher so Android refuses to install an older build over schema 4.
 
 ## File format 1
 `GROCERYB` (8) · version `1` (1) · PBKDF2 rounds, big-endian int (4) · salt (16) · nonce (12) · AES-256-GCM ciphertext with 16-byte tag.
