@@ -553,7 +553,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 activeOpen = localOpen,
                 onDismiss = { showLists = false },
                 onPick = ::pick,
-                onReviewInvite = { inviteCandidate = it },
+                onReviewInvite = { if (joinedList(app, it) != null) household.offer(it) else inviteCandidate = it },
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)

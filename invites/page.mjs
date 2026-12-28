@@ -166,10 +166,10 @@ button:disabled{color:#b0b0b0;border-color:#6a6a6a}
 #missing{margin-bottom:12px;font-size:14px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `
-const shell = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+export const shell = (title, body, preview = {title:'a shared grocery list', description:'open it to see the list. no app needed.'}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000000">
-<title>${title}</title><meta property="og:title" content="a shared grocery list">
-<meta property="og:description" content="open it to see the list. no app needed."><link rel="icon" href="data:,">
+<title>${title}</title><meta property="og:title" content="${preview.title}">
+<meta property="og:description" content="${preview.description}"><link rel="icon" href="data:,">
 <style>${style}</style></head>${body}</html>`
 const byCode = code => `<p class="how">in the grocery app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
 
