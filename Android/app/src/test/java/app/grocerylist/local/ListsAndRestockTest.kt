@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import android.os.Looper
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -73,7 +74,7 @@ class ListsAndRestockTest {
         card().assertContentDescriptionContains("coffee and chilli crisp", substring = true)
         screen.onNodeWithText("add to list").assertDoesNotExist()
         card().performTouchInput { swipe(center, center.copy(y = center.y - 300f)) }
-        screen.onNodeWithText("you buy it about every 12 days. it has been 13.").assertIsDisplayed()
+        screen.onNodeWithText("usually every 12 days. it has been 13.").assertIsDisplayed()
         card().performTouchInput { swipe(center, center.copy(y = center.y + 300f)) }
         screen.onNodeWithText("add to list").assertDoesNotExist()
     }
@@ -83,7 +84,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("add to list").performClick()
         until { app.items.any { it.name == "coffee" } }
-        screen.onNodeWithText("marked as out in your kitchen.").assertIsDisplayed()
+        screen.onNodeWithText("out at home.").assertIsDisplayed()
         screen.onNodeWithText("still have it").performClick()
         until { !app.inventoryBusy && app.stock.single { it.name == "chilli crisp" }.level == "have" }
         card().assertDoesNotExist()
@@ -95,7 +96,7 @@ class ListsAndRestockTest {
         card().performClick()
         screen.onNodeWithText("still have it").performClick()
         until { app.suggestions.isEmpty() }
-        screen.onNodeWithText("marked as out in your kitchen.").assertIsDisplayed()
+        screen.onNodeWithText("out at home.").assertIsDisplayed()
         assertEquals(listOf("milk", "eggs"), app.items.map { it.name })
         Memory.queue.submit {}.get()
         assertTrue(Memory(Fixture.context).use { it.suggestions(emptySet(), System.currentTimeMillis(), 0) }.isEmpty())
@@ -106,7 +107,7 @@ class ListsAndRestockTest {
         screen.onNodeWithText("settings").performClick()
         screen.onNodeWithText("tea").assertDoesNotExist()
         screen.onNodeWithText("back").performClick()
-        screen.onNodeWithText("kitchen").performClick()
+        screen.onNodeWithText("home").performClick()
         screen.onNodeWithText("chilli crisp, out").assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("TEA")
         screen.onNodeWithText("coffee").assertDoesNotExist()
@@ -119,13 +120,68 @@ class ListsAndRestockTest {
     @Test fun personalListCanBeRenamedAndKeepsItsItems() {
         start()
         screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()
+        screen.onNodeWithText("> list settings").performScrollTo().performClick()
         screen.onNode(hasText("personal") and hasSetTextAction()).performTextReplacement("our flat")
-        screen.onNodeWithText("save name").performClick()
+        screen.onNodeWithText("save").performClick()
         until { app.household.activeList.name == "our flat" }
         assertEquals("our flat", Fixture.context.personalName)
         assertEquals(listOf("milk", "eggs"), app.items.map { it.name })
         controller.recreate()
         until { !app.inventoryBusy }
         assertEquals("our flat", app.household.activeList.name)
+    }
+
+    @Test fun noticingStoresIsExplainedBeforeItTurnsOn() {
+        Nearby.available = true
+        try {
+            start()
+            app.runOnUiThread { app.setContent { androidx.compose.material3.Surface { NoticeStores(app) } } }
+            screen.onNodeWithText("nearby stores").assertIsOff().performClick()
+            screen.onNodeWithText("collects your location in the background, even when the app is closed", substring = true).assertIsDisplayed()
+            screen.onNodeWithText("not now").performClick()
+            assertFalse(Nearby(app).enabled)
+            screen.onNodeWithText("nearby stores").performClick()
+            screen.onNodeWithText("agree").performClick()
+            screen.onNodeWithText("nearby stores").assertIsOn().performClick()
+            assertFalse(Nearby(app).enabled)
+        } finally { Nearby.available = BuildConfig.STORES_URL.isNotEmpty() }
+    }
+
+    @Test fun aNearbyAlertOpensToItsStore() {
+        start()
+        controller.newIntent(android.content.Intent(OPEN_ARRIVAL_LIST).putExtra(NEAR_NAME, "Corner Market")
+            .putExtra(NEAR_TEXT, "2 of 2 may be here: milk, eggs").putExtra(NEAR_CREDIT, "Google Maps"))
+        screen.onNodeWithText("Corner Market").assertIsDisplayed()
+        screen.onNodeWithText("Google Maps").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Dismiss Corner Market").performClick()
+        screen.onNodeWithText("Corner Market").assertDoesNotExist()
+    }
+
+    @Test fun aRemovedHomeItemComesBackWithItsPurchases() {
+        start()
+        val coffee = app.stock.single { it.name == "coffee" }
+        screen.onNodeWithText("home").performClick()
+        app.runOnUiThread { app.correctStock(coffee, null) }
+        until { !app.inventoryBusy }
+        assertTrue(app.stock.none { it.name == "coffee" })
+        screen.onNodeWithText("undo remove coffee").performClick()
+        until { !app.inventoryBusy }
+        assertEquals(coffee, app.stock.single { it.name == "coffee" })
+        screen.waitForIdle()
+        screen.onNodeWithText("undo remove coffee").assertDoesNotExist()
+    }
+
+    @Test fun aRemovedStoreComesBack() {
+        val shop = Store("corner shop", 40.0, -74.0)
+        GroceryData(Fixture.context).stores = listOf(shop)
+        start()
+        screen.onNodeWithText("stores").performClick()
+        screen.onNodeWithContentDescription("Remove corner shop").performClick()
+        screen.waitForIdle()
+        assertTrue(app.stores.isEmpty())
+        screen.onNodeWithText("undo remove corner shop").performClick()
+        screen.waitForIdle()
+        assertEquals(listOf(shop), GroceryData(Fixture.context).stores)
+        GroceryData(Fixture.context).stores = emptyList()
     }
 }

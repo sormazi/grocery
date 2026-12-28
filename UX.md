@@ -53,7 +53,9 @@ Never apply these mechanically.
 ## Errors
 - Accept reasonable input variations; explain requirements before submission.
 - Disable impossible actions instead of erroring after the tap.
-- Destructive actions get undo, not confirmation dialogs.
+- Destructive actions get undo, not confirmation dialogs. The exception is
+  what cannot be undone (delete backups, account, list or history; replace
+  backups): ask once, and say what is lost.
 - After an error: preserve the user's work, say what went wrong in plain
   language, say exactly how to fix it, offer retry/restore/cancel.
 
@@ -63,6 +65,37 @@ Never apply these mechanically.
 - Show progress in multi-step flows; save progress; make resuming easy.
 - End every flow with a clear completion state: what was accomplished and
   what happens next. Never end on an empty or ambiguous screen.
+
+## Grocery: list first
+- The app opens on the list. No welcome, sign-in, backup or tour screen may
+  come before it. Test: a new user adds an item within five seconds.
+- Everything on the phone works without an account. Ask for sign-in only
+  when someone shares, joins or backs up, then finish what they started.
+- One line above the list is the only place the app speaks first
+  (`Notice` in GroceryScreen.kt): one at a time, one per visit, dismissible.
+- Ask for a permission when its feature is used, never ahead of time.
+
+## Grocery: words
+- Lowercase. Titles and buttons: 1–3 words. Supporting text: one short
+  sentence. Don't repeat the title in the body.
+- Errors: the problem, then the fix. Success: one line that goes away.
+- No internal words: sync, inventory, build, token, copy ids. New server
+  messages get plain wording in `friendlyMessage`.
+- Never cut: what is uploaded, who can read it, background location, what
+  can't be undone. Say it where the choice is made, not earlier.
+- Say "encrypted" only when a recovery phrase is set.
+- An account is not consent. Backup and purchase sharing are each their own
+  choice, off until picked.
+
+## Grocery: look
+- Black, white, monospace; pixel font for headings only. Coral is for the
+  one main action and for what the app noticed.
+- Reuse: `PageHeader`, `Toggle` ([on]/[off]), `Fold` (> / v), `Note`,
+  `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`,
+  and the motion in Motion.kt. `> text` opens or does something.
+- One back button per page, top right, the same as the phone's own back.
+- Rare or risky options sit behind a `Fold` or a settings row.
+- Check every screen at 320 dp wide with 1.5x text.
 
 ## Checklist for every interface
 1. Identify the user's primary goal.

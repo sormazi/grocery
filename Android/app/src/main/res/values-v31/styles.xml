@@ -1,0 +1,6 @@
+<resources>
+    <style name="Grocery" parent="Grocery.Base">
+        <!-- Otherwise the launch screen is grey and wipes away over the black list. -->
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+    </style>
+</resources>

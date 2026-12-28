@@ -1,0 +1,3 @@
+# The database calls this function with a random id that works once, so there is no user token to verify.
+[functions.notify]
+verify_jwt = false

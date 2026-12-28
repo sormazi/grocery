@@ -4,6 +4,7 @@
 build/
 DerivedData/
 local.properties
+google-services.json
 xcuserdata/
 *.xcuserstate
 *.apk
@@ -16,3 +17,5 @@ xcuserdata/
 !.env.example
 .wrangler/
 .dev.vars*
+stores/tiles/
+__pycache__/

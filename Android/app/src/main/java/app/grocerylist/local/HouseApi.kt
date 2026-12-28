@@ -44,7 +44,7 @@ internal class Presence {
 
 internal class AccountError(val display:String): Exception()
 
-internal class HouseApi(context:Context) {
+internal class HouseApi(context:Context) : BackupServer {
     private val prefs = context.getSharedPreferences("house",0)
     private val url = BuildConfig.SUPABASE_URL
     private val key = BuildConfig.SUPABASE_PUBLISHABLE_KEY
@@ -85,11 +85,16 @@ internal class HouseApi(context:Context) {
         return access
     }
 
-    private fun post(path:String,body:JSONObject,bearer:String?=null):JSONObject {
+    /** Backups can be a few megabytes, so they get longer than a list change. */
+    private val slow by lazy { client.newBuilder().callTimeout(90,TimeUnit.SECONDS)
+        .readTimeout(60,TimeUnit.SECONDS).writeTimeout(60,TimeUnit.SECONDS).build() }
+    override fun call(function:String,body:JSONObject) = post("/rest/v1/rpc/$function",body,token(),slow)
+
+    private fun post(path:String,body:JSONObject,bearer:String?=null,http:OkHttpClient=client):JSONObject {
         val req = Request.Builder().url(url+path).header("apikey",key)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
         if (bearer!=null) req.header("Authorization","Bearer "+bearer)
-        client.newCall(req.build()).execute().use {
+        http.newCall(req.build()).execute().use {
             val response = it.body?.string().orEmpty()
             if (!it.isSuccessful) throw AccountError(when {
                 "remove members first" in response -> "remove other members first"
@@ -132,6 +137,11 @@ internal class HouseApi(context:Context) {
     fun rpc(command:String,house:String?,arg:String?=null,after:Long=0,ops:JSONArray=JSONArray(),options:JSONObject=JSONObject()) =
         post("/rest/v1/rpc/grocery_v2",JSONObject().put("options",options).put("command",command).put("house",house)
             .put("arg",arg).put("after_seq",after).put("ops",ops),token())
+
+    /** Chooses whether this phone hears about other members' changes while the app is closed. */
+    fun device(token:String,enabled:Boolean) {
+        post("/rest/v1/rpc/push_device",JSONObject().put("device",token).put("enabled",enabled),token())
+    }
 
     fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
         val jwt = token()

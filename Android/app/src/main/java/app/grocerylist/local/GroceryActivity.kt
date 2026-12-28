@@ -16,12 +16,15 @@ import android.net.Uri
 import android.location.Address
 import android.location.Geocoder
 import android.os.Build
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,14 +39,15 @@ import com.google.android.gms.tasks.CancellationTokenSource
 
 internal data class StoreMatch(val label: String, val latitude: Double, val longitude: Double)
 
-private const val NOTIFICATIONS_HINT = "Allow Grocery notifications in Android settings."
-private const val PRECISE_HINT = "Allow precise location in Android settings for store reminders."
-private const val PRECISE_SETTINGS_HINT = "Enable precise location in Android settings."
+private const val NOTIFICATIONS_HINT = "allow notifications in android settings."
+private const val PRECISE_HINT = "allow precise location in android settings."
+private const val PRECISE_SETTINGS_HINT = "turn on precise location in android settings."
 
 class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
     internal val household by lazy { Household(this) }
+    internal val sharing by lazy { Sharing(applicationContext) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
@@ -83,6 +87,33 @@ class GroceryActivity : ComponentActivity() {
     private var pendingNearby = false
     private var stopObservingOneTimeStore: (() -> Unit)? = null
     private var discoveryLocationRequest: CancellationTokenSource? = null
+    /** This activity replaced another one to open a different list. */
+    internal var arriving = false
+        private set
+    /** What comes in on the first screen: all of it, only the part that differs between lists, or nothing after a rotation. */
+    internal enum class Opening { App, List, Nothing }
+    internal var opening = Opening.Nothing
+        private set
+    private var drawable = false
+    /** The launch screen stays until the list can be drawn, then fades out where it is. */
+    private fun launchCalmly() {
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (drawable) decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return drawable
+            }
+        })
+        decor.postDelayed({ drawable = true; decor.invalidate() }, 2_000)
+        if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { splash ->
+            splash.animate().alpha(0f).setDuration(GOING.toLong()).withEndAction(splash::remove).start()
+        }
+    }
+    /** Lets go of the previous list's picture once the screen has drawn over it. */
+    internal fun arrived() {
+        arriving = false
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+    }
     internal var openListSignal by mutableStateOf(0)
         private set
     private var priorityRequestPending = false
@@ -107,7 +138,7 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (nearby) {
             if (allowed(ACCESS_FINE_LOCATION) || allowed(ACCESS_COARSE_LOCATION)) locateForDiscovery()
-            else finishDiscovery("Allow Grocery to use location while open in Android Settings, or search a city or ZIP.")
+            else finishDiscovery("allow location in android settings, or search a city or zip.")
         } else if (preciseEnabled) {
             if (name != null) locateStore(name)
         } else status = PRECISE_HINT
@@ -129,17 +160,32 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
+        val black = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(black, black)
+        val pictured = ListHandoff.shot != null
+        ListHandoff.shot?.let { if (it.width == resources.displayMetrics.widthPixels) window.setBackgroundDrawable(BitmapDrawable(resources, it)) }
+        ListHandoff.shot = null
+        arriving = ListHandoff.arriving
+        ListHandoff.arriving = false
+        opening = if (arriving && pictured) Opening.List else if (arriving || savedInstanceState == null) Opening.App else Opening.Nothing
+        if (savedInstanceState == null) launchCalmly()
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
+        val alerted = if (savedInstanceState==null) sharedListId(intent) else null
+        if (alerted!=null) {
+            openSharedList(this, alerted)
+            intent.data = null
+        }
         listFile=Memory.activeFile(this)
         household.link(intent)
-        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+        if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
 
         historyNotice = !getPreferences(MODE_PRIVATE).getBoolean("historyNoticeSeen", false)
+        findReferredInvite(this) { if (!isDestroyed && household.invite.isBlank()) household.offer(it) }
         stores = data.stores
         oneTimeStore = data.oneTimeStore
         stopObservingOneTimeStore = data.observeOneTimeStore { oneTimeStore = it }
@@ -150,6 +196,7 @@ class GroceryActivity : ComponentActivity() {
                 items = initial
                 if (!walkthroughSeen && (items.isNotEmpty() || stores.isNotEmpty())) finishWalkthrough()
                 setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
+                drawable = true
                 refreshMemory()
             }
         }
@@ -159,17 +206,26 @@ class GroceryActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         household.link(intent)
-        if (intent.action == OPEN_ARRIVAL_LIST) openedFromAlert()
+        val alerted = sharedListId(intent)
+        if (intent.action == OPEN_ARRIVAL_LIST || alerted!=null) openedFromAlert()
+        if (alerted!=null) {
+            intent.data = null
+            household.open(alerted)
+        }
     }
 
     private fun openedFromAlert() {
         finishWalkthrough()
+        nearStore = intent.getStringExtra(NEAR_NAME)?.let {
+            Triple(it, intent.getStringExtra(NEAR_TEXT).orEmpty(), intent.getStringExtra(NEAR_CREDIT).orEmpty())
+        }
         openListSignal++
     }
 
     override fun onResume() {
         super.onResume()
         household.resume()
+        sharing.flush()
         if (priorityRequestPending) {
             priorityRequestPending = false
             reminders.allowPriority()
@@ -177,6 +233,9 @@ class GroceryActivity : ComponentActivity() {
         refreshReminderPermissions()
         if (backup.stale) reloadPersonal() else if (!saveBusy) refreshMemory()
         registerSavedStores()
+        noticing = nearby.enabled
+        mutedStores = nearby.muted.size
+        nearby.refresh()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -190,6 +249,8 @@ class GroceryActivity : ComponentActivity() {
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
         household.pause()
+        nearby.refresh() // the list may now need another kind of store
+        CloudBackup.schedule(applicationContext)
         super.onStop()
     }
 
@@ -221,11 +282,31 @@ class GroceryActivity : ComponentActivity() {
         refreshMemory()
     }
 
+    internal val nearby by lazy { Nearby(this) }
+    internal var noticing by mutableStateOf(false)
+        private set
+    internal var mutedStores by mutableStateOf(0)
+        private set
+    /** Name, likely items and data credit from a tapped nearby alert. */
+    internal var nearStore by mutableStateOf<Triple<String, String, String>?>(null)
+        private set
+    internal fun noticeStores(on: Boolean) {
+        nearby.enabled = on
+        noticing = nearby.enabled
+        if (!on) return
+        if (!alertsEnabled || !preciseEnabled) enableReminders() else nearby.refresh()
+    }
+    internal fun unmuteStores() { nearby.unmuteAll(); mutedStores = 0 }
+    internal fun dismissNearStore() { nearStore = null; intent.removeExtra(NEAR_NAME) }
+
     internal val backup by viewModels<BackupModel>()
+    internal val cloud by viewModels<CloudModel>()
 
     private var reloading = false
     /** Shows personal rows written by a restore, then lets home items change again. Shared lists are unaffected. */
     internal fun reloadPersonal() {
+        stores = data.stores
+        registerSavedStores()
         if (listFile != "memory.db") return backup.reloaded()
         if (reloading) return
         reloading = true
@@ -244,7 +325,7 @@ class GroceryActivity : ComponentActivity() {
                     canUndo = list.any { it.id in addedIds }
                     backup.reloaded()
                     refreshMemory()
-                }.onFailure { status = "storage error · reopen grocery" }
+                }.onFailure { status = "couldn't show the restored list. reopen grocery." }
             }
         }
     }
@@ -274,7 +355,7 @@ class GroceryActivity : ComponentActivity() {
                 if (!isDestroyed && target==Memory.activeFile(this)) {
                     saveBusy=false
                     result.onSuccess { remote(it,expected); household.sync(); household.message="personal items copied" }
-                        .onFailure { household.message="list may have changed · preview again" }
+                        .onFailure { household.message="the list changed. try copying again." }
                 }
             }
         }
@@ -297,7 +378,11 @@ class GroceryActivity : ComponentActivity() {
         impressions.clear()
         suggestions = emptyList()
         trip = null
-        refreshMemory { delete("events", null, null) }
+        sharing.dropUnsent()
+        refreshMemory {
+            delete("events", null, null)
+            CloudBackup.replaceCopies(applicationContext)
+        }
     }
 
     private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {
@@ -325,7 +410,10 @@ class GroceryActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
-                    status = "storage error · check list"
+                    status = "last change wasn't saved. try again."
+                    deleted = null
+                    removedStock = null
+                    if (op?.getString("kind") == "buy") sharing.undone(op.getString("id"))
                     if (revision == request && restored != null) {
                         items = restored.first
                         stock = restored.second
@@ -342,21 +430,56 @@ class GroceryActivity : ComponentActivity() {
         }
     }
 
+    /** Says where a confirmed purchase went. Gone with the next change. */
+    internal var moved by mutableStateOf("")
+        private set
     internal fun confirmPurchases() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
+        deleted = null
+        removedStock = null
+        val count = items.count(Item::done)
+        moved = if (count == 1) "1 item moved home." else "$count items moved home."
         saveBusy = true
         items = items.filterNot(Item::done)
         canUndo = false
         val buy=operation("buy").put("id",batch.id).put("rows",JSONArray(batch.before.filter(Item::done).map { it.json() }))
         refreshMemory(buy) { confirm(batch) }
+        sharing.bought(batch.id, batch.before.filter(Item::done).map(Item::name))
+        sharing.offer()
+    }
+
+    /** Leaving the question without tapping share is a no. */
+    internal fun leaveSharing() {
+        if (sharing.on || sharing.deleting) return
+        if (sharing.asking) say("not sharing. change it in settings.")
+        sharing.decline()
+    }
+
+    /** One line that goes away by itself, for something that worked. */
+    internal fun say(text: String) {
+        status = text
+        window.decorView.postDelayed({ if (status == text) status = "" }, readingTime())
+    }
+    /** Longer for people who told Android they need more time. */
+    private fun readingTime() = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        .getRecommendedTimeoutMillis(5_000, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
+
+    /** Purchases saved in the personal list, for someone who shares and may want to add them. */
+    internal fun loadPastPurchases(done: (List<PastPurchase>) -> Unit) {
+        Memory.queue.execute {
+            val history = runCatching { Memory(applicationContext, "memory.db").use { it.readableDatabase.pastPurchases() } }
+            runOnUiThread { if (!isDestroyed) done(history.getOrDefault(emptyList())) }
+        }
     }
 
     internal fun correctStock(old: Stock, new: Stock?) {
         if (inventoryBusy || old !in stock) return
         saveBusy = true
         trip = null
+        removedStock = if (new == null) old else null
+        moved = ""
         val edit=operation("stock").put("stock",old.id)
         if (new!=null) {
             val patch=JSONObject()
@@ -385,7 +508,7 @@ class GroceryActivity : ComponentActivity() {
             val changes = names.map { Change(Item(it), action, "suggestion") }
             Memory.queue.execute {
                 runCatching { Memory(applicationContext,listFile).use { it.writableDatabase.recordChanges(changes, System.currentTimeMillis()) } }
-                    .onFailure { runOnUiThread { status = "feedback unavailable" } }
+                    .onFailure { runOnUiThread { status = "couldn't save that. try again." } }
             }
         }
     }
@@ -414,11 +537,14 @@ class GroceryActivity : ComponentActivity() {
         trip?.let { batch ->
             saveBusy = true
             trip = null
+            moved = ""
+            sharing.undone(batch.id)
             items = batch.before
             canUndo = items.any { it.id in addedIds }
             refreshMemory(operation("undo").put("trip",batch.id)) { revert(batch) }
             return
         }
+        deleted?.let { (index, item) -> return putBack(index, item) }
         val removed = items.filter { it.id in addedIds }
         update(items - removed.toSet(), removed.map { Change(it, "undo", "manual") })
         addedIds = emptySet()
@@ -431,8 +557,40 @@ class GroceryActivity : ComponentActivity() {
             listOf(Change(changed, if (changed.done) "check" else "uncheck", "manual")))
     }
 
+    /** The item deleted last and where it was, until something else changes. */
+    private var deleted by mutableStateOf<Pair<Int, Item>?>(null)
+    private var removedStock by mutableStateOf<Stock?>(null)
+    /** What the undo button takes back, or null when there is nothing to undo. */
+    internal val undoLabel get() = when {
+        trip != null -> "undo purchase"
+        deleted != null -> "undo delete"
+        canUndo -> "undo add"
+        else -> null
+    }
+    internal val removedHome get() = removedStock?.takeIf { gone -> stock.none { it.name == gone.name } }
+
     internal fun delete(item: Item) {
-        if (item in items) update(items - item, listOf(Change(item, "delete", "manual")))
+        val index = items.indexOf(item)
+        if (index < 0) return
+        update(items - item, listOf(Change(item, "delete", "manual")))
+        deleted = index to item
+    }
+
+    /** Comes back under a new id: history and the other phones have each id added and deleted only once. */
+    private fun putBack(index: Int, item: Item) {
+        val back = Item(item.name, item.done)
+        // Shared lists add on top, on every phone.
+        val place = if (household.house != null) 0 else index.coerceAtMost(items.size)
+        update(items.take(place) + back + items.drop(place), listOf(Change(back, "add", "manual")))
+    }
+
+    internal fun undoRemoveStock() {
+        val back = removedHome ?: return
+        if (inventoryBusy) return
+        saveBusy = true
+        removedStock = null
+        // Every version of the app reads home items from a list change too, and it does not announce anything.
+        refreshMemory(listOperation(emptyList()).put("stock", JSONArray().put(back.json()))) { putStock(back) }
     }
 
     internal fun edit(item: Item, name: String) {
@@ -445,6 +603,8 @@ class GroceryActivity : ComponentActivity() {
     private fun update(value: List<Item>, changes: List<Change>) {
         val shown = items.map(Item::id).toSet()
         trip = null
+        deleted = null
+        moved = ""
         items = value
         canUndo = value.any { it.id in addedIds }
         val time = System.currentTimeMillis()
@@ -466,7 +626,11 @@ class GroceryActivity : ComponentActivity() {
         private set
     internal var sending by mutableStateOf(false)
         private set
+    private var askingMic by mutableStateOf(false)
+    /** Also while Android asks for the microphone, so what happens with the audio is on screen before the answer. */
+    internal val listening get() = askingMic || (currentVoice != null && !sending)
     private val audioAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        askingMic = false
         if (it) dictate() else nativeDictation()
     }
 
@@ -485,6 +649,7 @@ class GroceryActivity : ComponentActivity() {
         if (BuildConfig.VOICE_URL.isEmpty()) return nativeDictation()
         val permission = android.Manifest.permission.RECORD_AUDIO
         if (!allowed(permission)) {
+            askingMic = true
             audioAccess.launch(permission)
             return
         }
@@ -498,7 +663,7 @@ class GroceryActivity : ComponentActivity() {
                 sending = false
                 if (session.cancelled) return@runOnUiThread
                 if (result == null) {
-                    if (hasWindowFocus()) nativeDictation() else status = "voice unavailable · try again"
+                    if (hasWindowFocus()) nativeDictation() else status = "voice unavailable. try again or type."
                 } else {
                     val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()
                     val clear = result.clear - open
@@ -515,10 +680,10 @@ class GroceryActivity : ComponentActivity() {
             systemDictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say groceries. Use ‘next’ between items."))
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "say groceries. use ‘next’ between items."))
             status = ""
         } catch (_: ActivityNotFoundException) {
-            status = "Phone dictation is unavailable. Type an item."
+            status = "dictation unavailable. type instead."
         }
     }
 
@@ -526,7 +691,7 @@ class GroceryActivity : ComponentActivity() {
         val clean = name.trim()
         if (clean.isEmpty() || saving || pendingName != null) return
         if (stores.size + (if (oneTimeStore == null) 0 else 1) >= 100) {
-            status = "Remove a saved store first (100 max)."
+            status = "remove a saved store first (100 max)."
             return
         }
         if (allowed(ACCESS_FINE_LOCATION)) locateStore(clean)
@@ -549,15 +714,15 @@ class GroceryActivity : ComponentActivity() {
             if (lat in -90.0..90.0 && lon in -180.0..180.0) {
                 matches = listOf(StoreMatch(clean, lat, lon))
                 status = ""
-            } else status = "Enter valid latitude and longitude."
+            } else status = "those coordinates aren't valid."
             return
         }
         if (!Geocoder.isPresent()) {
-            status = "Address search is unavailable. Paste latitude, longitude from Maps."
+            status = "address search unavailable. paste coordinates from maps."
             return
         }
         saving = true
-        status = "Looking up the address…"
+        status = "looking up the address…"
         lookupAddress(clean, 5, ::finishLookup)
     }
 
@@ -581,18 +746,18 @@ class GroceryActivity : ComponentActivity() {
             val label = (0..it.maxAddressLineIndex).mapNotNull(it::getAddressLine).joinToString(", ")
             StoreMatch(label.ifBlank { "${it.latitude}, ${it.longitude}" }, it.latitude, it.longitude)
         }.distinct()
-        status = if (matches.isEmpty()) "No address found. Add the city or paste coordinates." else ""
+        status = if (matches.isEmpty()) "no match. add the city." else ""
     }
 
     internal fun discoverStores(area: String = "") {
         if (discovering) return
         discoveryResults = emptyList()
         if (items.none { !it.done }) {
-            discoveryMessage = "Add an unchecked item before looking for a store."
+            discoveryMessage = "add an item first."
             return
         }
         discovering = true
-        discoveryMessage = "Finding stores…"
+        discoveryMessage = "finding stores…"
         if (area.isBlank()) {
             if (allowed(ACCESS_FINE_LOCATION) || allowed(ACCESS_COARSE_LOCATION)) locateForDiscovery()
             else {
@@ -600,13 +765,13 @@ class GroceryActivity : ComponentActivity() {
                 locationPermission.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
             }
         } else if (!Geocoder.isPresent()) {
-            finishDiscovery("City or ZIP lookup unavailable. Add a store by coordinates below.")
+            finishDiscovery("area search unavailable. add by address instead.")
         } else {
             lookupAddress(area.trim(), 1) { addresses ->
                 runOnUiThread {
                     if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                     val center = addresses.firstOrNull { it.hasLatitude() && it.hasLongitude() }
-                    if (center == null) finishDiscovery("No area found. Try a city and state or a ZIP code.")
+                    if (center == null) finishDiscovery("no match. try a city and state, or a zip.")
                     else loadDiscovery(center.latitude, center.longitude)
                 }
             }
@@ -616,11 +781,11 @@ class GroceryActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     private fun locateForDiscovery() {
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
-            finishDiscovery("Turn on Location in Android Settings, or search a city or ZIP.")
+            finishDiscovery("turn on location, or search a city or zip.")
             return
         }
         discovering = true
-        discoveryMessage = "Getting your location…"
+        discoveryMessage = "getting your location…"
         val priority = if (allowed(ACCESS_FINE_LOCATION)) Priority.PRIORITY_HIGH_ACCURACY
             else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         val request = CurrentLocationRequest.Builder()
@@ -635,7 +800,7 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || source.token.isCancellationRequested) return@addOnCompleteListener
                 discoveryLocationRequest = null
                 val location = if (result.isSuccessful) result.result else null
-                if (location == null) finishDiscovery("Couldn’t get a location fix. Try with Precise location on, or search a city or ZIP.")
+                if (location == null) finishDiscovery("couldn't find you. search a city or zip.")
                 else loadDiscovery(location.latitude, location.longitude)
             }
     }
@@ -646,7 +811,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun loadDiscovery(lat: Double, lon: Double) {
-        discoveryMessage = "Finding stores…"
+        discoveryMessage = "finding stores…"
         val snapshot = items
         discoveryItemCount = snapshot.count { !it.done }
         Thread {
@@ -655,8 +820,8 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 discoveryResults = result.getOrDefault(emptyList())
                 finishDiscovery(when {
-                    result.isFailure -> "Store lookup unavailable. Try again or add a store below."
-                    discoveryResults.isEmpty() -> "No mapped stores found near that area."
+                    result.isFailure -> "store search unavailable. try again."
+                    discoveryResults.isEmpty() -> "no stores found there."
                     else -> ""
                 })
             }
@@ -668,14 +833,14 @@ class GroceryActivity : ComponentActivity() {
             !allowed(ACCESS_FINE_LOCATION) || !allowed(ACCESS_BACKGROUND_LOCATION)
         ) {
             discoveryMessage = when {
-                oneTimeStore != null -> "Cancel the current one-time reminder first."
-                stores.size >= 100 -> "Remove a saved store first (100 max)."
-                else -> "Enable notifications and precise/background location below."
+                oneTimeStore != null -> "cancel the other one-time reminder first."
+                stores.size >= 100 -> "remove a saved store first (100 max)."
+                else -> "allow notifications and location all the time first."
             }
             return false
         }
         if (stores.any { sameStore(it, store) }) {
-            discoveryMessage = "This store is already covered by a saved reminder."
+            discoveryMessage = "already saved."
             return false
         }
         data.oneTimeStore = store
@@ -686,18 +851,18 @@ class GroceryActivity : ComponentActivity() {
     internal fun saveDiscoveryStore(store: Store): Boolean {
         if (discoveryResults.none { it.store.id == store.id }) return false
         if (stores.any { sameStore(it, store) }) {
-            discoveryMessage = "This store is already saved."
+            discoveryMessage = "already saved."
             return false
         }
         val pending = oneTimeStore
         val existingFence = pending?.takeIf { sameStore(it, store) }
         if (stores.size + (if (pending != null && existingFence == null) 1 else 0) >= 100) {
-            discoveryMessage = "Remove a saved store first (100 max)."
+            discoveryMessage = "remove a saved store first (100 max)."
             return false
         }
         if (existingFence != null) data.oneTimeStore = null
         persistStore(existingFence ?: store, inside = false)
-        discoveryMessage = "Saved ${store.name}."
+        discoveryMessage = "saved ${store.name}."
         return true
     }
 
@@ -716,7 +881,7 @@ class GroceryActivity : ComponentActivity() {
         val clean = name.trim()
         if (clean.isEmpty() || saving || match !in matches) return false
         if (stores.size + (if (oneTimeStore == null) 0 else 1) >= 100) {
-            status = "Remove a saved store first (100 max)."
+            status = "remove a saved store first (100 max)."
             return false
         }
         persistStore(Store(clean, match.latitude, match.longitude), inside = false)
@@ -725,19 +890,20 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private fun persistStore(store: Store, inside: Boolean) {
+        removedStore = null
         if (inside) data.setVisit(store.id, true)
         data.stores = stores + store
         stores = data.stores
         status = if (allowed(ACCESS_BACKGROUND_LOCATION) && allowed(ACCESS_FINE_LOCATION)) {
-            if (inside) "Saved. Reminders begin on your next visit." else "Saved. Reminder added for ${store.name}."
-        } else "Saved. Enable background location and notifications below."
+            if (inside) "saved. alerts start next visit." else "saved ${store.name}."
+        } else "saved."
         registerSavedStores()
     }
 
     @SuppressLint("MissingPermission")
     private fun locateStore(name: String) {
         saving = true
-        status = "Getting your location…"
+        status = "getting your location…"
         val source = CancellationTokenSource()
         locationRequest = source
         val request = CurrentLocationRequest.Builder()
@@ -755,7 +921,7 @@ class GroceryActivity : ComponentActivity() {
                 if (fix == null || !fix.hasAccuracy() || fix.accuracy > 125 ||
                     SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos > 60_000_000_000L
                 ) {
-                    status = "No precise location. Try again near the entrance with Location on."
+                    status = "couldn't pin this spot. try near the entrance."
                     return@addOnCompleteListener
                 }
                 persistStore(Store(name, fix.latitude, fix.longitude), inside = true)
@@ -780,11 +946,23 @@ class GroceryActivity : ComponentActivity() {
             }
         }.addOnFailureListener {
             registered -= ids
-            status = "Could not arm store reminders. Check Location and Google Play services."
+            status = "store alerts aren't working. check that location is on."
         }
     }
 
+    internal var removedStore by mutableStateOf<Store?>(null)
+        private set
+    internal fun undoRemoveStore() {
+        val back = removedStore ?: return
+        removedStore = null
+        if (stores.size + (if (oneTimeStore == null) 0 else 1) >= 100) return
+        data.stores = stores + back
+        stores = data.stores
+        registerSavedStores()
+    }
+
     internal fun removeStore(store: Store) {
+        removedStore = store
         stores = stores.filterNot { it.id == store.id }
         data.stores = stores
         data.setVisit(store.id, false)
@@ -795,6 +973,7 @@ class GroceryActivity : ComponentActivity() {
     private fun refreshReminderPermissions() {
         preciseEnabled = allowed(ACCESS_FINE_LOCATION)
         backgroundEnabled = allowed(ACCESS_BACKGROUND_LOCATION)
+        listAlertsAllowed = household.push.allowed
         alertsEnabled = notifications.areNotificationsEnabled() &&
             reminders.channel().importance != NotificationManager.IMPORTANCE_NONE
         if ((alertsEnabled && status == NOTIFICATIONS_HINT) ||
@@ -808,12 +987,6 @@ class GroceryActivity : ComponentActivity() {
             requestLocationAfterNotifications = true
             requestNotifications()
         } else requestPreciseLocation()
-    }
-
-    internal fun preciseLocationForTour() {
-        if (getPreferences(MODE_PRIVATE).getBoolean("askedPrecise", false) &&
-            !shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)) backgroundSettings()
-        else requestPreciseLocation()
     }
 
     private fun requestPreciseLocation() {
@@ -853,6 +1026,17 @@ class GroceryActivity : ComponentActivity() {
         }
     }
 
+    internal var listAlertsAllowed by mutableStateOf(false)
+        private set
+
+    /** Android has not been asked yet, so one tap on the offer above the list can allow them. */
+    internal val offersListAlerts get() = BuildConfig.PUSH && !listAlertsAllowed && Build.VERSION.SDK_INT >= 33 && !dataAskedForNotifications()
+
+    internal fun allowListAlerts() {
+        if (Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS) && !dataAskedForNotifications()) requestNotifications()
+        else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
     private fun dataAskedForNotifications() = getPreferences(MODE_PRIVATE).getBoolean("asked", false)
 
     internal fun prioritySettings() {
@@ -864,12 +1048,12 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun testArrivalAlert() {
-        status = if (reminders.testAlert()) "Test alert sent. Tap it to open the list."
-            else "Enable Store arrivals in notification settings to test."
+        status = if (reminders.testAlert()) "test alert sent."
+            else "allow Store arrivals in alert sound first."
     }
 
     private fun openSettings(intent: Intent) {
         try { startActivity(intent) }
-        catch (_: ActivityNotFoundException) { status = "Open Android Settings to change this permission." }
+        catch (_: ActivityNotFoundException) { status = "change this in android settings." }
     }
 }

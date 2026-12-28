@@ -9,22 +9,33 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+
+private fun some(count: Int, one: String, many: String) = if (count == 1) "1 $one" else "$count $many"
+private fun savedStores(count: Int) = some(count, "saved store", "saved stores")
+
+/** Leaves out what there is none of. */
+private fun summary(counts: RestoreCounts, stores: Int) = listOfNotNull(
+    counts.list.takeIf { it > 0 }?.let { some(it, "list item", "list items") },
+    counts.home.takeIf { it > 0 }?.let { some(it, "home item", "home items") },
+    counts.history.takeIf { it > 0 }?.let { some(it, "history entry", "history entries") },
+    stores.takeIf { it > 0 }?.let(::savedStores)
+).joinToString(" · ")
 
 /** Survives rotation and the document picker. The recovery phrase lives in memory only, until the user leaves the screen. */
 internal class BackupModel(app: Application) : AndroidViewModel(app) {
@@ -40,6 +51,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     var last by mutableLongStateOf(prefs.getLong("lastBackup", 0))
         private set
     var phrase by mutableStateOf("")
+    private var openedWith: String? = null
     private var visit = 0
     /** Sealed bytes waiting for the user to pick where they go. */
     private var sealed: ByteArray? = null
@@ -50,7 +62,14 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         private set
     var created by mutableLongStateOf(0)
         private set
+    /** Saved stores in an online copy that this phone does not have yet. */
+    var newStores by mutableStateOf(emptyList<Store>())
+        private set
     private var archive: Snapshot? = null
+    private var afterRestore: ((String?) -> Unit)? = null
+    /** The backup being previewed came from the server, not from a file. */
+    var online by mutableStateOf(false)
+        private set
     private var base: Snapshot? = null
     var restored by mutableIntStateOf(0)
         private set
@@ -81,13 +100,13 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     fun seal() {
         val phrase = phrase
         val started = visit
-        work("locking backup…", "could not create a backup · try again", {
+        work("locking backup…", "couldn't create the file. try again.", {
             val snapshot = database { snapshot() }
             val content = snapshot.encode(System.currentTimeMillis())
             check(decodeSnapshot(content).first == snapshot)
             Archive.seal(content, phrase)
         }) {
-            if (started == visit) { sealed = it; askWhere = true } else message = "backup not saved"
+            if (started == visit) { sealed = it; askWhere = true } else message = "file not saved"
         }
     }
 
@@ -95,6 +114,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     fun leave() {
         visit++
         phrase = ""
+        if (busy.isEmpty()) message = ""
         sealed = null
         askWhere = false
     }
@@ -102,37 +122,54 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     fun write(uri: Uri?) {
         val bytes = sealed
         sealed = null
-        if (uri == null) { message = "backup not saved"; return }
-        if (bytes == null) { message = "backup was interrupted · delete the empty file and try again"; return }
-        work("saving and checking…", "could not check the saved file · save it again or choose another place", {
+        if (uri == null) { message = "file not saved"; return }
+        if (bytes == null) { message = "backup interrupted. delete the empty file and try again."; return }
+        work("saving and checking…", "couldn't check the file. save it again.", {
             app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
             check(app.contentResolver.openInputStream(uri)!!.use { it.readAtMost(Archive.FILE_LIMIT) }.contentEquals(bytes))
             System.currentTimeMillis()
         }) {
             last = it
             prefs.edit().putLong("lastBackup", it).apply()
-            message = "saved and checked. now keep a copy off this phone, such as a cloud drive or computer."
+            message = "file saved. keep a copy off this phone."
         }
     }
 
     fun choose(uri: Uri?) {
         if (uri == null) return
         cancel()
-        work("reading file…", "could not read that file · try again", {
+        work("reading file…", "couldn't read that file. try another.", {
             val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readAtMost(Archive.FILE_LIMIT) }
                 ?: throw BackupError("file is too large to be a grocery backup")
             bytes.also(Archive::check)
         }) { chosen = it }
     }
 
+    /** An online copy. [restored] gets the phrase that opened it, or null when it had none. */
+    fun found(copy: ByteArray, restored: (String?) -> Unit) {
+        if (busy.isNotEmpty()) return
+        cancel()
+        online = true
+        afterRestore = restored
+        if (Archive.packed(copy)) return read("reading backup…", null) { Archive.unpack(copy) }
+        try { Archive.check(copy); chosen = copy } catch (e: BackupError) { message = e.display }
+    }
+
     fun unlock() {
         val file = chosen ?: return
         val phrase = phrase
-        work("unlocking…", "could not read this backup", {
-            val (snapshot, time) = decodeSnapshot(Archive.open(file, phrase))
-            Triple(snapshot, time, database { previewRestore(snapshot) })
-        }) { (snapshot, time, result) ->
-            archive = snapshot
+        read("unlocking…", phrase) { Archive.open(file, phrase) }
+    }
+
+    private fun read(label: String, phrase: String?, open: () -> ByteArray) {
+        work(label, "couldn't read this backup. try another.", {
+            val content = open()
+            val (snapshot, time) = decodeSnapshot(content)
+            Triple(snapshot to decodeStores(content), time, database { previewRestore(snapshot) })
+        }) { (saved, time, result) ->
+            archive = saved.first
+            newStores = GroceryData(app).missing(saved.second)
+            openedWith = phrase
             created = time
             base = result.first
             preview = result.second
@@ -143,13 +180,27 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         val from = archive ?: return
         val expected = base ?: return
         if (busy.isNotEmpty()) return
+        val stores = newStores
+        val after = afterRestore
+        val used = openedWith
         preview = null
         stale = true
-        work(RESTORING, "nothing was changed · try again", { database { restore(from, expected) } }, { stale = false }) {
+        work(RESTORING, "nothing changed. try again.", { database { restore(from, expected).also { runCatching(::sortAgain) } } }, { stale = false }) {
             cancel()
+            if (stores.isNotEmpty()) GroceryData(app).run { this.stores += missing(stores) }
             restored++
-            message = "restored ${it.list} list items · ${it.home} home items · ${it.history} history entries"
+            message = "restored ${summary(it, stores.size)}"
+            after?.invoke(used)
         }
+    }
+
+    /** Nothing in the backup is missing here, so an online copy counts as restored. */
+    fun nothingToAdd() {
+        val after = afterRestore
+        val used = openedWith
+        cancel()
+        message = "already up to date."
+        after?.invoke(used)
     }
 
     fun cancel() {
@@ -157,6 +208,10 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         preview = null
         archive = null
         base = null
+        newStores = emptyList()
+        afterRestore = null
+        online = false
+        openedWith = null
         message = ""
     }
 
@@ -165,11 +220,35 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
     private companion object { const val RESTORING = "restoring…" }
 }
 
+private fun day(time: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time)).lowercase()
+
+/** Only the time for something saved today. */
+private fun moment(time: Long) = if (java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now())
+    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time)).lowercase() else day(time)
+
+/** What is uploaded, and who can read it. Shown wherever backup can be turned on. */
+private const val DISCLOSURE = "saves your personal list, home items, history and stores with their locations to our server. " +
+    "grocery's operators can read it unless you add a recovery phrase."
+
+internal const val RESTORE = "restore"
+internal const val ENCRYPTION = "encryption"
+internal const val EXPORT = "export file"
+
+/** The switch and four things to do. [part] is the one that is open, or empty. The screen's own back button closes it. */
 @Composable
-internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, close: () -> Unit) {
+internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -> Unit, modifier: Modifier = Modifier) {
+    val model = app.backup
+    val cloud = app.cloud
+    val household = app.household
     val activity = LocalActivity.current
     DisposableEffect(model) {
-        onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                model.leave()
+                cloud.wanted = false
+                if (model.busy.isEmpty()) model.cancel()
+            }
+        }
     }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream"), model::write)
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::choose)
@@ -180,53 +259,165 @@ internal fun BackupScreen(model: BackupModel, modifier: Modifier = Modifier, clo
             runCatching { create.launch("grocery-$day.grocerybackup") }.onFailure { model.write(null) }
         }
     }
-    val idle = model.busy.isEmpty()
-    fun date(time: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time)).lowercase()
+    // The session is stored before the account status arrives, so wait for that to finish.
+    LaunchedEffect(cloud.wanted, household.uid, household.busy) {
+        if (cloud.wanted && household.uid != null && !household.busy) cloud.begin(model)
+    }
+    LaunchedEffect(Unit) { cloud.refresh() }
+    val idle = model.busy.isEmpty() && cloud.busy.isEmpty()
+    var confirm by rememberSaveable { mutableStateOf("") }
 
-    @Composable fun note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
-    @Composable fun phraseField() = OutlinedTextField(
-        model.phrase, { model.phrase = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("recovery phrase") },
-        singleLine = true, enabled = idle,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
-    )
-
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = close) { Text("< inventory") }
-        Text("back up & restore", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 10.sp)
-        if (model.busy.isNotEmpty()) note(model.busy)
-        if (model.message.isNotEmpty()) note(model.message)
-        val preview = model.preview
-        if (preview != null) {
-            note("backup from ${date(model.created)}")
-            note("will add ${preview.list} list items · ${preview.home} home items · ${preview.history} history entries (${preview.purchases} purchases)")
-            if (preview.present > 0) note("${preview.present} already on this phone.")
-            if (preview.kept > 0) note("${preview.kept} differ. this phone's version stays.")
-            if (preview.erased > 0) note("${preview.erased} were removed on this phone and stay removed.")
-            note("nothing on this phone is replaced or deleted. shared lists are not touched.")
-            if (preview.changes == 0) note("nothing new to restore.")
-            Row {
-                TextButton(enabled = idle && preview.changes > 0, onClick = model::confirm) { Text("> confirm restore") }
-                TextButton(enabled = idle, onClick = model::cancel) { Text("cancel") }
+    val preview = model.preview
+    Column(modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(model.busy, model.message, cloud.busy, cloud.message).filter(String::isNotEmpty).forEach { StatusNote(friendlyMessage(it)) }
+            when {
+                preview != null -> Preview(app, preview, idle)
+                model.chosen != null -> {
+                    Note("enter this backup's recovery phrase.")
+                    PhraseField(model.phrase, idle, { model.phrase = it }) { if (model.phrase.isNotBlank()) model.unlock() }
+                    NoticeButton("unlock", idle && model.phrase.isNotBlank(), Modifier.fillMaxWidth(), model::unlock)
+                    Note("without the phrase, this backup can't be opened.", quiet = true)
+                }
+                cloud.wanted && household.uid == null -> SignInForm(household)
+                cloud.wanted -> StatusNote("signing in…")
+                cloud.deciding -> {
+                    Note("backup found from another phone.")
+                    Copies(app, idle)
+                    TextButton(enabled = idle, onClick = { cloud.turnOn(null) }) { Text("skip") }
+                }
+                part == RESTORE -> {
+                    if (cloud.configured && cloud.copies.isEmpty()) {
+                        if (household.uid == null) Note("sign in with the email you used before.")
+                        NoticeButton(if (household.uid == null) "sign in" else "find backup", idle, Modifier.fillMaxWidth()) { cloud.want(restore = true) }
+                    } else Copies(app, idle)
+                    TextButton(enabled = idle, onClick = { runCatching { open.launch(arrayOf("*/*")) } }) { Text("> choose file") }
+                }
+                part == ENCRYPTION -> Encryption(app, idle) { confirm = it }
+                part == EXPORT -> {
+                    val ready = idle && Archive.clean(model.phrase).length >= Archive.MIN_PHRASE
+                    Note("one locked file with your personal list, home items and history. stores and shared lists are not included.")
+                    PhraseField(model.phrase, idle, { model.phrase = it }) { if (ready) model.seal() }
+                    Note("write it down. without it, nobody can open the file.", quiet = true)
+                    TextButton(enabled = idle, onClick = { model.phrase = Archive.suggestPhrase() }) { Text("> generate") }
+                    NoticeButton("save file", ready, Modifier.fillMaxWidth(), model::seal)
+                    if (model.last > 0) Note("last saved · ${moment(model.last)}", quiet = true)
+                }
+                else -> {
+                    if (cloud.configured) {
+                        Toggle("backup", cloud.on, idle) { if (cloud.on) cloud.pause() else cloud.want(restore = false) }
+                        if (!cloud.on) Note(DISCLOSURE)
+                        else {
+                            Note(if (cloud.last == 0L) "nothing saved yet" else "last saved · ${moment(cloud.last)}", quiet = true)
+                            if (cloud.problem.isNotEmpty()) {
+                                StatusNote("last backup failed: ${friendlyMessage(cloud.problem)}")
+                                OutlineButton("try again", idle, onClick = cloud::save)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Column {
+                        TextButton(enabled = idle, onClick = {
+                            onPart(RESTORE)
+                            if (cloud.configured && household.uid != null) cloud.want(restore = true)
+                        }) { Text("> $RESTORE") }
+                        if (cloud.on) TextButton(enabled = idle, onClick = { onPart(ENCRYPTION) }) {
+                            Text("> $ENCRYPTION · ${if (cloud.locked) "on" else "off"}")
+                        }
+                        TextButton(enabled = idle, onClick = { onPart(EXPORT) }) { Text("> $EXPORT") }
+                        if (cloud.configured && household.uid != null)
+                            TextButton(enabled = idle, onClick = { confirm = "delete" }) { Text("> delete backups", color = muted) }
+                    }
+                }
             }
-        } else if (model.chosen != null) {
-            note("enter the recovery phrase used for this backup.")
-            phraseField()
-            Row {
-                TextButton(enabled = idle && model.phrase.isNotBlank(), onClick = model::unlock) { Text("> unlock & preview") }
-                TextButton(enabled = idle, onClick = model::cancel) { Text("cancel") }
-            }
-        } else {
-            note("saves your personal list, home items and history in one locked file. shared lists, stores and device settings are not included.")
-            note(if (model.last == 0L) "no backup saved from this phone yet." else "last backup ${date(model.last)}")
-            phraseField()
-            TextButton(enabled = idle, onClick = { model.phrase = Archive.suggestPhrase() }) { Text("> suggest a phrase") }
-            note("use ${Archive.MIN_PHRASE} or more characters. write it down away from this phone. without it nobody can open the backup.")
-            TextButton(enabled = idle && Archive.clean(model.phrase).length >= Archive.MIN_PHRASE, onClick = model::seal) {
-                Text("> save backup file")
-            }
-            HorizontalDivider()
-            TextButton(enabled = idle, onClick = { runCatching { open.launch(arrayOf("*/*")) } }) { Text("> restore from a file") }
+        }
+        // Under the thumb, and in view however long the text above is.
+        if (preview != null) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (preview.changes + model.newStores.size > 0) {
+                OutlineButton("cancel", idle, onClick = model::cancel)
+                NoticeButton("restore", idle, Modifier.weight(1f), model::confirm)
+            } else NoticeButton("done", idle, Modifier.weight(1f), model::nothingToAdd)
         }
     }
+    if (confirm.isNotEmpty()) {
+        val (title, text, action) = when (confirm) {
+            "delete" -> Triple("delete backups?", "every online backup is deleted and backup turns off. this can't be undone. this phone keeps its data.", "delete")
+            "decrypt" -> Triple("remove encryption?", "online backups are replaced with one that grocery's operators can read.", "remove")
+            else -> Triple("replace backups?", "online backups are replaced with one that only this phrase opens. we can't recover a lost phrase.", "replace")
+        }
+        AppDialog(
+            onDismissRequest = { confirm = "" }, title = { Text(title) }, text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (confirm) {
+                        "delete" -> cloud.turnOff()
+                        "decrypt" -> cloud.setPhrase(null)
+                        else -> { cloud.setPhrase(model.phrase); model.phrase = "" }
+                    }
+                    if (confirm != "delete") onPart("")
+                    confirm = ""
+                }) { Text(action) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = "" }) { Text("cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun PhraseField(value: String, enabled: Boolean, onChange: (String) -> Unit, done: () -> Unit) = OutlinedTextField(
+    value, { onChange(it.take(200)) }, Modifier.fillMaxWidth(), label = { Text("recovery phrase") },
+    supportingText = { Text("${Archive.MIN_PHRASE} or more characters") }, singleLine = true, enabled = enabled,
+    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(onDone = { done() })
+)
+
+@Composable
+private fun Preview(app: GroceryActivity, preview: RestoreCounts, idle: Boolean) {
+    val model = app.backup
+    val cloud = app.cloud
+    val changes = preview.changes + model.newStores.size
+    Note("backup from ${day(model.created)}")
+    Text(if (changes == 0) "nothing new to restore." else "adds ${summary(preview, model.newStores.size)}")
+    if (preview.kept > 0) Note("${preview.kept} differ. this phone's version stays.", quiet = true)
+    if (preview.erased > 0) Note("${preview.erased} you removed stay removed.", quiet = true)
+    if (changes > 0) Note("nothing here is replaced or deleted.", quiet = true)
+    if (!model.online) return
+    if (cloud.restoring && !cloud.on) {
+        Toggle("back up this phone", cloud.keep, idle) { cloud.keep = !cloud.keep }
+        Note(DISCLOSURE, quiet = true)
+    }
+    Older(app, idle)
+}
+
+/** The newest one is the suggestion. */
+@Composable
+private fun Copies(app: GroceryActivity, idle: Boolean) {
+    val newest = app.cloud.copies.firstOrNull() ?: return
+    NoticeButton("restore ${moment(newest.at)}", idle, Modifier.fillMaxWidth()) { app.cloud.open(newest, app.backup) }
+    Older(app, idle)
+}
+
+@Composable
+private fun Older(app: GroceryActivity, idle: Boolean) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val older = app.cloud.copies.drop(1)
+    if (older.isEmpty()) return
+    Fold("older backups", shown) { shown = !shown }
+    if (shown) older.forEach { copy ->
+        TextButton(enabled = idle, onClick = { app.cloud.open(copy, app.backup) }) { Text("  ${day(copy.at)}") }
+    }
+}
+
+@Composable
+private fun Encryption(app: GroceryActivity, idle: Boolean, confirm: (String) -> Unit) {
+    val model = app.backup
+    val locked = app.cloud.locked
+    val ready = idle && Archive.clean(model.phrase).length >= Archive.MIN_PHRASE
+    Note(if (locked) "on. only your recovery phrase opens your backups." else "off. grocery's operators can read your backups.")
+    PhraseField(model.phrase, idle, { model.phrase = it }) { if (ready) confirm("encrypt") }
+    Note("write it down. you need it on a new phone, and we can't recover it.", quiet = true)
+    TextButton(enabled = idle, onClick = { model.phrase = Archive.suggestPhrase() }) { Text("> generate") }
+    NoticeButton(if (locked) "change phrase" else "encrypt", ready, Modifier.fillMaxWidth()) { confirm("encrypt") }
+    if (locked) TextButton(enabled = idle, onClick = { confirm("decrypt") }) { Text("remove encryption", color = muted) }
 }

@@ -185,7 +185,7 @@ class BackupTest {
             val snapshot = decodeSnapshot(content).first
             val (base, _) = previewRestore(snapshot)
             saveList(listOf(Item("late", false, "late")))
-            fails("preview again") { restore(snapshot, base) }
+            fails("try again") { restore(snapshot, base) }
             assertEquals(listOf("late"), listItems().map { it.name })
         }
     }

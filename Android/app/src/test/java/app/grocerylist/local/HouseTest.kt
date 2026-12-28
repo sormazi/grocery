@@ -33,6 +33,29 @@ class HouseTest {
         assertEquals(1,state.list.size)
     }
 
+    /** Undoing a delete or a removal has to come out the same on every phone, whichever version it runs. */
+    @Test fun undoneDeletesComeBackOnEveryPhone() {
+        val state = HouseholdState()
+        val milk = Item("milk", true)
+        fun change(item: Item, action: String) = state.apply(listOperation(listOf(Change(item, action, "manual"))), "a")
+        change(milk, "add")
+        change(milk, "delete")
+        change(milk, "add")
+        assertTrue("an id is only ever added once", state.list.isEmpty())
+        val back = Item(milk.name, milk.done)
+        change(back, "add")
+        assertEquals(listOf(back), state.list)
+
+        val tea = Stock("s", "tea", "kitchen", "low")
+        val put = listOperation(emptyList()).put("stock", JSONArray().put(tea.json()))
+        state.apply(put, "a")
+        state.apply(operation("stock").put("stock", "s"), "a")
+        assertTrue(state.stock.isEmpty())
+        repeat(2) { state.apply(put, "a") }
+        assertEquals(listOf(tea), state.stock.values.toList())
+        assertEquals(listOf(back), state.list)
+    }
+
     @Test fun imports() {
         val state=HouseholdState()
         val first=Item("milk")

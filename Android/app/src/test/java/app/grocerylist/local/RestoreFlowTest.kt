@@ -89,7 +89,7 @@ class RestoreFlowTest {
         tap()
         settle { !app.inventoryBusy }
         assertFalse(app.backup.stale)
-        assertEquals("", app.status)
+        assertTrue(app.status, app.status.isEmpty() || app.status.endsWith("moved home.") || app.status.startsWith("restored "))
         assertEquals(edit { inventory() }, app.stock)
         assertEquals(edit { listItems() }, app.items)
     }
@@ -101,6 +101,14 @@ class RestoreFlowTest {
         app.confirmPurchases()
         settle { !app.inventoryBusy }
         assertEquals("s-milk" to 7, milk().id to milk().count)
+    }
+
+    @Test fun roomsGuessedByAnEarlierReleaseAreCorrectedAfterARestore() {
+        val file = Archive.seal(Snapshot(emptyList(), listOf(Stock("s-ghee", "ghee", "other", "have")), emptyList(), emptyList()).encode(1), phrase)
+        start(file); preview()
+        app.backup.confirm()
+        settle { !app.inventoryBusy }
+        assertEquals("kitchen", app.stock.single().room)
     }
 
     @Test fun undoCannotRemoveRestoredHistory() {
@@ -144,7 +152,7 @@ class RestoreFlowTest {
         app.backup.confirm()
         assertTrue(app.inventoryBusy)
         settle { app.backup.busy.isEmpty() }
-        assertTrue("preview again" in app.backup.message)
+        assertTrue("try again" in app.backup.message)
         assertFalse(app.inventoryBusy)
         assertTrue(edit { inventory() }.isEmpty())
     }
@@ -181,7 +189,7 @@ class RestoreFlowTest {
         model.leave()
         settle { model.busy.isEmpty() }
         assertFalse(model.askWhere)
-        assertEquals("backup not saved", model.message)
+        assertEquals("file not saved", model.message)
         // Finished, but the picker had not opened yet.
         model.phrase = phrase
         model.seal()

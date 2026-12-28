@@ -1,0 +1,87 @@
+package app.grocerylist.local
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import org.json.JSONArray
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Arriving from an invite link, and what a browser visitor sees of the list. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class InviteTest {
+    @get:Rule val screen = createEmptyComposeRule()
+    private var controller: ActivityController<GroceryActivity>? = null
+    private val code = "36b3e1ae-0229-4139-911d-65b1d4c43555"
+
+    /** The factory keeps the first Application of the process, which belongs to another test. */
+    @Before fun freshFactory() {
+        val type = ViewModelProvider.AndroidViewModelFactory::class.java
+        val field = type.declaredFields.single { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == type }
+        field.isAccessible = true
+        field.set(null, null)
+    }
+    @After fun clean() {
+        controller?.run { pause().stop().destroy() }
+        Memory.queue.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+        Fixture.reset()
+    }
+    private fun start(link: String?) {
+        val intent = Intent(Intent.ACTION_VIEW, link?.let(Uri::parse))
+        controller = Robolectric.buildActivity(GroceryActivity::class.java, intent).setup()
+        screen.waitUntil(20_000) {
+            Memory.queue.submit {}.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            screen.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.waitForIdle()
+    }
+
+    @Test fun openingAnInviteAsksToJoinOnceAndKeepsIt() {
+        start("grocerylist://join/$code")
+        screen.onNodeWithText("join list?").assertIsDisplayed()
+        screen.onNodeWithText("not now").performClick()
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+        assertEquals("still there to review later", code, controller!!.get().household.invite)
+        assertNull(controller!!.get().household.arrived)
+    }
+    @Test fun aNormalStartAsksNothing() {
+        start(null)
+        screen.onNodeWithText("join list?").assertDoesNotExist()
+    }
+    @Test fun findsTheInviteInPlaysText() {
+        assertEquals(code, referredInvite("invite=$code"))
+        assertEquals(code, referredInvite("utm_source=x&invite=$code"))
+        for (other in listOf(null, "", "utm_source=google-play&utm_medium=organic", "invite=", "invite=abc", "noinvite=$code"))
+            assertNull(other, referredInvite(other))
+    }
+
+    /** supabase/tests/guest.cjs checks the same file against the database, so the two cannot drift apart. */
+    @Test fun theBrowserSeesTheSameListAsTheApp() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "supabase/tests/journals.json") }.first(File::exists)
+        JSONArray(file.readText()).objects().forEach { journal ->
+            val state = HouseholdState()
+            journal.getJSONArray("ops").objects().forEach { state.apply(it.getJSONObject("payload"), it.getString("actor")) }
+            assertEquals(journal.getJSONArray("items").objects().map { Triple(it.getString("id"), it.getString("name"), it.getBoolean("done")) },
+                state.list.map { Triple(it.id, it.name, it.done) })
+        }
+    }
+}

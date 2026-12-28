@@ -28,7 +28,14 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
+    /** An invite this launch came from, until the screen has offered it. */
+    var arrived by mutableStateOf<String?>(null)
     var emailSent by mutableStateOf(false)
+    /** Where and when the last sign-in code went. */
+    var codeEmail by mutableStateOf("")
+        private set
+    var codeSentAt by mutableLongStateOf(0L)
+        private set
     var offline by mutableStateOf(false)
     private var lastRefresh = 0L
     private var active = false
@@ -48,17 +55,27 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             } else main.postDelayed(this,25000)
         }
     }
-    companion object { private val network = Executors.newSingleThreadExecutor() }
+    companion object {
+        /** One queue for the whole process, shared with online backups, so sign-in tokens are never refreshed twice at once. */
+        internal val network = Executors.newSingleThreadExecutor()
+        /** The shared list on screen. It updates live, so it needs no notifications. */
+        @Volatile var visible:String? = null
+            private set
+    }
+    internal val push = Push(app.applicationContext)
 
     fun resume() {
         lastRefresh=0L
         active = true
+        visible = house
+        house?.let(push::clear)
         if (house!=null) sync()
         if (uid!=null && !busy) run("status")
     }
 
     fun pause() {
         active = false
+        visible = null
         disconnect()
     }
 
@@ -77,6 +94,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     override fun selectList(id:String?) {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
+    }
+    /** Opens the list of a tapped notification, waiting out a save or request already under way. */
+    fun open(id:String?,tries:Int=20) {
+        if (app.isDestroyed || house==id) return
+        if (busy || app.inventoryBusy) {
+            if (tries>0) main.postDelayed({ open(id,tries-1) },250)
+        } else selectList(id)
     }
     override fun createList(name:String,temporary:Boolean) = named("create",name,temporary)
     override fun renameList(name:String) {
@@ -104,14 +128,18 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         val code=inviteCode(linkOrCode) ?: run { message="invalid invitation"; return }
         invite=code
         prefs.edit().putString("pendingInvite",code).apply()
-        if (uid!=null) run("join",code) else message="sign in to join"
+        if (uid!=null) run("join",code) else message=SIGN_IN_TO_JOIN
     }
     fun link(intent: Intent) {
         val uri=intent.dataString ?: return
         if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
-        invite=inviteCode(uri) ?: return
-        prefs.edit().putString("pendingInvite",invite).apply()
+        offer(inviteCode(uri) ?: return)
         intent.data=null
+    }
+    fun offer(code: String) {
+        invite=code
+        arrived=code
+        prefs.edit().putString("pendingInvite",code).apply()
     }
 
     private fun cacheNames(user:String?) = app.databaseList().filter {
@@ -125,10 +153,13 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         val editor=prefs.edit()
         if (clear) {
             discard(cacheNames(uid))
+            app.cloud.signedOut()
             editor.clear()
             lists=summaries("[]",app.personalName)
             uid=null
             emailSent=false
+            codeEmail=""
+            codeSentAt=0
             invite=""
         }
         editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
@@ -141,6 +172,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (file!=oldFile) {
             app.intent.data=null
             app.backup.leave()
+            ListHandoff.arriving=true
             app.recreate()
         }
     }
@@ -170,7 +202,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         api.verify(email,arg!!.trim())
                         api.rpc("status",null)
                     }
-                    "logout" -> { api.logout(); JSONObject() }
+                    "logout" -> { push.forget(api); api.logout(); JSONObject() }
                     else -> api.rpc(command,current,arg,options=options)
                 }
             }
@@ -183,7 +215,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                     if (command=="status") offline=true
                 }.onSuccess { response ->
-                    if (command=="otp") { emailSent=true; message="check your email for a sign-in code."; return@onSuccess }
+                    if (command=="otp") { emailSent=true; codeEmail=email; codeSentAt=System.currentTimeMillis(); message=OTP_SENT_MESSAGE; return@onSuccess }
+                    if (command=="delete") app.sharing.stop()
                     if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val directory=response.optJSONArray("lists")
@@ -203,10 +236,14 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     if (command=="invite" && !response.isNull("invite")) {
                         val url=INVITE_URL+response.getString("invite")
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
-                        app.startActivity(Intent.createChooser(send,"invite member"))
+                        app.startActivity(Intent.createChooser(send,"invite"))
                     }
                     switch(next,false)
-                    if (next==current) { refreshInactive(); refreshActivity() }
+                    if (next==current) {
+                        refreshInactive()
+                        refreshActivity()
+                        if (lists.size>1) push.register(api,network)
+                    }
                 }
             }
         }

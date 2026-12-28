@@ -20,42 +20,28 @@ class UiLogicTest {
         assertEquals(TOUR_CLOSED, tourNext(tourSteps.lastIndex, tourSteps.size))
         assertEquals(TOUR_CLOSED, tourBack(0))
         assertEquals(1, tourBack(2))
-        assertEquals(9, tourSteps.size)
+        assertEquals(listOf("add items", "speak", "check off", "lists", "home", "restock", "stores"), tourSteps.map { it.title })
         assertEquals(
-            listOf(
-                "add an item", "check things off", "speak your list", "switch lists",
-                "create a shared list", "invite and join", "home inventory",
-                "predict restocks", "store reminders"
-            ),
-            tourSteps.map { it.title }
-        )
-        assertEquals(
-            setOf(
-                TARGET_ADD, TARGET_ITEM, TARGET_MIC, TARGET_LISTS,
-                TARGET_KITCHEN, TARGET_LIST, TARGET_STORES
-            ),
+            setOf(TARGET_ADD, TARGET_ITEM, TARGET_MIC, TARGET_LISTS, TARGET_KITCHEN, TARGET_LIST, TARGET_STORES),
             tourSteps.map { it.target }.toSet()
         )
-        assertTrue(tourSteps.last().permissionActions)
-        assertTrue(tourSteps.filter { it.permissionActions }.size == 1)
-        tourSteps.forEach { step ->
-            assertTrue(step.body.isNotBlank())
-            step.demo?.let { assertTrue(it.isNotBlank()) }
-        }
+        // One short sentence each, so nobody has to stop and read.
+        tourSteps.forEach { assertTrue(it.title, it.body.isNotBlank() && it.body.length <= 70) }
     }
 
-    @Test fun deniedPermissionsShowMissingAndSettingsRefreshState() {
-        val denied = reminderStatusLines(alerts = false, precise = false, background = false)
-        assertEquals(
-            listOf(
-                "notifications · missing",
-                "precise location · missing",
-                "background location · missing"
-            ),
-            denied
-        )
-        assertTrue(reminderStatusLines(alerts = true, precise = true, background = true).all { "enabled" in it })
-        assertTrue(reminderStatusLines(alerts = true, precise = false, background = false)[1].contains("missing"))
+    @Test fun codesAreSentByThemselvesOnlyWhenWhole() {
+        assertEquals("123456", cleanCode(" 123 456\n", 0))
+        assertEquals("123456", cleanCode("1234567", 6))
+        assertEquals("https://x.supabase.co/auth/v1/verify?token=a", cleanCode("https://x.supabase.co/auth/v1/verify?token=a ", 6))
+        // Known length: exactly there, typed or pasted.
+        assertFalse(codeComplete("12345", "1234", 6))
+        assertTrue(codeComplete("123456", "12345", 6))
+        assertFalse(codeComplete("123456", "", 8))
+        // Unknown length: a typed six could be the start of an eight, a pasted six is whole.
+        assertFalse(codeComplete("123456", "12345", 0))
+        assertTrue(codeComplete("123456", "", 0))
+        assertTrue(codeComplete("12345678", "1234567", 0))
+        assertFalse(codeComplete("1234", "", 0))
     }
 
     @Test fun listLabelsAlwaysDistinguishPersonalAndShared() {
@@ -113,9 +99,7 @@ class UiLogicTest {
             "check your email for a sign-in code.",
             friendlyMessage(OTP_SENT_MESSAGE)
         )
-        assertFalse(shouldOfferRetry(OTP_SENT_MESSAGE))
-        assertTrue(shouldOfferRetry("connection unavailable · retry"))
-        assertTrue(shouldOfferRetry("invite expired or already used"))
+        assertEquals("wrong or expired code. try again or resend.", friendlyMessage("invalid or expired sign-in link or code"))
     }
 
     @Test fun renamedPersonalListShowsItsNewNameEverywhere() {
@@ -143,7 +127,7 @@ class UiLogicTest {
         val nudges = listOf(Nudge("coffee", 12, .8, 13), Nudge("tea", 9, .7, 9), Nudge("milk", 7, .7, 8))
         val rows = lowItems(nudges, stock, listOf(Item("Milk"), Item("soap")))
         assertEquals(listOf("coffee", "chilli crisp", "tea"), rows.map { it.name })
-        assertEquals("you buy it about every 12 days. it has been 13.", rows[0].why)
+        assertEquals("usually every 12 days. it has been 13.", rows[0].why)
         assertNull(rows[2].nudge)
         assertTrue(lowItems(emptyList(), emptyList(), emptyList()).isEmpty())
     }
