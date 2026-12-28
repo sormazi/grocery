@@ -10,6 +10,10 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
+/** The author of every change made from a browser, as in supabase/guest/schema.sql. */
+internal const val GUEST = "00000000-0000-0000-0000-000000000000"
+internal data class Adder(val initial:String, val name:String)
+
 internal class Household(private val app:GroceryActivity) : ListDirectory {
     private val prefs = app.getSharedPreferences("house",0)
     private val api = HouseApi(app.applicationContext)
@@ -18,6 +22,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var uid by mutableStateOf(prefs.getString("uid",null))
     var house by mutableStateOf(prefs.getString("house",null))
     var members by mutableStateOf(emptyList<Pair<String,String>>())
+    /** Every member name seen so far, by id, so items keep their author offline and after someone leaves. */
+    var names by mutableStateOf(prefs.getString("names",null)?.let { saved ->
+        JSONObject(saved).run { keys().asSequence().associateWith(::getString) }
+    }.orEmpty())
+        private set
     /** Members with this list open right now, and when each member last changed it. */
     var present by mutableStateOf(emptySet<String>())
         private set
@@ -192,6 +201,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             editor.clear()
             lists=summaries("[]",app.personalName,app.privateLists())
             uid=null
+            names=emptyMap()
             emailSent=false
             codeEmail=""
             codeSentAt=0
@@ -211,6 +221,22 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             ListHandoff.arriving=true
             app.recreate()
         }
+    }
+
+    internal fun remember(people:List<Pair<String,String>>) {
+        val known=names+people.filter { it.second.isNotBlank() }
+        if (known==names) return
+        names=known
+        prefs.edit().putString("names",JSONObject(known).toString()).apply()
+    }
+
+    /** Who added an item, or null when it was you or the names are still loading. */
+    fun adder(author:String?):Adder? = when {
+        author==null || author==uid -> null
+        author==GUEST -> Adder("?","someone with the link")
+        author in names -> names.getValue(author).let { Adder(it.take(1).uppercase(),it) }
+        members.isEmpty() -> null
+        else -> Adder("?","someone who left")
     }
 
     fun run(command:String,arg:String?=null,email:String="") {
@@ -270,6 +296,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         it.getString("id") to it.getString("name")
                     }
                     linkOn=response.optBoolean("link")
+                    remember(members)
                     if (command=="join") {
                         if (next!=null) prefs.edit().putString(LINK+arg,next).apply()
                         dismissInvite()

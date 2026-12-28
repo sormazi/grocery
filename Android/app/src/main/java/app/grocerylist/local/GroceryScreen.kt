@@ -412,15 +412,18 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     }, contentAlignment = Alignment.Center) {
                                         Text(if (item.done) "[x]" else "[ ]")
                                     }
-                                    Box(
+                                    Row(
                                         Modifier.weight(1f).heightIn(min = 48.dp).clickable {
                                             editId = item.id
                                             editName = item.name
                                         },
-                                        contentAlignment = Alignment.CenterStart
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        ItemName(item.name, item.done,
-                                            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                        Box(Modifier.weight(1f)) {
+                                            ItemName(item.name, item.done,
+                                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                        household.adder(app.authors[item.id])?.let { AdderBadge(it) }
                                     }
                                     IconButton(onClick = { app.delete(item) },
                                         modifier = Modifier.semantics { contentDescription = "Delete ${item.name}" }) {
@@ -537,6 +540,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 text = {
                     Column {
                         OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("item") })
+                        household.adder(app.authors[item.id])?.let {
+                            Text("added by ${it.name}", Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 },
                 confirmButton = {

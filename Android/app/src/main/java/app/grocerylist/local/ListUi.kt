@@ -120,12 +120,24 @@ internal fun ago(then: Long?, now: Long): String {
 }
 
 @Composable
-internal fun MemberBadge(name: String, here: Boolean) {
+internal fun MemberBadge(name: String, here: Boolean) = Initial(name.take(1).uppercase(), here, Modifier.size(32.dp)) {
+    Text(it, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Beside an item someone else added. Your own items have none. */
+@Composable
+internal fun AdderBadge(adder: Adder) = Initial(
+    adder.initial, false,
+    Modifier.padding(start = 8.dp).size(24.dp).clearAndSetSemantics { contentDescription = "added by ${adder.name}" }
+) { Text(it, fontSize = 12.sp, lineHeight = 14.sp) }
+
+@Composable
+private fun Initial(letter: String, here: Boolean, modifier: Modifier, text: @Composable (String) -> Unit) {
     Box(
-        Modifier.size(32.dp).background(charcoal, RoundedCornerShape(6.dp))
+        modifier.background(charcoal, RoundedCornerShape(6.dp))
             .border(if (here) 2.dp else 1.dp, if (here) notice else Color(0xFF8A8A8A), RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center
-    ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.bodyMedium) }
+    ) { text(letter) }
 }
 
 @Composable
