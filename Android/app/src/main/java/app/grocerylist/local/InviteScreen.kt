@@ -70,7 +70,7 @@ internal fun InviteScreen(app: GroceryActivity, onLater: () -> Unit) {
                     else if (ended) StatusNote("it was turned off or replaced. ask for a new one.")
                     else {
                         if (state == InviteState.Offline) StatusNote("can't load the invite. check your connection.")
-                        Note("$SERVER_READS your personal list stays private.")
+                        Note("$SERVER_READS members can't see your personal list.")
                         if (household.uid != null && !household.busy && household.message.isNotBlank() && household.message != SIGN_IN_TO_JOIN)
                             StatusNote(friendlyMessage(household.message))
                     }
