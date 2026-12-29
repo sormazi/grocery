@@ -40,10 +40,46 @@ private val noFace = Regex("[\\x{1F44E}\\x{1F922}\\x{1F92E}\\x{274C}\\x{1F645}]"
 /** Ends of what is said. "dr. pepper" and "1.5 l" go on. */
 private val clause = Regex("[^?!;,\\n]+?(?:[?!;,\\n]+|(?<=\\p{L}{3})\\.+(?=\\s|$)|$)")
 
+// Who is getting it. "i'll get the wine" is about whoever says it, and so is "sure" after "can you get milk?".
+private const val FETCH = "get|grab|bring|buy|pick ?up|order|cover|handle|getting|grabbing|bringing|buying|picking up|ordering|covering|handling"
+/** Only about things that were already mentioned, or that are clearly food: "i'll make guac", but "i'll take the bus". */
+private const val MAKE = "make|bake|cook|do|take|making|baking|cooking|doing|taking"
+private val mine = Regex("^(?:(?:(?:no|nah|nope|well|and|so|then|also|cool|great|perfect|no worries|dont worry) )*)(?:ill|i will|i shall|ima|imma|im|i am|i can|i could|let me|lemme)(?: (?:also|just|definitely|def|totally|probably|happily|try to|gonna|going to|happy to|be))* (?:($FETCH)|($MAKE))\\b ?")
+private val dibs = Regex("^(?:i call |i have |calling )?dibs(?: on)?\\b ?")
+private val onMe = Regex("^(.+?)(?: is| are)? on me$")
+/** Bare answers that only mean something when someone was asked to get it. */
+private val illDoIt = Regex("^(?:me|i can|i will|ill|i could|on it|im on it|will do|i got (?:it|this|that|you|u)|i can do (?:it|that)|happy to|np|no problem|got you|gotcha|can do|consider it done)$")
+private val itself = Regex("^(?:it|that|this|one|some|them|those|these|both|both of them|all of (?:it|them|that))$")
+private val several = Regex("^(?:them|those|these|both|both of them|all of (?:it|them|that))$")
+/** "can you get milk?" and "who's bringing ice?" */
+private val call = Regex("^(?:hey |hi |babe |guys |also |and |ok |please |pls )*(?:(?:can|could|will|would) (?:you|u|yall|you guys|someone|somebody|anyone|anybody|one of you|either of you)|(?:does|do) (?:someone|somebody|anyone|anybody|you) (?:want|mind)(?: to)?|(?:who|whos|who is|who can|who will|who wants to|whos gonna|anyone|anybody|someone|somebody)) (?:please |pls |maybe |also )*(?:$FETCH)\\b ?")
+/** "should i get wine?": a yes means the one who asked gets it. */
+private val offer = Regex("^(?:(?:should|shall|can|could) i|(?:do (?:you|u|yall|we) )?(?:want|need) me to)(?: (?:also|just|maybe))* (?:$FETCH|make|bake|cook)\\b ?")
+private val cannot = Regex("^(?:(?:sorry|ugh|oh no|damn|shoot|so|but|guys) )*(?:(?:i|ill) )?(?:cant|cannot|can not|wont|will not|couldnt|could not|am not able to|not able to|dont think i can|do not think i can|dont think ill|wont be able to)\\b ?(?:be able to\\b ?)?|^(?:(?:sorry|so|but) )*im not (?:able to|gonna|going to|bringing|getting)\\b ?")
+private val notComing = Regex("^(?:make it|come|go|be there|join)\\b(?! to (?:$FETCH))")
+private val afterAll = Regex("^(?:(?:anymore|any more|after all|now|today|tonight|tomorrow|sorry|lol|do it|do that|guys|actually|this time|though|tho)\\b ?)*$")
+/** What follows "i'll get" when nothing is fetched: "home", "there", "ready", "my brother", "an uber". */
+private val notThings = Regex("^(?:(?:the|a|an|my|our|your|some|you|u) )*(?:home|there|here|back|ready|dressed|going|started|off|out|up|in|on|to|into|at|by|around|over|down|away|sick|late|sleep|rest|lost|better|married|tickets?|cab|uber|lyft|taxi|bus|train|ride|car|door|keys?|kids?|baby|dog|brother|sister|mom|dad|mum|wife|husband|boyfriend|girlfriend|bf|gf|partner|roommate|friends?|cousins?|people|someone|somebody|everyone|him|her|you|u|job|money|time|call|text|message|bill|check|dishes|laundry|trash|garbage)\\b(?! (?:made|bags?|food|treats?|formula|wipes|paper|soap))")
+private val whereOrWhen = Regex(" (?:from|at|after|before|by|around|in|on|myself|later|tomorrow|tonight|today|first thing|when|while|if|unless|so|because|cause|since)\\b.*$")
+/** Whether anyone could have said who gets what. Most lists have none of it, and reading a long one takes a moment. */
+private val someone = Regex("\\b(?:i|ill|im|ima|imma|lemme|let me|me|dibs|can|could|will|would|who|whos|anyone|anybody|someone|somebody)\\b")
+
+/** [by] said in [line] that they'd get, or can't get, the product [key], which was also said in the lines [about]. An empty key is everything. */
+internal class Claim(val key: String, val about: Set<String>, val by: String, val line: String)
+
+/** What a chat comes to: the things to buy, who is getting which, and who backed out. */
+internal class Reading(val picks: List<ChatPick> = emptyList(), val claims: List<Claim> = emptyList(), val dropped: List<Claim> = emptyList())
+
 private enum class Stand { Asked, Wanted, Refused }
 
 private class Idea(var name: String, val by: String?, var stand: Stand, val missing: Boolean = false) {
     val lines = linkedSetOf<String>()
+    /** Someone was asked to get it, and whoever says yes does. */
+    var call = false
+    /** Whoever asked would get it themselves. */
+    var offer = false
+    var taker: String? = null
+    var takenIn = ""
     /** Nobody has changed the subject since it was asked, so a bare "yes" is about this. */
     var current = true
     val key get() = productKey(name)
@@ -51,7 +87,12 @@ private class Idea(var name: String, val by: String?, var stand: Stand, val miss
 }
 
 /** Everything the chat agreed to buy, in the order it came up. [chat] runs from the oldest line to the newest. */
-internal fun chatPicks(chat: List<Said>): List<ChatPick> {
+internal fun chatPicks(chat: List<Said>): List<ChatPick> = readChat(chat).picks
+
+/** Whether [chat] can have a claim in it. */
+internal fun maybeClaimed(chat: List<Said>) = chat.any { someone.containsMatchIn(normalized(it.text).replace(Regex("['’`]"), "")) }
+
+internal fun readChat(chat: List<Said>): Reading {
     val talk = chatIn(chat.map { normalized(it.text) })
     val ideas = mutableListOf<Idea>()
 
@@ -63,19 +104,31 @@ internal fun chatPicks(chat: List<Said>): List<ChatPick> {
         return ideas.lastOrNull { it.stand == Stand.Asked && it.words.let { asked -> asked.containsAll(said) || said.containsAll(asked) } }
     }
     fun mentioned(words: String): List<Idea> = " ${stemmed(words)} ".let { said -> ideas.filter { " ${stemmed(it.name)} " in said } }
-    fun note(line: Said, name: String, asking: Boolean, missing: Boolean = false) {
+    /** What was talked about last, so "i'll get it" has something to be about. */
+    var recent = emptyList<Idea>()
+    fun note(line: Said, name: String, asking: Boolean, missing: Boolean = false): Idea {
         val known = about(name)
         if (known == null || known.stand == Stand.Refused && asking) {
             if (known != null) ideas.remove(known)
-            ideas += Idea(name, line.by, if (asking) Stand.Asked else Stand.Wanted, missing).also { it.lines += line.id }
-            return
+            return Idea(name, line.by, if (asking) Stand.Asked else Stand.Wanted, missing).also { it.lines += line.id; ideas += it }
         }
         known.lines += line.id
         // Asking about what someone else asked for is going along with it: "chips?" "some chips?"
         if (!asking || known.by != line.by && !missing) known.stand = Stand.Wanted
         if (stemmed(name).length > stemmed(known.name).length) known.name = name
+        return known
+    }
+    fun Idea.takes(line: Said, who: String? = line.by) {
+        stand = Stand.Wanted
+        taker = who
+        takenIn = line.id
+        call = false
     }
     fun answer(line: Said, good: Boolean, all: Boolean = false) {
+        // "whatever" is not a yes to being asked to go and get it.
+        if (good && !all) ideas.filter { it.current && it.by != line.by && it.taker == null }.forEach {
+            if (it.call) it.takes(line) else if (it.offer && it.stand == Stand.Asked) it.takes(line, it.by)
+        }
         ideas.filter { it.stand == Stand.Asked && it.by != line.by && (all || it.current) }
             .forEach { it.stand = if (good != it.missing) Stand.Wanted else Stand.Refused }
     }
@@ -94,6 +147,82 @@ internal fun chatPicks(chat: List<Said>): List<ChatPick> {
             val known = productAt(name) != null
             size > 0 && !vague.containsMatchIn(name) && !(isChat(name) && !known) && size <= (if (known) 7 else if (sure) 4 else 3)
         }
+    }
+
+    /** "the wine" is the red wine when that is the only wine anyone mentioned. */
+    fun meant(name: String): Idea? {
+        val key = productKey(name)
+        ideas.lastOrNull { it.key == key }?.let { return it }
+        val said = " " + stemmed(name)
+        return ideas.filter { it.stand != Stand.Refused && (" " + stemmed(it.name)).endsWith(said) }.singleOrNull() ?: about(name)
+    }
+    /** What [words] say is being fetched. [sure] when the verb is about fetching. */
+    fun fetched(words: String, sure: Boolean): List<Pair<String, Idea?>> {
+        if (notThings.containsMatchIn(words)) return emptyList()
+        val bare = words.replace(whereOrWhen, "").replace(Regex("^(?:my|our|your|ur|those|that|this|these) "), "")
+        return things(bare.replace(Regex("^(?:me|us|everyone|you|u|yall) "), ""), false, true).map { it to meant(it) }.filter { (name, idea) -> sure || idea != null || productAt(name) != null }
+    }
+    val dropped = mutableListOf<Claim>()
+    fun drop(line: Said, idea: Idea?) {
+        if (idea != null && idea.taker == line.by) idea.taker = null
+        if (line.by != null) dropped += Claim(idea?.key.orEmpty(), idea?.lines.orEmpty().toSet(), line.by, line.id)
+    }
+    /** Handles "i'll get the wine", "dibs on dessert", "drinks are on me" and "i can't get the wine". False when [said] is none of these. */
+    fun claims(line: Said, said: String): Boolean {
+        cannot.find(said)?.let { start ->
+            val rest = said.substring(start.value.length).trim()
+            val held = ideas.filter { it.taker != null && it.taker == line.by }
+            // Everyone in a browser looks the same, so one of them backing out only counts for what they name.
+            val anyone = line.by != GUEST
+            if (notComing.containsMatchIn(rest) || afterAll.matches(rest)) {
+                if (!anyone) return false
+                if (notComing.containsMatchIn(rest)) {
+                    held.forEach { it.taker = null }
+                    drop(line, null)
+                    return true
+                }
+                val last = held.maxByOrNull { idea -> chat.indexOfFirst { it.id == idea.takenIn } }?.takenIn
+                held.filter { it.takenIn == last }.forEach { drop(line, it) }
+                return held.isNotEmpty()
+            }
+            val verb = Regex("^(?:$FETCH|$MAKE)\\b ?").find(rest)
+            if (verb == null && !Regex("(?:bringing|getting)\\s*$").containsMatchIn(start.value)) return false
+            val what = rest.substring(verb?.value?.length ?: 0).trim()
+            // It is still needed. Someone else can get it.
+            if (itself.matches(what.replace(Regex(" (?:anymore|any more|after all|now|today|tonight|sorry)$"), ""))) {
+                recent.filter { it.taker == line.by }.ifEmpty { held.takeLast(1) }.ifEmpty { recent }.forEach { drop(line, it) }
+                return true
+            }
+            val named = (fetched(what, false).mapNotNull { it.second } + mentioned(what)).distinct()
+            named.forEach { drop(line, it) }
+            return named.isNotEmpty()
+        }
+        val start = mine.find(said)
+        val call = dibs.find(said)
+        val treat = onMe.find(said)
+        val what = when {
+            start != null -> said.substring(start.value.length)
+            call != null -> said.substring(call.value.length)
+            treat != null -> treat.groupValues[1]
+            illDoIt.matches(said) -> {
+                val asked = ideas.filter { it.call && it.current && it.by != line.by && it.taker == null }
+                asked.forEach { it.takes(line) }
+                return asked.isNotEmpty()
+            }
+            else -> return false
+        }.trim()
+        val it = what.replace(tail, "").replace(whereOrWhen, "").trim()
+        if (it.isEmpty() || itself.matches(it)) {
+            if (it.isEmpty() && call == null) return false
+            val about = if (several.matches(it)) (ideas.filter { idea -> idea.current && idea.by != line.by && (idea.call || idea.stand == Stand.Asked) } + recent).distinct() else recent
+            about.filter { idea -> idea.stand != Stand.Refused }.forEach { idea -> idea.takes(line) }
+            return about.isNotEmpty()
+        }
+        val named = fetched(what, start != null && start.groupValues[1].isNotEmpty() || call != null)
+        // "beers on me" is a treat, but "it's on me" and "blame is on me" are not.
+        if (treat != null && start == null && named.none { (name, idea) -> idea != null || productAt(name) != null }) return false
+        recent = named.map { (name, idea) -> (idea ?: note(line, name, false)).also { got -> got.lines += line.id; got.takes(line) } }
+        return true
     }
 
     for (line in chat) {
@@ -115,10 +244,15 @@ internal fun chatPicks(chat: List<Said>): List<ChatPick> {
                 continue
             }
             if (!asking) yes.find(said)?.let { start ->
-                // "ok chips" names something, so the rest still counts.
-                answer(line, true)
-                said = said.substring(start.value.length).trim()
-            }
+                val rest = said.substring(start.value.length).trim()
+                // "ok i'll get the wine" is about the wine, not a yes to everything that was asked.
+                if (claims(line, rest.replace(aside, ""))) said = "" else {
+                    // "ok chips" names something, so the rest still counts.
+                    answer(line, true)
+                    said = rest
+                }
+            } ?: run { if (claims(line, said.replace(aside, ""))) said = "" }
+            if (said.isEmpty()) continue
             if (!asking && goAhead.containsMatchIn(said)) {
                 answer(line, true)
                 continue
@@ -127,6 +261,22 @@ internal fun chatPicks(chat: List<Said>): List<ChatPick> {
             if (Regex("['’]s\\W*$").containsMatchIn(match.value) && productAt(said) == null) continue
             said = said.replace(aside, "").ifEmpty { said }
             if (said.isEmpty()) continue
+            val calling = call.find(said)
+            val offering = if (asking) offer.find(said) else null
+            if (calling != null || offering != null) {
+                val named = things(said.substring((calling ?: offering)!!.value.length).replace(Regex("^(?:(?:me|us|my|our|those|these) )+"), ""), true, true)
+                if (named.isNotEmpty()) {
+                    // Asking who gets it says that it is needed. Offering it waits for a yes.
+                    ideas.forEach { it.current = false }
+                    recent = named.map { name -> (meant(name) ?: note(line, name, offering != null)).also { idea ->
+                        idea.current = true
+                        idea.lines += line.id
+                        if (calling != null) { idea.call = true; idea.stand = Stand.Wanted } else idea.offer = true
+                    } }
+                    continue
+                }
+            }
+            val before = ideas.associateWith { it.lines.size }
             val none = haveNone.find(said)
             val stock = isThere.find(said)
             val idea = proposal.find(said)
@@ -165,11 +315,12 @@ internal fun chatPicks(chat: List<Said>): List<ChatPick> {
                     named.forEach { note(line, it, asking) }
                 }
             }
+            ideas.filter { line.id in it.lines && before[it] != it.lines.size }.let { if (it.isNotEmpty()) recent = it }
         }
     }
-    return ideas.filter { it.stand == Stand.Wanted }.groupBy(Idea::key).values.map { same ->
-        ChatPick(same.first().name, same.flatMap(Idea::lines).distinct())
-    }
+    return Reading(ideas.filter { it.stand == Stand.Wanted }.groupBy(Idea::key).values.map { same ->
+        ChatPick(same.first().name, same.flatMap(Idea::lines).distinct(), same.firstNotNullOfOrNull(Idea::taker))
+    }, ideas.mapNotNull { idea -> idea.taker?.let { Claim(idea.key, idea.lines.toSet(), it, idea.takenIn) } }, dropped)
 }
 
 /** "get well soon card" and "chips to bring": what is asked for comes after the asking. */

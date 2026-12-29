@@ -93,7 +93,7 @@ class ChatPicksTest {
         "a: hummus? | m: yes please and pita" to "hummus, pita",
         "a: gin? | m: no way | a: vodka? | m: go for it" to "vodka",
         "a: what about snacks? | m: popcorn!" to "popcorn",
-        "a: i'll bring the wine | m: great" to "",
+        "a: i'll bring the wine | m: great" to "wine",
         "a: chips? | m: i'm allergic | a: ok" to "",
         "a: anyone want coffee? | m: me!" to "coffee",
         "a: tequila? | m: i hate tequila" to "",
@@ -115,5 +115,64 @@ class ChatPicksTest {
         "a: i need to go | m: ok" to "",
         "a: something for tonight?" to "",
         "a: sam and avi at eight | m: hey | a: lol | m: thanks" to ""
+    )
+
+    private fun who(text: String) = readChat(chat(text)).picks.joinToString { it.name + (it.by?.let { by -> " · $by" } ?: "") }
+    private fun claimed(vararg cases: Pair<String, String>) = assertEquals(
+        cases.joinToString("\n") { (said, wanted) -> "$said => $wanted" }, cases.joinToString("\n") { (said, _) -> "$said => ${who(said)}" }
+    )
+
+    @Test fun whoSaysItIsGettingIt() = claimed(
+        "a: wine | m: ok i'll get the wine" to "wine · m",
+        "a: wine? | m: ok i'll get the wine" to "wine · m",
+        "a: wine? beer? | m: ok i'll get the wine" to "wine · m",
+        "a: wine | a: ice | m: I’ll bring ice" to "wine, ice · m",
+        "a: red wine | m: i can grab the wine" to "red wine · m",
+        "m: i'm bringing chips and salsa" to "chips · m, salsa · m",
+        "m: im gonna make guacamole" to "guacamole · m",
+        "a: dessert? | m: dibs on dessert" to "dessert · m",
+        "a: beer | m: beers on me" to "beer · m",
+        "a: we need ice | m: i'll get it" to "ice · m",
+        "a: wine? | m: i'll bring it" to "wine · m",
+        "a: wine? | a: chips? | m: i'll get both" to "wine · m, chips · m",
+        "m: let me get the napkins" to "napkins · m",
+        "m: i'll pick up ice on the way" to "ice · m",
+        "m: i'll get wine from trader joe's" to "wine · m",
+        "a: wine | m: i'll get the wine | s: no i'll get the wine" to "wine · s",
+        "m: we need cups. i'll get them" to "cups · m"
+    )
+
+    @Test fun aYesToBeingAskedIsAClaim() = claimed(
+        "a: can you get milk? | m: sure" to "milk · m",
+        "a: can you get me some milk? | m: yes" to "milk · m",
+        "a: can someone bring ice? | m: me" to "ice · m",
+        "a: who's bringing the wine? | m: i can" to "wine · m",
+        "a: who's getting ice? | m: i got it" to "ice · m",
+        "a: can you get milk? | m: no" to "milk",
+        "a: can you get milk? | m: lol" to "milk",
+        "a: should i bring dessert? | m: yes please" to "dessert · a",
+        "a: want me to get wine? | m: yes" to "wine · a",
+        "a: should i get wine? | m: no" to "",
+        "a: wine? | m: yes" to "wine",
+        "a: wine? | m: me!" to "wine"
+    )
+
+    @Test fun backingOutKeepsItOnTheList() = claimed(
+        "a: wine | m: i'll get the wine | m: actually i can't" to "wine",
+        "a: wine | m: i'll get the wine | m: sorry i can't get the wine anymore" to "wine",
+        "a: wine | a: ice | m: i'll get the wine | m: i'll get ice | m: i can't bring the wine" to "wine, ice · m",
+        "a: wine | a: ice | m: i'll get the wine | m: i'll get ice | m: can't make it tonight" to "wine, ice",
+        "a: wine | m: i'll get the wine | s: i can't" to "wine · m",
+        "a: wine | m: i'll get the wine | m: i can't wait" to "wine · m",
+        "a: wine | m: i can't bring wine" to "wine",
+        "a: wine | m: i'll get the wine | m: i can't get it anymore | s: i'll bring it" to "wine · s"
+    )
+
+    @Test fun otherPlansAreNotClaims() = claimed(
+        "m: i'll get home by 8" to "", "m: i'll get there soon" to "", "m: i'll bring my brother" to "", "m: i'll get ready" to "",
+        "m: i'll take the bus" to "", "m: i'll do the dishes" to "", "m: im getting an uber" to "", "m: i'll make it at 8" to "",
+        "a: wine | m: i'm on my way" to "wine", "a: wine | m: i love wine" to "wine", "a: wine | m: did you get wine?" to "wine",
+        "a: butter | m: i'll get peanut butter" to "butter, peanut butter · m",
+        "a: peanut butter | m: i'll get jam" to "peanut butter, jam · m"
     )
 }

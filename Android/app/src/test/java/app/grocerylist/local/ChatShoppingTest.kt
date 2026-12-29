@@ -60,7 +60,7 @@ class ChatShoppingTest {
     private fun act(block: GroceryActivity.() -> Unit) { app.runOnUiThread { app.block() }; until { !app.inventoryBusy } }
     private fun start(vararg chat: Pair<String, String>) {
         chat.forEach { (by, line) -> says(by, line) }
-        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "u1").putString("names", """{"u1":"avi","u2":"maya"}""").putString("house", "l1").putString("file", shared)
             .putString("lists", """[{"id":"l1","name":"doc night","temporary":false,"owner":"u1"}]""").commit()
         Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
@@ -158,5 +158,69 @@ class ChatShoppingTest {
         act { add("milk") }
         assertEquals(1, app.items.count { it.name == "milk" })
         assertEquals(emptyList<String>(), offered)
+    }
+
+    private fun picture(name: String) {
+        val dir = System.getenv("CLAIM_PICTURES") ?: return
+        screen.waitForIdle()
+        java.io.File(dir, "$name.png").outputStream().use {
+            val view = app.window.decorView
+            android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                .also { shot -> view.draw(android.graphics.Canvas(shot)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun namesOnWhatPeopleAreGetting() {
+        start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "chips?", "u1" to "wine?", "u2" to "ok i'll get the wine", "u2" to "chips sounds good", "u1" to "ice")
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        screen.onAllNodesWithContentDescription("maya is getting it", useUnmergedTree = true).assertCountEquals(1)
+        screen.onAllNodesWithText("make a list").onLast().performClick()
+        until { !app.inventoryBusy && app.chat.exists }
+        assertEquals(setOf("wine"), app.items.filter { it.id in app.getters }.map { it.name }.toSet())
+        screen.waitForIdle()
+        screen.onNodeWithText("2 up for grabs").assertIsDisplayed()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        picture("list")
+        val ice = app.items.first { it.name == "ice" && it.id in app.chat.made }
+        act { claim(ice, true) }
+        assertEquals("u1", app.getters[ice.id])
+        screen.waitForIdle()
+        screen.onNodeWithText("you're getting ice.").assertIsDisplayed()
+        screen.onNodeWithText("1 up for grabs").assertIsDisplayed()
+        screen.onAllNodesWithContentDescription("you're getting it", useUnmergedTree = true).assertCountEquals(1)
+        act { claim(items.first { it.name == "chips" && it.id in chat.made }, true) }
+        screen.waitForIdle()
+        screen.onNodeWithText("all taken").assertIsDisplayed()
+        act { claim(ice, false) }
+        assertNull(app.getters[ice.id])
+        assertTrue("nothing left the list", ice in app.items)
+        says("u2", "actually i can't")
+        act { restock("nothing"); remote(Memory(this, shared).use { it.readableDatabase.listItems() }, revision) }
+        until { app.getters.size == 1 }
+    }
+
+    @Test fun aLineAboutTheMilkIsNotGroceries() {
+        start("u1" to "milk", "u2" to "shampoo", "u1" to "eggs", "u2" to "i'll get the milk")
+        until { app.claimLines.isNotEmpty() }
+        screen.waitForIdle()
+        screen.onAllNodesWithContentDescription("maya is getting it", useUnmergedTree = true).assertCountEquals(1)
+        fun top(text: String) = screen.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("talk is above the rooms", top("i'll get the milk") < top("kitchen"))
+        picture("normal")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h700dp-xhdpi", fontScale = 1.5f)
+    fun aLongNameFitsOnASmallScreenWithLargeText() {
+        start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "strawberry cheesecake ice cream", "u2" to "salsa", "u2" to "ok i'll get the ice cream", "u1" to "chips", "u1" to "i'll get the chips")
+        act { makeList(chatPicks) }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        screen.waitForIdle()
+        val name = screen.onNodeWithContentDescription("maya is getting it", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val x = screen.onNodeWithContentDescription("Delete strawberry cheesecake ice cream").fetchSemanticsNode().boundsInRoot
+        assertTrue("$name runs into $x", name.right <= x.left)
+        val free = screen.onNodeWithText("1 up for grabs").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(screen.onNodeWithText("to buy").fetchSemanticsNode().boundsInRoot.right <= free.left)
+        picture("small")
     }
 }

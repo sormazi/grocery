@@ -153,14 +153,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val settling = remember { mutableStateListOf<String>() }
     val (checked, active) = remember(app.items, settling.toList()) { app.items.partition { it.done && it.id !in settling } }
     val talking = remember(app.items, app.chat) { currentList.shared && app.chat.isTalk(app.items) }
-    val groups = remember(active, app.stock, app.chat, talking) {
+    val groups = remember(active, app.stock, app.chat, app.claimLines, talking) {
         when {
             // A conversation is read in the order it was said. Its shopping list keeps things from one room together.
             talking && app.chat.exists -> active.partition { it.id in app.chat.made }.let { (things, said) ->
                 listOf(TO_BUY to things.sortedBy { rooms.indexOf(app.roomOf(it.name)) }, CHAT to said).filter { it.second.isNotEmpty() }
             }
             talking -> listOf(null to active)
-            else -> grouped(active, chatIn(active.map { normalized(it.name) }), app::roomOf)
+            else -> grouped(active, chatIn(active.map { normalized(it.name) }) + active.filter { it.id in app.claimLines }.map { normalized(it.name) }, app::roomOf)
         }
     }
     /** What the list shows from the top: each room's heading, then its items. */
@@ -442,8 +442,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.weight(1f)) {
-                                            ItemName(item.name, item.done,
-                                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                            // In a chat a name after a line would read as who said it.
+                                            ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else household.getter(app.getters[item.id]))
                                         }
                                         // Whoever made the list from the chat isn't who asked for the item.
                                         if (item.id !in app.chat.made) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
@@ -460,7 +460,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         for ((room, items) in groups) {
                             if (room != null) item(key = roomKey(room)) {
-                                RoomHeading(room, Modifier.animateItem(coming(), gliding(), going()).arrive(remember { arriving.remove(roomKey(room)) }))
+                                val moving = Modifier.animateItem(coming(), gliding(), going()).arrive(remember { arriving.remove(roomKey(room)) })
+                                if (room == TO_BUY) ToBuyHeading(items.map { household.getter(app.getters[it.id]) }, moving) else RoomHeading(room, moving)
                             }
                             if (room == CHAT) items(items, key = Item::id) { line ->
                                 val place = remember { if (fresh.remove(line.id)) ALONE else arriving.remove(line.id) }
@@ -580,6 +581,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         val about = household.adder(added?.by)?.let { "added by ${it.name}" }
                             ?: added?.takeIf { it.by == household.uid }?.let { household.seen?.line(it.seq, household.names) }
                         about?.let { Text(it, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium) }
+                        val claimable = if (app.chat.exists) item.id in app.chat.made else item.id !in app.claimLines && !isChat(item.name)
+                        if (currentList.shared && household.uid != null && claimable && !item.done)
+                            ClaimButton(household.getter(app.getters[item.id])) { app.claim(item, it); editId = null }
                     }
                 },
                 confirmButton = {
@@ -593,7 +597,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         // Someone else may have made the list while this was open.
         if (previewing) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
-            else ChatPreview(app.chatPicks, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
+            else ChatPreview(app.chatPicks, household::getter, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
         if (showLists) {
             ListSheet(

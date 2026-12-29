@@ -297,7 +297,7 @@ class TourTest {
             }
             Lesson.Chat -> {
                 val shared = "shared-u1-l1.db"
-                val said = listOf("where are you?", "on my way", "lol", "chips", "ice", "wine?", "whatever you like").mapIndexed { at, line ->
+                val said = listOf("where are you?", "on my way", "lol", "chips", "ice", "wine?", "ok i'll get the wine").mapIndexed { at, line ->
                     org.json.JSONObject().put("seq", at + 1).put("actor", if (at % 2 == 0) "u1" else "u2")
                         .put("payload", listOperation(listOf(Change(Item(line), "add", "typed"))))
                 }
@@ -310,6 +310,7 @@ class TourTest {
                 until { app.chatPicks.isNotEmpty() }
                 screen.onNodeWithText("3 to buy").assertIsDisplayed()
                 screen.onNodeWithText("make a list").assertHasClickAction()
+                assertEquals("u1", app.chatPicks.first { it.name == "wine" }.by)
                 close()
                 Fixture.context.deleteDatabase(shared)
                 house.edit().clear().commit()
