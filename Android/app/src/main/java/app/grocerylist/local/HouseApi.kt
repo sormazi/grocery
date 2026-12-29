@@ -42,6 +42,11 @@ internal class Presence {
     }
 }
 
+private const val LOOKED = "seen"
+/** Tells the members who have the list open that there is news about who has seen it. Carries nothing else. */
+internal fun WebSocket.sayLooked(house:String) = send(JSONObject().put("topic","realtime:house-$house").put("event","broadcast")
+    .put("payload",JSONObject().put("type","broadcast").put("event",LOOKED).put("payload",JSONObject())).put("ref",LOOKED).toString())
+
 internal class AccountError(val display:String): Exception()
 
 internal class HouseApi(context:Context) : BackupServer {
@@ -144,7 +149,11 @@ internal class HouseApi(context:Context) : BackupServer {
         post("/rest/v1/rpc/push_device",JSONObject().put("device",token).put("enabled",enabled),token())
     }
 
-    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
+    /** Says how far this member has seen a list, and asks how far the others have. */
+    fun seen(house:String,upto:Long,share:Boolean?) =
+        post("/rest/v1/rpc/list_seen",JSONObject().put("house",house).put("upto",upto).put("share",share),token())
+
+    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,looked:()->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()
         val presence = Presence()
@@ -179,6 +188,7 @@ internal class HouseApi(context:Context) : BackupServer {
                         present(presence.users)
                     }
                     "postgres_changes" -> changed()
+                    "broadcast" -> if (payload?.optString("event")==LOOKED) looked()
                     "phx_reply","system" -> if (payload?.optString("status")=="error") webSocket.cancel()
                         else if (body.optString("ref")=="1") { track(webSocket); changed() }
                         else if ( body.optString("event")=="system") changed()

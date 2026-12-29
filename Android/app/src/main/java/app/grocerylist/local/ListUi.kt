@@ -131,6 +131,11 @@ internal fun AdderBadge(adder: Adder) = Initial(
     Modifier.padding(start = 8.dp).size(24.dp).clearAndSetSemantics { contentDescription = "added by ${adder.name}" }
 ) { Text(it, fontSize = 12.sp, lineHeight = 14.sp) }
 
+/** On your newest item that everyone on the list has seen. Your older ones were seen too. */
+@Composable
+internal fun SeenMark() = Text("seen", Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = "seen by everyone" },
+    color = muted, style = MaterialTheme.typography.bodyMedium)
+
 @Composable
 private fun Initial(letter: String, here: Boolean, modifier: Modifier, text: @Composable (String) -> Unit) {
     Box(
@@ -508,6 +513,9 @@ private fun ListSettings(
             }
         }
         if (BuildConfig.PUSH) ListAlerts(app, list.id!!)
+        household.seen?.let {
+            ListSwitch("show seen", "members see what you've seen, and you see theirs.", it.sharing, household::shareSeen)
+        }
         CopyPersonal(app)
         TextButton(enabled = !household.busy, onClick = onEnd) {
             Text(if (owns) "> delete list" else "> leave list", color = muted)
@@ -520,22 +528,24 @@ internal fun ListAlerts(app: GroceryActivity, list: String) {
     val push = app.household.push
     var wanted by remember(list) { mutableStateOf(!push.muted(list)) }
     val on = wanted && app.listAlertsAllowed
+    ListSwitch("notify me", if (wanted && !on) "tap to allow notifications" else "when others change this list", on) {
+        wanted = it
+        push.mute(list, !it)
+        if (it && !app.listAlertsAllowed) app.allowListAlerts()
+    }
+}
+
+@Composable
+private fun ListSwitch(title: String, about: String, on: Boolean, change: (Boolean) -> Unit) {
     HorizontalDivider(color = ink.copy(alpha = .12f))
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = on, role = Role.Checkbox) {
-            wanted = it
-            push.mute(list, !it)
-            if (it && !app.listAlertsAllowed) app.allowListAlerts()
-        },
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(if (on) "[x]" else "[ ]")
         Column(Modifier.padding(start = 10.dp)) {
-            Text("notify me")
-            Text(
-                if (wanted && !on) "tap to allow notifications" else "when others change this list",
-                color = muted, style = MaterialTheme.typography.bodyMedium
-            )
+            Text(title)
+            Text(about, color = muted, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

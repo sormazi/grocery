@@ -30,6 +30,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -450,8 +451,20 @@ class GroceryActivity : ComponentActivity() {
     internal var copied by mutableStateOf(emptySet<String>())
         private set
     /** Who added each item of a shared list, by item id. */
-    internal var authors by mutableStateOf(emptyMap<String,String>())
+    internal var authors by mutableStateOf(emptyMap<String,Added>())
         private set
+    /** The newest change of a shared list that this phone has. */
+    internal var latest by mutableLongStateOf(0L)
+        private set
+    /** Changes made here got their place in the list's history. The list itself is the same. */
+    internal fun sent() {
+        val file = listFile
+        Memory.queue.execute {
+            val (added, newest) = runCatching { Memory(applicationContext, file).use { it.readableDatabase.run { authors() to cursor() } } }
+                .getOrNull() ?: return@execute
+            runOnUiThread { if (!isDestroyed && file == listFile && file == Memory.activeFile(this)) { authors = added; latest = newest } }
+        }
+    }
     private var trip by mutableStateOf<Trip?>(null)
     internal val undoTrip get() = trip != null
     private var saveBusy by mutableStateOf(true)
@@ -491,7 +504,7 @@ class GroceryActivity : ComponentActivity() {
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     val copied = db.copied()
-                    db.authors() to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
+                    (db.authors() to db.cursor()) to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
                 }
             }
             val restored = if (result.isFailure) runCatching {
@@ -516,7 +529,7 @@ class GroceryActivity : ComponentActivity() {
                     saveBusy = false
                     result.onSuccess { (added, memory) ->
                         val (home, due, elsewhere) = memory
-                        authors = added; stock = home; suggestions = due; copied = elsewhere
+                        authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
                     }
                 }
             }

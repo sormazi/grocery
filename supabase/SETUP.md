@@ -32,6 +32,17 @@ Run supabase/group/schema.sql after guest/schema.sql, then deploy the Worker fro
 
 Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
 
+### Seen
+
+Run supabase/seen/schema.sql after group/schema.sql. It adds one table with the newest change each member has seen on each shared list, and one function, list_seen, that only members can call. It is kept out of migrations so that a merge cannot apply it. Until it is there the app shows no "seen" and no switch for it, and works as before.
+
+- A phone reports only while the list is on screen, never from the background. Browser guests are not counted, and neither are members on an older app until they update: until then nothing is seen by everyone.
+- Each member can switch it off for a list. The server then forgets how far they got and tells them nothing about others.
+- Leaving a list or deleting the account deletes the row. The privacy policy must mention it.
+- Undo it with supabase/seen/rollback.sql. Run that before group/rollback.sql.
+
+Tests: `node --test supabase/tests/seen.cjs` with PGlite.
+
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
 
 ## Shared list notifications

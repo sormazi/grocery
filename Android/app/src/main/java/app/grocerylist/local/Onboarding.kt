@@ -62,7 +62,7 @@ internal enum class Lesson(val title: String, val body: String, val demo: String
     Add("add items", "type one, tap a suggestion, or paste a list.", "> milk", "add an item"),
     Speak("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", "mic"),
     Check("check off", "tap [ ] in the store, then done shopping.", "[x] milk", "[ ]"),
-    Lists("lists", "tap the name to switch, create, join or invite.", "[lists] · shared · 2 open", "lists"),
+    Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
     Home("home", "what you bought is kept here.", "milk · have", "home"),
     // The card only appears once something runs low, so this points at the list it will be on.
     Restock("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", null),

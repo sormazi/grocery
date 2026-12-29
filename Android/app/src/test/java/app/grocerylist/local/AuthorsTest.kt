@@ -83,7 +83,7 @@ class AuthorsTest {
                 .put(row(3, "u1", add(theirs)))
                 .put(row(4, "u3", operation("import").put("rows", JSONArray().put(copied.json())))))
             db.enqueue(add(mine))
-            assertEquals(mapOf(theirs.id to "u2", copied.id to "u3"), db.authors())
+            assertEquals(mapOf(theirs.id to Added("u2", 1), copied.id to Added("u3", 4)), db.authors())
         }
     }
 
@@ -98,7 +98,7 @@ class AuthorsTest {
         badge("someone who left").assertIsDisplayed()
         app.runOnUiThread { app.add("new thing") }
         until { app.items.any { it.name == "new thing" } && !app.inventoryBusy }
-        assertNull(app.household.adder(app.authors[app.items.first { it.name == "new thing" }.id]))
+        assertNull(app.household.adder(app.authors[app.items.first { it.name == "new thing" }.id]?.by))
     }
 
     @Test fun namesStayAfterSomeoneLeaves() {
