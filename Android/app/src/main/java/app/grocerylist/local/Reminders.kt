@@ -132,10 +132,13 @@ internal class Reminders(private val context: Context) {
         val names=linkedMapOf<String,MutableSet<String>>()
         entries.sortedByDescending { it.id==active }.forEach { entry ->
             val path=listFile(entry.id,uid)
-            val rows=if (entry.id==active) items else if (context.getDatabasePath(path).exists())
+            val saved=context.getDatabasePath(path).exists()
+            val rows=if (entry.id==active) items else if (saved)
                 runCatching { Memory(context,path).use { it.readableDatabase.listItems() } }.getOrDefault(emptyList())
                 else emptyList()
-            rows.filterNot { it.done || isChat(it.name) }.forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
+            // A chat with a shopping list in it says everything twice.
+            val chat=if (saved && isSharedFile(path)) runCatching { Memory(context,path).use { it.readableDatabase.chatList() } }.getOrDefault(ChatList()) else ChatList()
+            chat.toBuy(rows).filterNot { it.done }.forEach { names.getOrPut(it.name) { linkedSetOf() }.add(entry.name) }
         }
         return OpenItems(names, entries.size==1)
     }

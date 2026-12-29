@@ -10,7 +10,8 @@ internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\
 /** Raise when [roomFor] changes enough to sort existing items again. [roomBefore] must then give the guesses of the release before. */
 private const val SORTED = 2
 
-internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
+/** [from] is set on an item that was made from the chat: the ids of the lines it came from. */
+internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null, val from: List<String> = emptyList())
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
     SQLiteOpenHelper(context, file, null, 4) {

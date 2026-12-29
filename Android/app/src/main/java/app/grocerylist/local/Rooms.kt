@@ -481,6 +481,11 @@ internal fun productAt(name: String): Int? = words(name).let { all ->
     all.indices.firstOrNull { start -> (1..minOf(LONGEST, all.size - start)).any { all.subList(start, start + it).key() in index } }
 }
 
+/** Whether "and" is part of one product, as in "mac and cheese". */
+internal fun oneWithAnd(name: String): Boolean = words(name).let { all ->
+    all.indices.any { at -> all[at] == "and" && (maxOf(0, at - 2)..at).any { from -> (at + 2..minOf(all.size, from + LONGEST)).any { all.subList(from, it).key() in index } } }
+}
+
 /** What releases up to 1.16 guessed. Only used to tell their guesses from rooms people chose. */
 private val first = listOf(
     "cleaning" to Regex("""\b(detergent|cleaner|bleach|sponges?|dish soap|laundry|trash bags?|paper towels?|wipes?)\b"""),
