@@ -40,7 +40,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     private var deaf = false
     /** Replaced in tests, which have no server. */
     internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
-    private val lookAgain = Runnable { look() }
+    private val lookAgain = Runnable { askWhoSaw() }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
     /** Whether the group invite link of this list is on. Only its owner is told. */
@@ -126,7 +126,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (active && !deaf) main.postDelayed(lookAgain,wait+(0L..1000L).random())
     }
     private fun awaiting() = awaitingEyes(app.items,app.authors,uid,seen)
-    private fun look(share:Boolean?=null) {
+    private fun askWhoSaw(share:Boolean?=null) {
         val current=house ?: return
         val upto=saw
         val epoch=generation
@@ -150,7 +150,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     /** Works both ways: without sharing, this phone doesn't learn what others have seen either. */
     fun shareSeen(on:Boolean) {
         seen=Seen(on)
-        look(on)
+        askWhoSaw(on)
     }
 
     override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName,app.privateLists()))
