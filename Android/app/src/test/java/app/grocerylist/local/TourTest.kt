@@ -339,12 +339,34 @@ class TourTest {
             // One-line offers above the list.
             "set up", "Dismiss")
         tap("settings")
-        check("settings", "back", "> sign in", "> account", "> backup", "> purchase sharing", "> how to use", "> erase history")
+        check("settings", "back", "> sign in", "> account", "> backup", "> purchase sharing", "> how to use", "> privacy policy", "> erase history")
         tap("back")
         tap("stores")
         tap("> alert settings")
         check("stores", "back", "> find nearby", "> add by address", "v alert settings", "> alert sound", "> do not disturb", "nearby stores")
         screen.onNodeWithText("test alert", substring = true).assertDoesNotExist()
+    }
+
+    /** Google Play wants the policy in the app itself, whatever this build has turned on. */
+    @Test @Config(qualifiers = "w320dp-h480dp-mdpi", fontScale = 1.5f)
+    fun thePrivacyPolicyIsAlwaysInSettings() {
+        ready()
+        tap("settings")
+        screen.onNodeWithText("> privacy policy").performScrollTo().assertIsDisplayed()
+        tap("> privacy policy")
+        val page = shadowOf(app).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, page.action)
+        assertEquals("https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/privacy", page.dataString)
+        // Everything under it can still be reached.
+        screen.onNodeWithText("version ", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aPhoneWithoutABrowserSaysSo() {
+        ready()
+        tap("settings")
+        phone.checkActivities(true)
+        tap("> privacy policy")
+        screen.onNodeWithText("couldn't open it. install a browser, then try again.").assertIsDisplayed()
     }
 
     private fun words(node: SemanticsNode): List<String> {
