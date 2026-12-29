@@ -32,6 +32,15 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     var lastChange by mutableStateOf(emptyMap<String,Long>())
         private set
+    /** How far the others have seen this list. Null until the server has said. */
+    var seen by mutableStateOf<Seen?>(null)
+        private set
+    private var saw = 0L
+    private var told = 0L
+    private var deaf = false
+    /** Replaced in tests, which have no server. */
+    internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
+    private val lookAgain = Runnable { look() }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
     /** Whether the group invite link of this list is on. Only its owner is told. */
@@ -52,7 +61,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     var offline by mutableStateOf(false)
     private var lastRefresh = 0L
-    private var active = false
+    /** The app is in front. */
+    var active by mutableStateOf(false)
+        private set
     private var syncing = false
     private var again = false
     private var socket:WebSocket? = null
@@ -81,6 +92,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun resume() {
         lastRefresh=0L
         active = true
+        deaf = false
         visible = house
         house?.let(push::clear)
         if (house!=null) sync()
@@ -99,6 +111,46 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         socket=null
         present=emptySet()
         main.removeCallbacks(heartbeat)
+        main.removeCallbacks(lookAgain)
+    }
+
+    /** The list is on screen, with every change up to [seq]. */
+    fun saw(seq:Long) {
+        if (house==null || !active || seq<=saw) return
+        saw=seq
+        lookSoon()
+    }
+    /** Changes come in bursts, and one answer covers them all. */
+    private fun lookSoon(wait:Long=500L) {
+        main.removeCallbacks(lookAgain)
+        if (active && !deaf) main.postDelayed(lookAgain,wait+(0L..1000L).random())
+    }
+    private fun awaiting() = awaitingEyes(app.items,app.authors,uid,seen)
+    private fun look(share:Boolean?=null) {
+        val current=house ?: return
+        val upto=saw
+        val epoch=generation
+        network.execute {
+            val answer=runCatching { askSeen(current,upto,share) }
+            main.post {
+                if (app.isDestroyed || house!=current) return@post
+                answer.onSuccess {
+                    seen=Seen.from(it)
+                    // Only news for the others when this phone got further.
+                    if (upto>told && seen?.sharing==true && epoch==generation && present.any { id -> id!=uid }) socket?.sayLooked(current)
+                    told=maxOf(told,upto)
+                }.onFailure {
+                    // "seen" is an extra. It stays quiet and tries again the next time the app opens.
+                    if (it is AccountError) deaf=true
+                    if (share!=null) { seen=seen?.copy(sharing=!share); message="couldn't save that. try again." }
+                }
+            }
+        }
+    }
+    /** Works both ways: without sharing, this phone doesn't learn what others have seen either. */
+    fun shareSeen(on:Boolean) {
+        seen=Seen(on)
+        look(on)
     }
 
     override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName,app.privateLists()))
@@ -271,6 +323,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         house=shared
         members=emptyList()
         lastChange=emptyMap()
+        seen=null
+        saw=0
+        told=0
         linkOn=false
         ownerId=activeList.ownerId
         disconnect()
@@ -464,7 +519,12 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=api.rpc("sync",current,after=cursor,ops=pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) present=it } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
+                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
+                                // Someone who just opened the list needs a moment before they have seen it.
+                                if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
+                                present=it
+                            } } },
+                            { main.post { if (generation==epoch && awaiting()) lookSoon() } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
                             main.post { if (generation==epoch) { disconnect(); reconnect() } }
                         })
                         main.post {
@@ -511,6 +571,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                                     offline=false
                                     retry=2000
                                     if (list!=null) app.remote(list,revision)
+                                    else if (changes.length()>0) app.sent()
+                                    if (seen==null || saw>told || awaiting()) lookSoon()
                                     val repeat=again || more
                                     again=false
                                     if (repeat) sync()

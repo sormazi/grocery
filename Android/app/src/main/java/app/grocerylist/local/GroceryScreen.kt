@@ -170,6 +170,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val opened = remember { booleanArrayOf(false) }
     var next by remember { mutableStateOf<ListSummary?>(null) }
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
+    val seenByAll = remember(app.items, app.authors, household.uid, household.seen) { seenItem(app.items, app.authors, household.uid, household.seen) }
     val first = app.items.firstOrNull()?.id
     val shownFirst = remember { arrayOf(first) }
     // Asked for before the list is measured, so the rows glide to make room instead of jumping.
@@ -220,6 +221,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
     }
     var showStores by rememberSaveable { mutableStateOf(false) }
+    val listInView = !setup && !tour && !home && !kitchen && !showStores && next == null
+    LaunchedEffect(listInView, household.active, app.latest) { if (listInView) household.saw(app.latest) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf("") }
     /** The account page is open for signing in, so it closes once that worked. */
@@ -422,7 +425,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                             ItemName(item.name, item.done,
                                                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                                         }
-                                        household.adder(app.authors[item.id])?.let { AdderBadge(it) }
+                                        household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
+                                        AnimatedVisibility(item.id == seenByAll, enter = fadeIn(coming()), exit = fadeOut(going())) { SeenMark() }
                                     }
                                     IconButton(onClick = { app.delete(item) },
                                         modifier = Modifier.semantics { contentDescription = "Delete ${item.name}" }) {
@@ -539,9 +543,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 text = {
                     Column {
                         OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("item") })
-                        household.adder(app.authors[item.id])?.let {
-                            Text("added by ${it.name}", Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
-                        }
+                        val added = app.authors[item.id]
+                        val about = household.adder(added?.by)?.let { "added by ${it.name}" }
+                            ?: added?.takeIf { it.by == household.uid }?.let { household.seen?.line(it.seq, household.names) }
+                        about?.let { Text(it, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium) }
                     }
                 },
                 confirmButton = {
