@@ -87,6 +87,48 @@ class ChatShoppingTest {
         assertEquals(listOf("chips", "wine", "ice"), offered)
     }
 
+    @Test fun theOfferTheListAndTheChatOnScreen() {
+        evening()
+        fun top(text: String) = screen.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        assertTrue("the preview is open", screen.onAllNodesWithText("make a list").fetchSemanticsNodes().size == 2)
+        screen.onNodeWithText("[x] wine").performClick()
+        screen.onNodeWithText("[ ] wine").assertExists()
+        screen.onAllNodesWithText("make a list").onLast().performClick()
+        until { !app.inventoryBusy && app.chat.exists }
+        screen.waitForIdle()
+        assertEquals(setOf("chips", "ice"), shopping.toSet())
+        screen.onNodeWithText("to buy").assertIsDisplayed()
+        // Its place is taken by what was just done, for a moment.
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        screen.waitForIdle()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        assertTrue(top("to buy") < top("chat"))
+        screen.onNodeWithContentDescription("doc night, 2 open", substring = true).assertExists()
+        screen.onNodeWithContentDescription("Check chips?").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Check chips").performClick()
+        until { !app.inventoryBusy && app.items.any { it.done } }
+        screen.onNodeWithText("done shopping").performClick()
+        until { !app.inventoryBusy && app.stock.isNotEmpty() }
+        screen.waitForIdle()
+        assertTrue("the chat stays", app.items.any { it.name == "chips?" })
+        screen.onNode(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "bought")).assertTextContains("chips?")
+    }
+
+    @Test fun oneLineCanNameSeveralThings() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u2" to "we need napkins and ice", "u2" to "salsa")
+        assertEquals(listOf("napkins", "ice", "salsa"), offered)
+        act { makeList(chatPicks.filter { it.name != "ice" }) }
+        assertEquals("still to be offered", listOf("ice"), offered)
+    }
+
+    @Test fun groceriesWithAFewJokesKeepTheirRooms() {
+        start(*(listOf("milk", "eggs", "bread", "rice", "shampoo", "bleach", "butter", "cheese", "apples", "tea") + listOf("lol", "thanks", "on my way")).map { "u2" to it }.toTypedArray())
+        assertEquals(emptyList<String>(), offered)
+        screen.onNodeWithText("kitchen").assertExists()
+    }
+
     @Test fun anAnswerIsNotARepeat() {
         start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u2" to "chips?", "u2" to "ice", "u2" to "salsa")
         assertEquals(emptyList<String>(), offered)

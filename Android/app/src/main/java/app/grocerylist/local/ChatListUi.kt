@@ -49,23 +49,20 @@ internal fun ChatOffer(
     modifier: Modifier = Modifier
 ) {
     if (count <= 0) return
-    val text = when {
-        made && count == 1 -> "1 new thing to buy"
-        made -> "$count new things to buy"
-        count == 1 -> "1 thing to buy"
-        else -> "$count things to buy"
-    }
+    val text = if (made) "$count new to buy" else "$count to buy"
+    val action = if (made) "add" else "make a list"
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
-        NoticeButton(if (made) "add" else "make a list", enabled = enabled, onClick = onClick)
+        NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $text" }, onClick)
     }
 }
 
-private fun pickKey(lines: List<String>): String = lines.joinToString("\u001f") { "${it.length}:$it" }
+/** One line can name several things, and more lines can join a pick while the sheet is open. */
+private val ChatPick.key get() = "${lines.first()}:${productKey(name)}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,7 +105,7 @@ internal fun ChatPreviewContent(
 ) {
     val untickedSaver = remember { listSaver<List<String>, String>(save = { it }, restore = { it }) }
     var unticked by rememberSaveable(stateSaver = untickedSaver) { mutableStateOf(emptyList<String>()) }
-    val chosen = picks.filter { pickKey(it.lines) !in unticked }
+    val chosen = picks.filter { it.key !in unticked }
     val maxRowsHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
 
     Column(
@@ -120,7 +117,7 @@ internal fun ChatPreviewContent(
             Modifier.weight(1f, fill = false).heightIn(max = maxRowsHeight).verticalScroll(rememberScrollState())
         ) {
             picks.forEach { pick ->
-                val key = pickKey(pick.lines)
+                val key = pick.key
                 val ticked = key !in unticked
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)

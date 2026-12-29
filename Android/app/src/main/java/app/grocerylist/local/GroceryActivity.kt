@@ -128,6 +128,8 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private var addedIds = emptySet<String>()
+    /** Added on this phone, by the last change made here. */
+    internal fun justAdded(id: String) = id in addedIds
     private var pendingName: String? = null
     private var locationRequest: CancellationTokenSource? = null
     private var registered = emptySet<String>()

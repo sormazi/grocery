@@ -71,6 +71,8 @@ private val typography = Typography(
 
 private const val PURCHASED = "purchased"
 private const val EMPTY = "empty"
+private const val TO_BUY = "to buy"
+private const val CHAT = "chat"
 
 private enum class Page { Blank, Invite, Setup, List, Kitchen, Stores, Settings }
 
@@ -138,17 +140,29 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var kitchen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showLists by rememberSaveable { mutableStateOf(false) }
+    /** What the chat agreed on is being looked over before it becomes a list. */
+    var previewing by rememberSaveable { mutableStateOf(false) }
     /** What signing in was for. It happens by itself once that is done. */
     var createAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
     var createTemporary by rememberSaveable { mutableStateOf(false) }
     val household = app.household
     val directory = household.directory
     val currentList = directory.activeList
-    val localOpen = app.items.count { !it.done }
+    val localOpen = app.chat.open(app.items)
     // An item that was just checked keeps its place until its line is drawn through.
     val settling = remember { mutableStateListOf<String>() }
     val (checked, active) = remember(app.items, settling.toList()) { app.items.partition { it.done && it.id !in settling } }
-    val groups = remember(active, app.stock) { grouped(active, chatIn(active.map { normalized(it.name) }), app::roomOf) }
+    val talking = remember(app.items, app.chat) { currentList.shared && app.chat.isTalk(app.items) }
+    val groups = remember(active, app.stock, app.chat, talking) {
+        when {
+            // A conversation is read in the order it was said. Its shopping list keeps things from one room together.
+            talking && app.chat.exists -> active.partition { it.id in app.chat.made }.let { (things, said) ->
+                listOf(TO_BUY to things.sortedBy { rooms.indexOf(app.roomOf(it.name)) }, CHAT to said).filter { it.second.isNotEmpty() }
+            }
+            talking -> listOf(null to active)
+            else -> grouped(active, chatIn(active.map { normalized(it.name) }), app::roomOf)
+        }
+    }
     /** What the list shows from the top: each room's heading, then its items. */
     val lines = remember(groups) { groups.flatMap { (room, items) -> listOfNotNull(room?.let(::roomKey)) + items.map(Item::id) } }
     val scope = rememberCoroutineScope()
@@ -170,13 +184,18 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val opened = remember { booleanArrayOf(false) }
     var next by remember { mutableStateOf<ListSummary?>(null) }
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
-    val seenByAll = remember(app.items, app.authors, household.uid, household.seen) { seenItem(app.items, app.authors, household.uid, household.seen) }
+    val seenByAll = remember(app.items, app.authors, app.chat, household.uid, household.seen) { seenItem(app.items.filter { it.id !in app.chat.made }, app.authors, household.uid, household.seen) }
     val first = app.items.firstOrNull()?.id
     val shownFirst = remember { arrayOf(first) }
     // Asked for before the list is measured, so the rows glide to make room instead of jumping.
     SideEffect {
         if (shownFirst[0] == first) return@SideEffect
         shownFirst[0] = first
+        if (app.chat.exists) {
+            // Someone else's message doesn't take the shopping list away from under a finger.
+            if (first == null || !app.justAdded(first)) return@SideEffect
+            if (first in app.chat.made) return@SideEffect listState.requestScrollToItem(0)
+        }
         val at = lines.indexOf(first) + if (app.review.isEmpty()) 0 else 1
         val shown = listState.layoutInfo.visibleItemsInfo
         // Somewhere in the middle it comes into view by itself. Otherwise it is brought there, under its heading.
@@ -387,7 +406,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
-                    LazyColumn(Modifier.weight(1f).teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
+                    Box(Modifier.weight(1f).teaches(Lesson.Chat)) {
+                    LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).teaches(Lesson.Check),
@@ -425,7 +445,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                             ItemName(item.name, item.done,
                                                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                                         }
-                                        household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
+                                        // Whoever made the list from the chat isn't who asked for the item.
+                                        if (item.id !in app.chat.made) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
                                         AnimatedVisibility(item.id == seenByAll, enter = fadeIn(coming()), exit = fadeOut(going())) { SeenMark() }
                                     }
                                     IconButton(onClick = { app.delete(item) },
@@ -441,7 +462,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             if (room != null) item(key = roomKey(room)) {
                                 RoomHeading(room, Modifier.animateItem(coming(), gliding(), going()).arrive(remember { arriving.remove(roomKey(room)) }))
                             }
-                            rows(items)
+                            if (room == CHAT) items(items, key = Item::id) { line ->
+                                val place = remember { if (fresh.remove(line.id)) ALONE else arriving.remove(line.id) }
+                                ChatLine(line.name, app.chat.isBought(line.id, app.items), household.adder(app.authors[line.id]?.by), line.id == seenByAll,
+                                    onEdit = { editId = line.id; editName = line.name }, onDelete = { app.delete(line) },
+                                    Modifier.animateItem(null, gliding(), going()).arrive(place))
+                            } else rows(items)
                         }
                         if (!tour && active.isEmpty() && app.review.isEmpty()) item(key = EMPTY) {
                             Text(
@@ -462,13 +488,20 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             if (expanded) rows(checked)
                         }
                     }
+                    }
                     val low = remember(app.suggestions, app.stock, app.items, app.copied) { lowItems(app.suggestions, app.stock.filterNot { it.id in app.copied }, app.items) }
                     // Restocking waits until the trip is over: one main action at a time.
                     val shopping = !tour && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
                     val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
+                    val offerChat = !tour && next == null && checked.isEmpty() && !typing && draft.isEmpty() && editId == null && !app.sending &&
+                        app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
-                    Appearing(low.takeIf { offerRestock && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
+                    Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
+                        ChatOffer(picks.size, app.chat.exists, !app.inventoryBusy, { if (app.chat.exists) app.makeList(picks) else previewing = true },
+                            Modifier.padding(top = 12.dp))
+                    }
+                    Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
                     Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -556,6 +589,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 },
                 dismissButton = { TextButton(onClick = { editId = null }) { Text("cancel") } }
             )
+        }
+        // Someone else may have made the list while this was open.
+        if (previewing) {
+            if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
+            else ChatPreview(app.chatPicks, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
         if (showLists) {
             ListSheet(

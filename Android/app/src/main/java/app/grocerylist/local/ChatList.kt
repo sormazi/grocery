@@ -18,12 +18,15 @@ internal class ChatList(
     private val said: Map<String, String?> = emptyMap(),
     /** How many had been said when a product was last bought or removed. What was said before that is settled. */
     private val settled: Map<String, Int> = emptyMap(),
+    /** What each line already gave, by product. A line can name more than went on the list. */
+    private val taken: Set<Pair<String, String>> = emptySet(),
     private val undone: Int = 0
 ) {
     /** Someone made the list, so new things from the chat are offered one by one from now on. */
     val exists get() = made.isNotEmpty()
 
-    fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled, undone)
+    fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
+        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } }, undone)
 
     /** Whether everything a chat line asked for is bought or in the cart. */
     fun isBought(line: String, items: List<Item>): Boolean {
@@ -33,7 +36,14 @@ internal class ChatList(
     }
 
     /** The members talk here, so what is typed is a message, even when it repeats something. */
-    fun isTalk(items: List<Item>) = exists || chatIn(items.map { normalized(it.name) }).size >= 3
+    fun isTalk(items: List<Item>) = exists || items.map { normalized(it.name) }.let { lines ->
+        // A few jokes between the groceries don't make it a chat.
+        val talk = chatIn(lines)
+        talk.size >= 3 && lines.count { it in talk } * 3 >= lines.size
+    }
+
+    /** How many things are still to buy, or lines to read when nobody made a list. */
+    fun open(items: List<Item>) = items.count { !it.done && (!exists || it.id in made) }
 
     /** What there is to shop for: the shopping list, or everything when nobody made one. */
     fun toBuy(items: List<Item>) = items.filter { if (exists) it.id in made else !isChat(it.name) }
@@ -43,12 +53,12 @@ internal class ChatList(
         val byId = items.associateBy(Item::id)
         val order = said.keys.withIndex().associate { it.value to it.index }
         val chat = said.keys.mapNotNull { id -> byId[id]?.takeIf { id !in made && !it.done } }.map { Said(it.id, said[it.id] ?: me, it.name) }
-        if (!exists && chatIn(chat.map { normalized(it.text) }).size < 3) return emptyList()
+        if (!isTalk(items)) return emptyList()
         val listed = items.filter { it.id in made && !it.done }.mapTo(HashSet()) { productKey(it.name) }
-        val used = made.values.flatten().toSet()
         val found = chatPicks(chat).filter { productKey(it.name) !in listed }.mapNotNull { pick ->
-            val since = settled[productKey(pick.name)] ?: 0
-            pick.copy(lines = pick.lines.filter { it !in used && order.getValue(it) >= since }).takeIf { it.lines.isNotEmpty() }
+            val key = productKey(pick.name)
+            val since = settled[key] ?: 0
+            pick.copy(lines = pick.lines.filter { (it to key) !in taken && order.getValue(it) >= since }).takeIf { it.lines.isNotEmpty() }
         }
         return if (exists || found.size >= ENOUGH_TO_BUY) found else emptyList()
     }
@@ -72,6 +82,7 @@ internal fun SQLiteDatabase.chatList(): ChatList {
     /** Trips by id: what they bought from the chat, and what was settled before. */
     val trips = HashMap<String, List<Pair<String, Int?>>>()
     val bought = HashSet<String>()
+    val taken = HashMap<String, List<Pair<String, String>>>()
     var undone = 0
     rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
         while (rows.moveToNext()) {
@@ -84,10 +95,10 @@ internal fun SQLiteDatabase.chatList(): ChatList {
                         "add" -> if (id !in said) {
                             said[id] = rows.getString(1)
                             names[id] = row.getString("name")
-                            row.optJSONArray("from")?.let { from -> made[id] = List(from.length()) { from.getString(it) } }
+                            row.optJSONArray("from")?.let { from -> made[id] = List(from.length()) { from.getString(it) }.also { lines -> taken[id] = lines.map { it to productKey(row.getString("name")) } } }
                         }
                         "edit" -> names[id] = row.getString("name")
-                        "undo" -> if (made.remove(id) != null) undone++
+                        "undo" -> if (made.remove(id) != null) { taken -= id; undone++ }
                         "delete" -> if (id in made) settled[productKey(names[id] ?: continue)] = said.size
                     }
                 }
@@ -104,5 +115,5 @@ internal fun SQLiteDatabase.chatList(): ChatList {
             }
         }
     }
-    return ChatList(made, bought, said, settled, undone)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), undone)
 }

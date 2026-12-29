@@ -470,7 +470,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             fun count() {
                 Memory.queue.execute {
                     val n=runCatching { Memory(app.applicationContext,path).use {
-                        it.readableDatabase.listItems().count { row -> !row.done }
+                        val db=it.readableDatabase
+                        (if (isSharedFile(path)) db.chatList() else ChatList()).open(db.listItems())
                     } }.getOrNull() ?: return@execute
                     main.post { if (generation==epoch && uid==user)
                         lists=lists.map { if (it.id==id) it.copy(unchecked=n) else it } }

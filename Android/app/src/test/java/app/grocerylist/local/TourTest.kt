@@ -295,6 +295,25 @@ class TourTest {
                     screen.onNodeWithText(it, substring = true).assertExists()
                 }
             }
+            Lesson.Chat -> {
+                val shared = "shared-u1-l1.db"
+                val said = listOf("where are you?", "on my way", "lol", "chips", "ice", "wine?", "whatever you like").mapIndexed { at, line ->
+                    org.json.JSONObject().put("seq", at + 1).put("actor", if (at % 2 == 0) "u1" else "u2")
+                        .put("payload", listOperation(listOf(Change(Item(line), "add", "typed"))))
+                }
+                Memory(Fixture.context, shared).use { it.writableDatabase.receive(org.json.JSONArray(said)) }
+                val house = Fixture.context.getSharedPreferences("house", 0)
+                house.edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+                    .putString("lists", """[{"id":"l1","name":"doc night","temporary":false,"owner":"u1"}]""").commit()
+                close()
+                open()
+                until { app.chatPicks.isNotEmpty() }
+                screen.onNodeWithText("3 to buy").assertIsDisplayed()
+                screen.onNodeWithText("make a list").assertHasClickAction()
+                close()
+                Fixture.context.deleteDatabase(shared)
+                house.edit().clear().commit()
+            }
             Lesson.Home -> {
                 screen.onNodeWithContentDescription("Check milk").performClick()
                 until { app.items.single().done }
