@@ -480,6 +480,8 @@ class GroceryActivity : ComponentActivity() {
     /** Who is getting which item, by item id. */
     internal var getters by mutableStateOf(emptyMap<String,String>())
         private set
+    /** How many things someone is getting, also those in the cart. */
+    internal fun getting(id: String) = items.count { getters[it.id] == id }
     /** Lines that only say who is getting something else on the list. */
     internal var claimLines by mutableStateOf(emptySet<String>())
         private set

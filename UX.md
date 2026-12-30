@@ -82,7 +82,12 @@ Never apply these mechanically.
   below it, without checkboxes. Nothing in the chat is moved or removed. From then
   on a product you ask for or claim goes on it as you say it, and one undo takes back
   both. What someone else said, or what might be talk, is still offered.
-- Who is getting an item is a name after it ("wine · maya"), from what they say in
+- People are elements, as in the periodic table: a tile with two letters of their name, in
+  chats, on lists and at the top. Whoever would get the same letters gets another one of
+  their own name ("Ma", "Mi", "Mk"), never a number. The large tiles have how many things
+  someone is getting in the corner. It is the same on every phone (`Elements.kt`). The
+  whole name is with the members, in the item's window, and in what a screen reader says.
+- Who is getting an item is their tile after it ("wine · Ma"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.
 - Any other list is grouped by the rooms of home. One main button ends the trip; undo

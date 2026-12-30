@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -120,31 +120,10 @@ internal fun ago(then: Long?, now: Long): String {
     }
 }
 
-@Composable
-internal fun MemberBadge(name: String, here: Boolean) = Initial(name.take(1).uppercase(), here, Modifier.size(32.dp)) {
-    Text(it, style = MaterialTheme.typography.bodyMedium)
-}
-
-/** Beside an item someone else added. Your own items have none. */
-@Composable
-internal fun AdderBadge(adder: Adder) = Initial(
-    adder.initial, false,
-    Modifier.padding(start = 8.dp).size(24.dp).clearAndSetSemantics { contentDescription = "added by ${adder.name}" }
-) { Text(it, fontSize = 12.sp, lineHeight = 14.sp) }
-
 /** On your newest item that everyone on the list has seen. Your older ones were seen too. */
 @Composable
 internal fun SeenMark() = Text("seen", Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = "seen by everyone" },
     color = muted, style = MaterialTheme.typography.bodyMedium)
-
-@Composable
-private fun Initial(letter: String, here: Boolean, modifier: Modifier, text: @Composable (String) -> Unit) {
-    Box(
-        modifier.background(charcoal, RoundedCornerShape(6.dp))
-            .border(if (here) 2.dp else 1.dp, if (here) notice else Color(0xFF8A8A8A), RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center
-    ) { text(letter) }
-}
 
 @Composable
 internal fun ListHeader(
@@ -172,8 +151,9 @@ internal fun ListHeader(
         AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // People here now come first, so they are never hidden behind the count.
+                val names = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
                 members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
-                    MemberBadge(name.ifBlank { id }, here.any { it.first == id })
+                    ElementTile(household.symbol(id), here = here.any { it.first == id }, count = app.getting(id), name = name.takeIf { names && it.isNotBlank() }, side = 40.dp)
                 }
                 if (members.size > 3) Text("+${members.size - 3}", style = MaterialTheme.typography.bodyMedium)
             }
@@ -504,7 +484,7 @@ private fun ListSettings(
             val label = email.ifBlank { id.take(8) }
             HorizontalDivider(color = ink.copy(alpha = .12f))
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                MemberBadge(label, here)
+                ElementTile(household.symbol(id), here = here, count = app.getting(id), side = 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {}) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

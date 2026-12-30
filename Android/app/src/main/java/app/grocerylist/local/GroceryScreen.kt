@@ -446,7 +446,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                             ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else household.getter(app.getters[item.id]))
                                         }
                                         // Whoever made the list from the chat isn't who asked for the item.
-                                        if (item.id !in app.chat.made) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
+                                        // Someone who adds what they get themselves has one box, not two.
+                                        if (item.id !in app.chat.made && (app.getters[item.id] != app.authors[item.id]?.by || talking && !app.chat.exists)) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
                                         AnimatedVisibility(item.id == seenByAll, enter = fadeIn(coming()), exit = fadeOut(going())) { SeenMark() }
                                     }
                                     IconButton(onClick = { app.delete(item) },
