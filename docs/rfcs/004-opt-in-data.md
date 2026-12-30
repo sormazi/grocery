@@ -70,7 +70,7 @@ function public.forget(secret text) returns void
 **On the phone, before anything is queued:**
 1. Consent is on.
 2. `words` are the suggested words exactly as shown, in lower case. They are included only if **every** line in `ChatPick.lines` was written by this person on this account. If any was not, or the author is unknown or a browser guest, `words` is null.
-3. `words` is also null when they do not fit the pattern above, or when `roomFor` puts the phrase or any single word of it in `medicine` or `self-care`. That covers medicines, tampons and pregnancy tests.
+3. `words` is also null when they do not fit the pattern above, or when `roomFor` puts the phrase or any single word of it in `medicine`, `self-care`, `bathroom` or `baby`. That covers medicines, pregnancy tests and tampons, which are in `bathroom`.
 4. It is a suggestion that `readChat` made. A word someone tapped by hand is never sent. If the reading no longer finds the suggestion, nothing is sent.
 5. The row waits one day. Undoing "not an item" within that day removes it.
 
@@ -88,11 +88,13 @@ Entry points: `Sharing.bought(trip, names)` as today, `Sharing.corrected(id, wor
 - It appears after 1.2 times that gap, and not after 2.5 times. "Still have it" silences it as today.
 - The score is .59, below every real pattern (.60 and up).
 - From the fourth different day, only the person's own rhythm counts. One day is not enough: many things are bought once.
-- `Memory.kt` finds the line with `Products.match(name)`, the same rule that decides what is sent, so "organic whole milk" uses the line for milk. At most one borrowed prediction shows per listed product, and none when a real one for that product already shows. Names are matched once per product and kept in memory.
+- `Memory.kt` finds the line with `Products.match(name)`, the same rule that decides what is sent, so "organic whole milk" uses the line for milk. At most one borrowed prediction shows per listed product, and none once any name for that product has four days of its own. The age counts from the newest purchase of any of its names, so whole milk isn't due the day after organic milk. Names are matched once per product and kept in memory.
 
 **Deleting:** `sharing.expire()` runs daily with pg_cron and deletes purchases after 24 months and corrections after 90 days. It keeps no totals. It must keep running, so the project may not be one that pauses (section 10).
 
 The SQL above ran correctly in PGlite on December 30, 2026: retries, all limits, the two unlinked ids, the pattern, both thresholds, the 12 weeks, forgetting, expiry, closed tables, and schema, undo, schema. pg_cron was not tried.
+
+Two rules were tightened while building, on December 30, 2026: the rooms that count as private, and the last sentence about borrowed predictions.
 
 ## 4. Replay and `journals.json`
 Not changed. Nothing is written to the journal.
