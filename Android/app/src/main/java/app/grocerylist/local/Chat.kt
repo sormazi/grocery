@@ -31,7 +31,7 @@ private val verbs = set("""
     leave leaving left bring bringing made make making found find get getting take took need work working live guess mean finish finished already just
     late early home here there ready call text msg ask send pick meet talk try tried wait stop eat sleep wat r add tired hungry sick lost so not never always really still also both all
 """)
-private val contractions = set("im ive hes shes theyre youre youve youll thats whats wheres whos hows theres heres isnt arent wasnt doesnt didnt cant couldnt wouldnt")
+private val contractions = set("itll itd thatll thatd therell wholl im ive hes shes theyre youre youve youll thats whats wheres whos hows theres heres isnt arent wasnt doesnt didnt cant couldnt wouldnt")
 private val asks = set("who whos what whats wat when where wheres why how hows did does do is are was were")
 private val politeAsks = set("can could will would should shall have has")
 private val asked = subjects + set("it that this there anyone anybody someone everyone everybody your my the our is are was were do does did many much time about")

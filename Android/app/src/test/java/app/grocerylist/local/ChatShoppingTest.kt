@@ -200,22 +200,115 @@ class ChatShoppingTest {
         until { app.getters.size == 1 }
     }
 
-    @Test fun whatIsNeededLaterIsOfferedToo() {
-        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u2" to "salsa", "u1" to "ice", "u1" to "chicken is needed")
+    /** Avi's list on test14 and test15: only what was on it before a line was said could be claimed. */
+    private fun docnight() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u1" to "wine", "u2" to "salsa")
+        act { makeList(chatPicks.filter { it.name != "salsa" }) }
+        assertEquals(setOf("chips", "wine"), shopping.toSet())
+    }
+    private fun getter(name: String) = app.items.firstOrNull { it.name == name && it.id in app.chat.made }?.let { app.getters[it.id] }
+    private fun settle() { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10)); screen.waitForIdle() }
+
+    @Test fun whatIsSaidGoesOnTheListAtOnce() {
+        docnight()
+        act { add("ok ill get the wine") }
+        act { add("im testing features") }
+        act { add("if you say ill get the wine") }
+        act { add("itll say you") }
+        assertEquals("talk adds nothing", setOf("chips", "wine"), shopping.toSet())
+        assertEquals("u1", getter("wine"))
+        for ((line, name) in listOf("ill get chicken also" to "chicken", "ill get rice too" to "rice", "i'll get bread as well" to "bread")) {
+            app.runOnUiThread { app.add(line) }
+            assertTrue("$name is there before it is saved", name in shopping)
+            until { !app.inventoryBusy }
+            assertEquals(name, 1, shopping.count { it == name })
+            assertEquals(name, "u1", getter(name))
+            assertTrue("the line stays", app.items.any { it.name == line && it.id !in app.chat.made })
+        }
+        act { add("ill get chips") }
+        assertEquals("u1", getter("chips"))
+        assertEquals("not twice", 1, shopping.count { it == "chips" })
+        for ((line, name) in listOf("eggs are needed" to "eggs", "we need milk" to "milk", "butter" to "butter")) {
+            act { add(line) }
+            assertTrue(name, name in shopping)
+            assertNull(name, getter(name))
+        }
+        assertEquals("what maya said is still offered", listOf("salsa"), offered)
+    }
+
+    /** Everything typed into the box one after the other, the way it was on the phone. */
+    @Test fun typedOneAfterTheOther() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u1" to "wine", "u2" to "salsa")
+        act { makeList(chatPicks.filter { it.name != "salsa" }) }
+        settle()
+        val box = screen.onNode(hasSetTextAction())
+        box.performClick()
+        fun send(line: String) {
+            box.performTextInput(line)
+            box.performImeAction()
+            until { !app.inventoryBusy && app.items.any { it.name == line } }
+        }
+        listOf("ok ill get the wine", "im testing features", "if you say ill get the wine", "itll say you", "ill get chicken also", "ill get chips").forEach(::send)
+        settle()
+        System.getenv("CLAIM_OLD")?.let {
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            send("chicken is needed"); send("ill get the chicken"); settle()
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            return
+        }
+        assertEquals("u1", getter("chicken"))
+        send("chicken is needed")
+        send("ill get the chicken")
+        settle()
+        assertEquals(setOf("chicken", "chips", "wine"), shopping.toSet())
+        assertEquals(3, shopping.size)
+        assertEquals("u1", getter("chicken"))
+        screen.onAllNodesWithContentDescription("you're getting it", useUnmergedTree = true).assertCountEquals(3)
+        picture("typed")
+    }
+
+    @Test fun undoTakesBackTheLineAndTheItem() {
+        docnight()
+        val before = app.items.toSet()
+        act { add("ill get chicken also") }
+        assertTrue("chicken" in shopping)
+        act { undo() }
+        assertEquals(before, app.items.toSet())
+        act { add("ill get chicken also") }
+        assertTrue("again", "chicken" in shopping)
+        act { delete(items.first { it.name == "chicken" }) }
+        assertFalse("removed stays removed", "chicken" in shopping || "chicken" in offered)
+    }
+
+    @Test fun aQuestionStillWaitsForAnAnswer() {
+        docnight()
+        act { add("cheese?") }
+        assertFalse("cheese" in shopping)
+        says("u2", "grapes?")
+        act { restock("nothing"); remote(Memory(this, shared).use { it.readableDatabase.listItems() }, revision) }
+        until { app.items.any { it.name == "grapes?" } }
+        act { add("yes") }
+        assertTrue("grapes" in shopping)
+        assertFalse("nobody answered avi", "cheese" in shopping)
+    }
+
+    @Test fun theOfferStaysWhileTheBoxHasFocus() {
+        docnight()
+        settle()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNode(hasSetTextAction()).performClick()
+        settle()
+        screen.onNode(hasSetTextAction()).assertIsFocused()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNode(hasSetTextAction()).performTextInput("ill get chicken also")
+        screen.onNode(hasSetTextAction()).performImeAction()
+        until { !app.inventoryBusy && "chicken" in shopping }
         screen.waitForIdle()
-        screen.onNodeWithText("4 to buy").assertIsDisplayed()
-        screen.onNodeWithText("make a list").performClick()
-        screen.waitForIdle()
-        screen.onNodeWithText("[x] chicken").performClick()
-        screen.onAllNodesWithText("make a list").onLast().performClick()
-        until { !app.inventoryBusy && app.chat.exists }
-        assertEquals(setOf("chips", "salsa", "ice"), shopping.toSet())
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
-        act { add("rice is needed") }
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
-        screen.waitForIdle()
-        assertEquals(setOf("chicken", "rice"), app.chatPicks.map { it.name }.toSet())
-        screen.onNodeWithText("2 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("chicken is on the list.").assertIsDisplayed()
+        picture("said")
+        settle()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        picture("said-later")
     }
 
     @Test fun aLineAboutTheMilkIsNotGroceries() {

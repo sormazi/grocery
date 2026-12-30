@@ -11,7 +11,7 @@ android {
         minSdk 29
         targetSdk 35
         // 25 was a household pilot that is on some phones. Android refuses anything lower over it.
-        versionCode 26
+        versionCode 27
         versionName '1.16'
         // Every build links to the policy, in settings. Served by invites/policy.mjs.
         def privacyUrl = providers.gradleProperty('GROCERY_PRIVACY_URL').getOrElse('https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/privacy')

@@ -42,7 +42,7 @@ private val elsewhere = Regex("\\b(?:need|want|going|have) to (?!(?:$GET|restock
 /** Names no product: "something to drink". */
 private val vague = Regex("^(?:something|anything|stuff|things?|everything|nothing|it|that|this|them|those|these|one|ones|some|more|food|snacks? ideas?|what|both|either|all|other(?:s| stuff| things)?|to (?:eat|drink|go|snack))\\b(?! (?:bagels?|bars?|seasoning))")
 private val lead = Regex("^(?:(?:and|so|also|but|oh|ooh|btw|please|pls|lol|haha|then|just|maybe|like|or|plus|even|definitely|babe|guys|dude|some|more|a few|a couple(?: of)?|a lot of|lots of|any|the|a|an|another|extra(?= (?:chips|ice|cups|napkins))|actually|with|for) )+")
-private val tail = Regex("(?: (?:please|pls|plz|too|also|as well|lol|haha+|instead|then|maybe|tho|though|btw|tonight|tomorrow|today|now|again|right|left|yall|guys|babe|if (?:you|they|u|theres|there|we|possible|its|theyre).*|(?:on|to|onto) (?:the|our|this|my) (?:shopping |grocery )?list|for (?:me|us|you|everyone|breakfast|lunch|dinner|tonight|tomorrow|today|sure|later|now|the (?:party|night|weekend|trip|table))|(?:would|will|could) be (?:\\w+ ?){1,3}|sounds? (?:\\w+ ?){1,2}|(?:is|are) (?:good|great|fine|ok|okay|perfect|nice)|(?:when|while|on) (?:you|ur|your|the way|we).*|when.*))+$")
+private val tail = Regex("(?: (?:please|pls|plz|too|also|as ?well|lol|haha+|instead|then|maybe|tho|though|btw|tonight|tomorrow|today|now|again|right|left|yall|guys|babe|if (?:you|they|u|theres|there|we|possible|its|theyre).*|(?:on|to|onto) (?:the|our|this|my) (?:shopping |grocery )?list|for (?:me|us|you|everyone|breakfast|lunch|dinner|tonight|tomorrow|today|sure|later|now|the (?:party|night|weekend|trip|table))|(?:would|will|could) be (?:\\w+ ?){1,3}|sounds? (?:\\w+ ?){1,2}|(?:is|are) (?:good|great|fine|ok|okay|perfect|nice)|(?:when|while|on) (?:you|ur|your|the way|we).*|when.*))+$")
 private val flavours = Regex("\\bsalt and (?:vinegar|pepper)\\b|\\bblack and white\\b|\\b(?:sour cream|cream) and\\b|\\bfish and chips\\b|\\bhead and shoulders\\b")
 private val yesFace = Regex("[\\x{1F44D}\\x{2764}\\x{1F60D}\\x{1F64C}\\x{1F44C}\\x{1F4AF}\\x{1F525}\\x{1F60B}\\x{1F924}\\x{2705}\\x{1F970}\\x{1F389}\\x{1F929}]")
 private val noFace = Regex("[\\x{1F44E}\\x{1F922}\\x{1F92E}\\x{274C}\\x{1F645}]")
@@ -154,7 +154,7 @@ internal fun readChat(chat: List<Said>): Reading {
         return parts.map(::clean).filter { name ->
             val size = nameWords(name).size
             val known = productAt(name) != null
-            size > 0 && !vague.containsMatchIn(name) && !(isChat(name) && !known) && size <= (if (known) 7 else if (sure) 4 else 3)
+            size > 0 && !vague.containsMatchIn(name) && !noProduct.matches(name) && !(isChat(name) && !known) && size <= (if (known) 7 else if (sure) 4 else 3)
         }
     }
 
@@ -280,7 +280,7 @@ internal fun readChat(chat: List<Said>): Reading {
                 val what = lacking.groupValues[1]
                 // "is chicken needed?" waits for a yes, like any other question.
                 if (asking) ideas.forEach { it.current = false }
-                if (!notThings.containsMatchIn(what) && !noProduct.matches(what)) {
+                if (!notThings.containsMatchIn(what)) {
                     things(what, asking, true).map { note(line, it, asking) }.let { if (it.isNotEmpty()) recent = it }
                 }
                 continue

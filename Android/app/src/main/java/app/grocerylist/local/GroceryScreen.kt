@@ -495,7 +495,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val shopping = !tour && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
                     val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
-                    val offerChat = !tour && next == null && checked.isEmpty() && !typing && draft.isEmpty() && editId == null && !app.sending &&
+                    // The box keeps its focus after something is sent, so only words in it count as typing.
+                    val offerChat = !tour && next == null && checked.isEmpty() && draft.isEmpty() && editId == null && !app.sending &&
                         app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->

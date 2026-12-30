@@ -117,6 +117,22 @@ internal class ChatList(
         return if (exists || found.size >= ENOUGH_TO_BUY) found else emptyList()
     }
 
+    /** The list with [lines] just said on this phone, before they are saved. */
+    fun hearing(lines: List<Item>) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken, undone,
+        keys + lines.associate { it.id to productKey(it.name) }, taps, fetched)
+
+    /**
+     * What [lines], said just now, put on a shopping list that exists: what they name, and what they agree to.
+     * [open] is what was already offered, and stays that way. So does anything that isn't a product we know: "itll say you"
+     * can look like one, and nobody checks what goes on the list by itself.
+     */
+    fun asked(lines: List<Item>, items: List<Item>, me: String?, open: List<ChatPick>): List<ChatPick> {
+        if (!exists) return emptyList()
+        val new = lines.mapTo(HashSet(), Item::id)
+        val before = open.mapTo(HashSet()) { productKey(it.name) }
+        return picks(items, me).filter { pick -> isJustAProduct(pick.name) }.filter { pick -> pick.lines.any(new::contains) || productKey(pick.name) !in before }
+    }
+
     /**
      * The changes that put [picks] on the list. Two phones that do this at the same moment give an item the same id, and
      * a list takes each id once. After an undo the ids are new, so that it can be done again.

@@ -503,12 +503,15 @@ class GroceryActivity : ComponentActivity() {
         if (changes.isEmpty()) return
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
-        // On screen at once, not after it is saved.
-        chat = chat.with(changes)
+        onList(chat, picks, changes)
+        say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    /** Shows what went on the list at once, not after it is saved. */
+    private fun onList(heard: ChatList, picks: List<ChatPick>, changes: List<Change>) {
+        chat = heard.with(changes)
         getters = getters + changes.mapNotNull { new ->
             picks.firstOrNull { it.lines == new.from && normalized(it.name) == new.item.name }?.by?.let { new.item.id to it }
         }
-        say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
     }
     /** The newest change of a shared list that this phone has. */
     internal var latest by mutableLongStateOf(0L)
@@ -731,12 +734,20 @@ class GroceryActivity : ComponentActivity() {
         }
         changes.addAll(0, added.map { Change(it, "add", source) })
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
-        if (changes.isNotEmpty()) update(added + list, changes, added.map(Item::id).toSet(), before)
+        // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
+        val heard = chat.hearing(added)
+        val picks = if (talking && added.isNotEmpty()) heard.asked(added, added + list, household.uid, chatPicks) else emptyList()
+        val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
+        changes += asked
+        val all = asked.map(Change::item) + added
+        if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
+        if (asked.isNotEmpty()) onList(heard, picks, asked)
         status = ""
         val now = before.singleOrNull()?.let { old -> list.first { it.id == old.id }.name }
         if (repeats.size == 1) say("${repeats[0]} is already on your list.")
         else if (repeats.isNotEmpty()) say("${repeats.size} are already on your list.")
         else if (now != null && added.isEmpty()) say("changed to $now.")
+        else if (asked.isNotEmpty()) say(if (asked.size == 1) "${asked[0].item.name} is on the list." else "${asked.size} things are on the list.")
     }
 
     internal fun undo() {
