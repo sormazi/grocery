@@ -90,6 +90,8 @@ Never apply these mechanically.
   So does one that is mostly groceries, because messages have no checkboxes. What is
   checked is always on the paper, where it can be unchecked.
   (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
+- Only products we know are offered from a chat, or what someone says to buy. When it is
+  wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
 - Who is getting an item is a name after it ("wine · maya"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.

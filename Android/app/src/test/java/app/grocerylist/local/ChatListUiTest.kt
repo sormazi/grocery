@@ -223,4 +223,19 @@ class ChatListUiTest {
         compose.onNodeWithText("i can't get this").performClick()
         compose.runOnIdle { assertEquals(listOf(true, true, false), tapped) }
     }
+
+    @Test fun whatIsNotAnItemCanBeSaidOnASmallScreenWithLargeText() {
+        val picks = listOf(ChatPick("wine", listOf("line-1")), ChatPick("bread", listOf("line-2")))
+        var refused = emptyList<ChatPick>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                Box(Modifier.width(320.dp)) { ChatPreviewContent(picks, onMake = {}, onRefuse = { refused = it }) }
+            }
+        }
+        compose.onNodeWithText("> these aren't items").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(picks, refused)
+        compose.onNodeWithText("[x] wine").performClick()
+        compose.onNodeWithText("> unticked aren't items").performClick()
+        assertEquals(picks.take(1), refused)
+    }
 }

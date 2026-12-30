@@ -532,7 +532,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
                         ChatOffer(picks.size, app.chat.exists, !app.inventoryBusy, { if (app.chat.exists) app.makeList(picks) else previewing = true },
-                            Modifier.padding(top = 12.dp))
+                            Modifier.padding(top = 12.dp), onLook = { previewing = true }.takeIf { app.chat.exists })
                     }
                     Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
                     Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
@@ -648,7 +648,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         // Someone else may have made the list while this was open.
         if (previewing) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
-            else ChatPreview(app.chatPicks, household::getter, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
+            else ChatPreview(app.chatPicks, household::getter, app.chat.exists, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
         if (showLists) {
             ListSheet(

@@ -24,7 +24,7 @@ private val goAhead = Regex("^(?:go for it|(?:lets )?do it|me(?: too| please)?|(
 private val no = Regex("^(?:no+|nope|nah+|never ?mind|nvm|forget (?:it|that)|pass|ew+|yuck|gross|rather not|not (?:really|that|for me|a fan|now|this time)|maybe not|dont (?:get|buy|bring|need|want|like)|i (?:dont|do not)|we (?:dont|do not)|skip|hate|i hate|too (?:much|expensive|many))\\b")
 private val aside = Regex("^(?:(?:actually|oh|ooh+|omg|well|hm+|honestly|wait|i think|i guess|tbh|haha|lol)\\b ?)+")
 private val against = Regex("\\b(?:no|not|dont|never|skip|without|hate|awful|gross|enough|instead of|allergic|cant|isnt|arent)\\b")
-private val haveNone = Regex("\\b(?:(?:have|got|theres|there is|are|were|were all|im) (?:no|out of|low on)|ran out of|run(?:ning)? (?:out of|low on)|out of|low on|(?:dont|do not) have (?:any |enough )?|there(?:s| is| are)? ?(?:isnt|arent|not) (?:any|enough)(?: more)?)\\s*")
+private val haveNone = Regex("\\b(?:(?:have|got|theres|there is|are|were|were all|im) (?:no|out of|low on)|ran out of|run(?:ning)? (?:out of|low on)|out of|low on|(?:dont|do not) have (?:any |enough )?|there(?:s| is| are)? ?(?:isnt|arent|not) (?:any|enough)(?: more)?)(?:\\s+|$)")
 private val haveSome = Regex("\\b(?:(?:i|we) (?:already |still )?(?:have|got|bought|grabbed|picked up|brought|ordered)|already (?:have|got|bought|ordered)|(?:ive|weve) (?:already )?(?:got|bought)|(?:im|ill|i will|i can) (?:bring|bringing)|(?:is|are) (?:covered|sorted|taken care of))\\b(?! to\\b)")
 private val isThere = Regex("^(?:do|did) (?:$PEOPLE) (?:still |already )?(?:have|got|get|buy|bring|grab)\\b|^(?:is|are) there\\b|^any\\b(?=.*\\bleft\\b)")
 private val proposal = Regex("^(?:(?:should|shall|can|could) (?:we|i|us) (?:also |maybe |just )?(?:$GET)|(?:do|does|would) (?:$PEOPLE) (?:also |even |still )?(?:want|need|like)(?: to (?:$GET))?|(?:what|how) (?:about|bout)|(?:does )?(?:anyone|anybody|everyone|you|u|yall)(?: guys)? (?:want|need|like|for)|(?:want|wanna)(?: to)?(?: (?:$GET))?|maybe(?: (?:we (?:should|could|can)))?(?: (?:$GET)\\b)?|thoughts on|is .* (?:ok|okay|fine|good)$)\\b")
@@ -36,6 +36,8 @@ private val isNeeded = Regex("^(?:(?:is|are) (?=.*\\b(?:needed|required|necessar
 private val hasRunOut = Regex("^(?!my .*missing)(.+?) (?:(?:is|are|has|have|just|already|completely|totally|basically) )*(?:(?:all |almost |nearly |about )?(?:ran out|run out|running (?:low|out)|low|finished|gone|empty|used up|missing)|(?:all|almost|nearly|about|completely) out)$SOON")
 private val couldUse = Regex("^(?:(?:we|i|were|we are|im) )?(?:(?:really|still|also) )?(?:must have|could (?:really |also )?use|missing) (?!been\\b)(.+)$")
 private val putOn = Regex("^(?:(?:can|could) (?:you|u|someone) )?(?:please |pls )?put (?=.* on (?:the|our|this|my) (?:shopping |grocery )?list\\b)")
+/** Only these are said about things from a store and hardly anything else. "we need approval" and "add dark mode" are talk. */
+private val shops = Regex("\\b(?:buy|pick ?up)\\b")
 /** Needed, but not from a store. */
 private val noProduct = Regex("^(?:(?:a|an|the|some|any|more|your|my|our|much|lots of|little|bit of) )*(?:help|hand|break|nap|space|patience|advice|answers?|reply|replies|confirmation|payment|address|luck|work|effort|changes?|info|update|vacation|holiday|love|hugs?|quiet|silence|shower|bath|ride|lift|seat|uber|friends?|volunteers?|id|password)$")
 /** Common words that name nothing to buy, whether they are said, asked ("ready?") or answered. */
@@ -307,7 +309,7 @@ internal fun readChat(chat: List<Said>): Reading {
                 // "is chicken needed?" waits for a yes, like any other question.
                 if (asking) ideas.forEach { it.current = false }
                 if (!notThings.containsMatchIn(what)) {
-                    things(what, asking, true).map { note(line, it, asking) }.let { if (it.isNotEmpty()) recent = it }
+                    things(what, asking, true).filter { productAt(it) != null }.map { note(line, it, asking) }.let { if (it.isNotEmpty()) recent = it }
                 }
                 continue
             }
@@ -332,7 +334,7 @@ internal fun readChat(chat: List<Said>): Reading {
             val idea = proposal.find(said)
             val ask = request.find(said)
             when {
-                none != null && !asking -> things(said.substring(none.range.last + 1), false, true).forEach { note(line, it, false) }
+                none != null && !asking -> things(said.substring(none.range.last + 1), false, true).filter { productAt(it) != null }.forEach { note(line, it, false) }
                 stock != null && asking -> {
                     ideas.forEach { it.current = false }
                     things(said.substring(stock.range.last + 1), true, true).forEach { note(line, it, asking = true, missing = true) }
@@ -344,12 +346,12 @@ internal fun readChat(chat: List<Said>): Reading {
                     // "no" to "do we have milk?" means it is needed.
                     if (named.isEmpty()) answer(line, false) else named.forEach { it.stand = Stand.Refused }
                 }
-                idea != null && (asking || !item || said.startsWith("maybe")) -> things(said.substring(idea.range.last + 1), true, true).let { named ->
+                idea != null && (asking || !item || said.startsWith("maybe")) -> things(said.substring(idea.range.last + 1), true, true).filter { productAt(it) != null || shops.containsMatchIn(idea.value) }.let { named ->
                     if (named.isEmpty()) ideas.forEach { it.current = false }
                     named.forEach { note(line, it, asking = true) }
                 }
                 ask != null && !against.containsMatchIn(said.removePrefix("dont forget")) && productNotBefore(said, ask) ->
-                    things(said.substring(ask.range.last + 1), false, true).filter { productAt(it) != null || !notThings.containsMatchIn(it) }.forEach { note(line, it, false) }
+                    things(said.substring(ask.range.last + 1), false, true).filter { productAt(it) != null || shops.containsMatchIn(ask.value) && !notThings.containsMatchIn(it) }.forEach { note(line, it, false) }
                 !item || isChat(said) -> {
                     val named = mentioned(said)
                     when {
@@ -360,8 +362,9 @@ internal fun readChat(chat: List<Said>): Reading {
                         asking -> ideas.forEach { it.current = false }
                     }
                 }
+                // A question can have a spelling slip in it: "savugnon blanc?". A room is found for those.
                 // Nobody asked for it, so only a plain product counts: "just testing" and "i spilled the wine" are talk.
-                else -> things(said, asking, false).filter { asking || isJustAProduct(it) || about(it) != null }.let { named ->
+                else -> things(said, asking, false).filter { asking && (productAt(it) != null || roomFor(it) != "other") || isJustAProduct(it) || about(it) != null }.let { named ->
                     if (named.isEmpty() && !asking && praise.containsMatchIn(said)) answer(line, true)
                     named.forEach { note(line, it, asking) }
                 }
