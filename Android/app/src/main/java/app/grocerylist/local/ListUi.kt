@@ -222,6 +222,8 @@ internal fun ListSheet(
     onDismiss: () -> Unit,
     onPick: (ListSummary) -> Unit,
     onReviewInvite: () -> Unit,
+    /** The other pages, where the list itself has no buttons for them. */
+    pages: List<Pair<String, () -> Unit>> = emptyList(),
     onCreate: (name: String, temporary: Boolean, share: Boolean) -> Unit
 ) {
     val household = app.household
@@ -358,6 +360,9 @@ internal fun ListSheet(
                     onRemove = { removing = it },
                     onEnd = { confirm = if (ownsActive || !active.shared) "delete" else "leave" }
                 )
+            }
+            if (pages.isNotEmpty() && !showCreate) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                pages.forEach { (name, open) -> TextButton(onClick = { close(open) }) { Text(name) } }
             }
         }
     }

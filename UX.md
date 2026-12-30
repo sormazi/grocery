@@ -82,6 +82,12 @@ Never apply these mechanically.
   below it, without checkboxes. Nothing in the chat is moved or removed. From then
   on a product you ask for or claim goes on it as you say it, and one undo takes back
   both. What someone else said, or what might be talk, is still offered.
+- When two or more people talk in a shared list, it is shown as a conversation: their
+  messages, and what there is to buy on a paper that floats on top, at the right to
+  begin with. It has no "chat" and "to buy" headings. A tap opens the paper and checks
+  things off, a drag moves it off a message. Stores, home and settings are then behind
+  the list's name. Shared lists nobody talks in, and the tutorial, stay a plain list.
+  (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
 - Who is getting an item is a name after it ("wine · maya"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.
@@ -111,6 +117,9 @@ Never apply these mechanically.
 ## Grocery: look
 - Black, white, monospace; pixel font for headings only. Coral is for the
   one main action and for what the app noticed.
+- One exception: the paper in a conversation is warm paper with dark ink, rounded and
+  creased (`Paper.kt`). Nothing else looks like paper. It has two moves of its own: a nudge
+  when something lands on it, and unfolding.
 - Reuse: `PageHeader`, `Toggle` ([on]/[off]), `Fold` (> / v), `Note`,
   `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`,
   and the motion in Motion.kt. `> text` opens or does something.

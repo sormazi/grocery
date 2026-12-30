@@ -87,6 +87,19 @@ internal fun isChat(name: String): Boolean {
     return words.size > 2 && words.drop(1).dropLast(1).any { it == "is" || it == "are" || it == "was" || it == "were" }
 }
 
+private val inSentences = subjects + contractions + set("youd wed theyd hed shed is are was were needed please pls")
+
+/**
+ * Whether [name] reads like something said to the others, also when it names something to buy: "salsa?", "i'll get the
+ * wine". Only for telling a conversation from a list. The line itself can still be an item.
+ */
+internal fun isMessage(name: String): Boolean {
+    if (isChat(name) || normalized(name).endsWith("?")) return true
+    val words = nameWords(normalized(name))
+    val text = words.joinToString(" ")
+    return words.size > 1 && !brands.containsMatchIn(text) && !printed.containsMatchIn(text) && words.any { it in inSentences }
+}
+
 /**
  * The lines of one list that are chat. When a list is mostly used to talk, longer lines that name nothing we know
  * count too, such as "avi and sam at 8".

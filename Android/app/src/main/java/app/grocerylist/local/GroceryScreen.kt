@@ -153,6 +153,16 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val settling = remember { mutableStateListOf<String>() }
     val (checked, active) = remember(app.items, settling.toList()) { app.items.partition { it.done && it.id !in settling } }
     val talking = remember(app.items, app.chat) { currentList.shared && app.chat.isTalk(app.items) }
+    // The tutorial points at things on the plain list, so it is shown on that.
+    val conversing = conversations && talking && !tour
+    val conversation = rememberLazyListState()
+    val paper = remember(app.items, app.chat, app.getters, app.stock, household.names, household.members) {
+        app.items.filter { it.id in app.chat.made }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.getters[it.id])) }
+    }
+    var paperOpen by rememberSaveable { mutableStateOf(false) }
+    val unfolded = conversing && paperOpen && paper.isNotEmpty()
+    LaunchedEffect(paper.isEmpty()) { if (paper.isEmpty()) paperOpen = false }
+    val paperPlace = remember(currentList.id) { PaperPlace(uiPrefs, currentList.id.orEmpty()) }
     val groups = remember(active, app.stock, app.chat, app.claimLines, talking) {
         when {
             // A conversation is read in the order it was said. Its shopping list keeps things from one room together.
@@ -191,6 +201,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
     SideEffect {
         if (shownFirst[0] == first) return@SideEffect
         shownFirst[0] = first
+        if (conversing) {
+            // Your own message always shows. Someone else's does when the newest ones are on the screen already.
+            if (first != null && (app.justAdded(first) || conversation.firstVisibleItemIndex <= 1)) conversation.requestScrollToItem(0)
+            return@SideEffect
+        }
         if (app.chat.exists) {
             // Someone else's message doesn't take the shopping list away from under a finger.
             if (first == null || !app.justAdded(first)) return@SideEffect
@@ -352,7 +367,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 LaunchedEffect(Unit) { opened[0] = true }
                 Column(
                     Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
-                        .then(if (tour) Modifier.clearAndSetSemantics {} else Modifier)
+                        .then(if (tour || unfolded) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
                     ListHeader(app, localOpen, { if (next == null) showLists = true },
                         Modifier.padding(top = 12.dp, bottom = 12.dp).teaches(Lesson.Lists), next != null, if (rows) 0 else null)
@@ -406,8 +421,17 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
+                    if (conversing && app.review.isNotEmpty()) Choices("did you mean", app.review, app::reviewItem)
                     Box(Modifier.weight(1f).teaches(Lesson.Chat)) {
-                    LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
+                    if (conversing) {
+                        val messages = remember(app.items, app.chat, app.authors, household.names, household.members, seenByAll) {
+                            app.chat.messages(app.items, { household.adder(app.authors[it]?.by) }, seenByAll)
+                        }
+                        Conversation(messages, conversation, { id ->
+                            app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name }
+                        }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
+                        if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
+                    } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).teaches(Lesson.Check),
@@ -492,7 +516,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     val low = remember(app.suggestions, app.stock, app.items, app.copied) { lowItems(app.suggestions, app.stock.filterNot { it.id in app.copied }, app.items) }
                     // Restocking waits until the trip is over: one main action at a time.
-                    val shopping = !tour && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
+                    val shopping = !tour && !conversing && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
                     val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     // The box keeps its focus after something is sent, so only words in it count as typing.
@@ -531,7 +555,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
                         TextField(
                             value = draft, onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
+                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text(if (conversing) "message" else "add an item") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { add() }),
                             colors = TextFieldDefaults.colors(
@@ -539,7 +563,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                             )
                         )
-                        IconButton(onClick = add, enabled = draft.isNotBlank(), modifier = Modifier.semantics { contentDescription = "Add item" }) {
+                        IconButton(onClick = add, enabled = draft.isNotBlank(), modifier = Modifier.semantics { contentDescription = if (conversing) "Send" else "Add item" }) {
                             Text("+", fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
@@ -547,7 +571,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 contentDescription = if (app.sending) "Adding what you said" else if (app.currentVoice == null) "Dictate items" else "Stop recording"
                             }) { Text(if (app.sending) "…" else if (app.currentVoice == null) "mic" else "stop") }
                     }
-                    FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    // In a conversation they are behind the list's name, so the messages get the room.
+                    if (conversing) Spacer(Modifier.height(12.dp))
+                    else FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { focus.clearFocus(); showStores = true }, modifier = Modifier.teaches(Lesson.Stores)) {
                             Text("stores")
                         }
@@ -561,6 +587,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     }
                 }
+                if (unfolded) OpenPaper(
+                    currentList.name, paper, !app.inventoryBusy, app.undoLabel, ::check, { editId = it.id; editName = it.name }, app::undo,
+                    onDone = { paperOpen = false; app.confirmPurchases() }, onClose = { paperOpen = false }, Modifier.safeDrawingPadding()
+                )
                 val lastStep = remember { intArrayOf(0) }
                 if (tour) lastStep[0] = tourStep.coerceIn(lessons.indices)
                 AnimatedVisibility(tour, enter = fadeIn(gliding()), exit = fadeOut(going())) {
@@ -573,11 +603,20 @@ internal fun GroceryScreen(app: GroceryActivity) {
             }
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
+            val message = conversing && item.id !in app.chat.made
+            // What someone else said stays theirs.
+            val theirs = message && app.authors[item.id]?.by.let { it != null && it != household.uid }
             AppDialog(
-                onDismissRequest = { editId = null }, title = { Text("edit item") },
+                onDismissRequest = { editId = null }, title = { Text(if (message) "message" else "edit item") },
                 text = {
                     Column {
-                        OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text("item") })
+                        if (theirs) Text(item.name)
+                        else OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text(if (message) "message" else "item") })
+                        if (message && item.id !in app.chat.made.values.flatten()) TextButton(onClick = {
+                            app.makeList(listOf(ChatPick(item.name, listOf(item.id))))
+                            editId = null
+                        }) { Text("> put on the list") }
+                        if (conversing) TextButton(onClick = { app.delete(item); editId = null }) { Text(if (message) "> delete" else "> take off the list") }
                         val added = app.authors[item.id]
                         val about = household.adder(added?.by)?.let { "added by ${it.name}" }
                             ?: added?.takeIf { it.by == household.uid }?.let { household.seen?.line(it.seq, household.names) }
@@ -588,11 +627,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { app.edit(item, editName); editId = null }, enabled = editName.isNotBlank()) {
+                    if (theirs) TextButton(onClick = { editId = null }) { Text("close") }
+                    else TextButton(onClick = { app.edit(item, editName); editId = null }, enabled = editName.isNotBlank()) {
                         Text("save")
                     }
                 },
-                dismissButton = { TextButton(onClick = { editId = null }) { Text("cancel") } }
+                dismissButton = if (theirs) null else ({ TextButton(onClick = { editId = null }) { Text("cancel") } })
             )
         }
         // Someone else may have made the list while this was open.
@@ -607,6 +647,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 onDismiss = { showLists = false },
                 onPick = ::pick,
                 onReviewInvite = { reviewing = true },
+                pages = if (!conversing) emptyList() else listOf("stores" to { showStores = true }, "home" to { kitchen = true }, "settings" to { openHome() }),
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)

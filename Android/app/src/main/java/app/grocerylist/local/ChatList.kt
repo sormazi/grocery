@@ -38,6 +38,9 @@ internal class ChatList(
         taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } }, undone,
         keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched)
 
+    /** The product an item on the shopping list is, also after it was bought. */
+    fun productOf(id: String): String? = keys[id]
+
     /** Whether everything a chat line asked for is bought or in the cart. */
     fun isBought(line: String, items: List<Item>): Boolean {
         val from = made.filterValues { line in it }.keys
@@ -46,10 +49,15 @@ internal class ChatList(
     }
 
     /** The members talk here, so what is typed is a message, even when it repeats something. */
-    fun isTalk(items: List<Item>) = exists || items.map { normalized(it.name) }.let { lines ->
+    fun isTalk(items: List<Item>) = exists || conversations && isBackAndForth(items) || items.map { normalized(it.name) }.let { lines ->
         // A few jokes between the groceries don't make it a chat.
         val talk = chatIn(lines)
         talk.size >= 3 && lines.count { it in talk } * 3 >= lines.size
+    }
+
+    /** Two or more people say things to each other, though most of it may name something to buy. */
+    private fun isBackAndForth(items: List<Item>) = items.filter { isMessage(it.name) }.let { lines ->
+        lines.size >= 3 && lines.size * 3 >= items.size && lines.mapNotNullTo(HashSet()) { said[it.id] }.size > 1
     }
 
     /** How many things are still to buy, or lines to read when nobody made a list. */
@@ -114,7 +122,8 @@ internal class ChatList(
             val since = settled[key] ?: 0
             pick.copy(lines = pick.lines.filter { (it to key) !in taken && order.getValue(it) >= since }).takeIf { it.lines.isNotEmpty() }
         }
-        return if (exists || found.size >= ENOUGH_TO_BUY) found else emptyList()
+        // A conversation has no checkboxes, so even one thing needs a way onto the list.
+        return if (exists || conversations || found.size >= ENOUGH_TO_BUY) found else emptyList()
     }
 
     /** The list with [lines] just said on this phone, before they are saved. */
