@@ -143,13 +143,14 @@ private fun summary(rows: List<LowItem>) = when (rows.size) {
 internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler { if (selected != null) selected = null else onClose() }
+    val back = { if (selected != null) selected = null else onClose() }
+    BackHandler(onBack = back)
     val query = normalized(search)
     val home = remember(app.stock) { app.stock.withoutChat() }
     // Search looks through everything, so an item mistaken for chat can be found and sorted.
     val found = if (query.isEmpty()) home else app.stock.filter { query in it.name }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
-        PageHeader("home", onClose)
+    Column(Modifier.pageFrame()) {
+        PageHeader("home", back)
         if (app.stock.isEmpty() && app.removedHome == null) {
             Text("what you buy is kept here.", Modifier.arrive(1))
             return@Column
