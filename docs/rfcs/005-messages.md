@@ -1,6 +1,6 @@
 # RFC 005: What a chat message saves
 
-**Status:** Draft | **Author:** A1 | **Reviewer:** A4 | **Avi approval:** needed for the two questions in section 10
+**Status:** Draft | **Author:** A1 | **Reviewer:** A4 | **Avi approval:** both questions in section 10, December 30, 2026
 **Tickets:** G-301. Unblocks G-302 to G-306.
 
 ## 1. Problem and goal
@@ -90,13 +90,13 @@ Tried on December 30, 2026 with a throwaway reader and 12 changes (message, repl
 - Two phones: send, reply, react, edit and delete, one of them on 1.17-test8.
 - Untested until then: real phones, the live database.
 
-## 10. Alternatives and open questions
+## 10. Alternatives and decisions
 - A new `kind: "message"`: refused by the server today, which blocks that phone's queue, and invisible to older apps and the browser.
 - A separate messages table: two histories to order, back up and delete, and items made from messages would span both.
 - Capitals in `name`: older code compares and stores it in lower case.
 - The server's arrival time: needs a server change, and is wrong for a message written offline. Add it if wrong clocks prove common.
-- **Avi:** are messages shown exactly as typed, while items stay lower case? Recommended: yes.
-- **Avi:** can only the writer and the list's owner delete a message? Recommended: yes.
+- **Decided by Avi, December 30, 2026:** messages are shown exactly as typed, while items stay lower case.
+- **Decided by Avi, December 30, 2026:** only the writer and the list's owner are offered delete.
 
 ## 11. Work split
 | Slice | Owner | Can start |
