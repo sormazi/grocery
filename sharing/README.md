@@ -15,8 +15,8 @@ Purchases wait a day on the phone so an undone trip is not sent. On shared lists
 1. Create a **separate** Supabase project. Do not use the one with accounts and lists, and do not move these files into `supabase/migrations`.
 2. Run `schema.sql`, then `products.sql`.
 3. Enable the pg_cron extension and run `select cron.schedule('expire-purchases','17 4 * * *','select sharing.expire()');`. The consent screen promises deletion after 24 months, and nothing is deleted without this.
-4. Publish a privacy policy. It must cover this data, the 24 months, deletion, and the IP addresses that Supabase keeps in its request logs. Update the Play Data safety form.
-5. Build with `-PGROCERY_SHARING_URL=… -PGROCERY_SHARING_KEY=sb_publishable_… -PGROCERY_PRIVACY_URL=https://…`. The build stops if only some are set or if the URL is the main project's.
+4. Check the published privacy policy (`invites/policy.mjs`). It must cover this data, the 24 months, deletion, and the IP addresses that Supabase keeps in its request logs. Update the Play Data safety form.
+5. Build with `-PGROCERY_SHARING_URL=… -PGROCERY_SHARING_KEY=sb_publishable_…`. The build stops if only one is set or if the URL is the main project's.
 
 Read results from `sharing.trends`, which shows only groups of 20 or more people. The project owner can still open the raw rows, so keep the number of logins small.
 

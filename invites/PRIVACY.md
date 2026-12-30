@@ -8,6 +8,7 @@
 - Remove online backup or purchase sharing from both pages if that feature is still off.
 - Invite links: the text describes group links (`../supabase/group/schema.sql`). If that is undone, go back to links for one person and 24 hours.
 - Invite previews and Gmail sign-in: the text describes both. If `../supabase/invite/schema.sql` or the `gmail` function is not live yet, take that part out.
+- “Show seen”: the text describes it. If `../supabase/seen/schema.sql` is not live yet, take that part out.
 - Purchase sharing: the 24 months are true only with the scheduled job in `../sharing/README.md`.
 - If store detection moves to Google Places, say that Google receives the rounded location.
 - "Within 30 days" on the deletion page is a promise. Someone has to read that inbox.
@@ -19,7 +20,7 @@ From `invites/`, enter each value when asked. Do not commit them: this repositor
     npx wrangler secret put POLICY_EMAIL
     npx wrangler secret put POLICY_DATE
 
-Each command takes effect right away, and the pages appear after the last one. Then add both links in the Play Console and build the app with `-PGROCERY_PRIVACY_URL`. Update POLICY_DATE whenever the text changes.
+Each command takes effect right away, and the pages appear after the last one. Then add both links in the Play Console. The app links to the policy in settings; `-PGROCERY_PRIVACY_URL` changes that address. Update POLICY_DATE whenever the text changes.
 
 To take the pages down: `npx wrangler secret delete POLICY_DATE`.
 
