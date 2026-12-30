@@ -138,7 +138,7 @@ internal fun SQLiteDatabase.preview(file:String,data:JSONObject):PersonalImportP
 }
 
 internal data class Sale(val row:String,val name:String,val time:Long,val trip:String,val stock:String)
-private data class Bought(val item:Item,val before:Stock?,val after:Stock,val position:Int,val actor:String?,val copied:Boolean)
+private data class Bought(val item:Item,val before:Stock?,val after:Stock,val actor:String?,val copied:Boolean)
 
 internal class HouseholdState {
     val list = mutableListOf<Item>()
@@ -151,6 +151,8 @@ internal class HouseholdState {
     val copiedSales = mutableSetOf<String>()
     private val bought = mutableMapOf<String,List<Bought>>()
     private val seen = mutableSetOf<String>()
+    /** Where each item belongs: the newest change first, and within it the order it was written. grocery_items sorts the same way. */
+    private val places = mutableMapOf<String,Int>()
     private val aliases = mutableMapOf<String,String>()
 
     private fun readStock(row:JSONObject): Stock {
@@ -184,6 +186,7 @@ internal class HouseholdState {
                     }
                 }
                 list.addAll(0,additions)
+                additions.asReversed().forEach { places[it.id] = -places.size }
                 val import = op.getString("kind") == "import"
                 op.optJSONArray("stock")?.objects()?.forEach {
                     val before = stock.size
@@ -210,7 +213,7 @@ internal class HouseholdState {
                     stock[updated.id]=updated
                     val first = copied.remove(updated.id)
                     sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,updated.name,time,id,updated.id))
-                    batch.add(Bought(item,prior,updated,index,actor,first))
+                    batch.add(Bought(item,prior,updated,actor,first))
                 }
                 bought[id]=batch
             }
@@ -220,7 +223,10 @@ internal class HouseholdState {
                 if (actor!=null && batch.any { it.actor != actor }) return
                 bought.remove(trip)
                 for (change in batch.asReversed()) {
-                    list.add(minOf(change.position,list.size),change.item)
+                    // Things added since the purchase stay above it.
+                    val place = places[change.item.id] ?: 1
+                    val below = list.indexOfFirst { (places[it.id] ?: 1) > place }
+                    list.add(if (below<0) list.size else below,change.item)
                     val key = change.after.id
                     sales.remove(trip + ":" + key)
                     if (stock[key] === change.after) {
