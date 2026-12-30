@@ -35,7 +35,8 @@ private class FakeServer : SharingServer {
         if (down) throw IOException("offline")
         calls.add(function to JSONObject(body.toString()))
     }
-    val rows get() = calls.filter { it.first == "share_purchases" }.flatMap { it.second.getJSONArray("purchases").objects() }
+    val rows get() = calls.filter { it.first == "share" }.flatMap { it.second.getJSONArray("purchases").objects() }
+    val fixes get() = calls.filter { it.first == "share" }.flatMap { it.second.getJSONArray("corrections").objects() }
     val products get() = rows.map { it.getString("product") }
 }
 
@@ -71,15 +72,14 @@ class SharingTest {
         assertTrue(server.calls.isEmpty())
     }
 
-    @Test fun sendsOnlyProductWeekStateAndRandomIds() {
+    @Test fun sendsOnlyProductWeekAndRandomIds() {
         val sharing = sharing()
-        sharing.accept(now); sharing.choose("NY")
+        sharing.accept(now)
         sharing.bought("t1", listOf("Milk x2", "milk", "call dr smith"), now)
         sharing.flush(now + 25 * HOUR); settle()
         val (function, body) = server.calls.single()
-        assertEquals("share_purchases", function)
-        assertEquals(setOf("secret", "state", "purchases"), body.keys().asSequence().toSet())
-        assertEquals("NY", body.getString("state"))
+        assertEquals("share", function)
+        assertEquals(setOf("secret", "purchases", "corrections"), body.keys().asSequence().toSet())
         assertTrue(body.getString("secret").matches(Regex("[0-9a-f]{64}")))
         val row = server.rows.single()
         assertEquals(setOf("id", "product", "week"), row.keys().asSequence().toSet())
@@ -97,11 +97,10 @@ class SharingTest {
         sharing.undone("t1")
         sharing.flush(now + 25 * HOUR); settle()
         assertEquals(listOf("eggs"), server.products)
-        assertTrue(server.calls.single().second.isNull("state"))
     }
 
     @Test fun keepsUnsentPurchasesUntilTheServerAnswersThenSendsThemOnce() {
-        sharing().run { accept(now); choose("NY"); bought("t1", listOf("milk"), now) }
+        sharing().run { accept(now); bought("t1", listOf("milk"), now) }
         server.down = true
         sharing().flush(now + 25 * HOUR); settle()
         server.down = false
@@ -131,16 +130,16 @@ class SharingTest {
 
     @Test fun stoppingDeletesWithTheSameSecretAndForgetsUnsent() {
         val sharing = sharing()
-        sharing.accept(now); sharing.choose("NY")
+        sharing.accept(now)
         sharing.bought("t1", listOf("milk"), now)
         sharing.flush(now + 25 * HOUR); settle()
         sharing.bought("t2", listOf("eggs"), now)
         sharing.stop(); settle()
         assertFalse(sharing.on)
         assertFalse(sharing.deleting)
-        assertEquals(listOf("share_purchases", "forget_purchases"), server.calls.map { it.first })
+        assertEquals(listOf("share", "forget"), server.calls.map { it.first })
         assertEquals(server.calls[0].second.getString("secret"), server.calls[1].second.getString("secret"))
-        sharing.accept(now); sharing.choose("NY")
+        sharing.accept(now)
         sharing.bought("t3", listOf("rice"), now)
         sharing.flush(now + 25 * HOUR); settle()
         assertEquals(listOf("milk", "rice"), server.products)
@@ -162,7 +161,7 @@ class SharingTest {
 
     @Test fun anUndoneStopDeletesNothingAndLosesNothing() {
         val sharing = sharing()
-        sharing.accept(now); sharing.choose("NY")
+        sharing.accept(now)
         sharing.bought("t1", listOf("milk"), now)
         sharing.flush(now + 25 * HOUR); settle()
         sharing.bought("t2", listOf("eggs"), now)
@@ -174,10 +173,9 @@ class SharingTest {
         assertFalse(sharing().deleting)
         sharing.flush(now + 25 * HOUR); settle()
         assertEquals(listOf("milk", "eggs"), server.products)
-        assertEquals("NY", sharing.state)
         sharing.stop(undoable = true)
         sharing.flush(now); settle()
-        assertEquals("forget_purchases", server.calls.last().first)
+        assertEquals("forget", server.calls.last().first)
         sharing.undoStop()
         assertFalse(sharing.on)
     }
@@ -185,7 +183,7 @@ class SharingTest {
     @Test fun aStopLeftOpenIsFinishedNextTime() {
         sharing().run { accept(now); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle(); stop(undoable = true) }
         sharing().run { assertFalse(on); assertTrue(deleting); flush(now); settle(); assertFalse(deleting) }
-        assertEquals("forget_purchases", server.calls.last().first)
+        assertEquals("forget", server.calls.last().first)
     }
 
     @Test fun stoppingBeforeAnythingWasSentNeedsNoServer() {
@@ -198,17 +196,90 @@ class SharingTest {
 
     @Test fun deletionThatFailsIsRetriedAndBlocksSharingAgain() {
         sharing().run {
-            accept(now); choose("NY"); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle()
+            accept(now); bought("t1", listOf("milk"), now); flush(now + 25 * HOUR); settle()
             server.down = true
             stop(); settle()
             assertTrue(deleting)
             assertTrue(deleteFailed)
-            accept(now); choose("NY")
+            accept(now)
             assertFalse(on)
         }
         server.down = false
         sharing().run { flush(now); settle(); assertFalse(deleting) }
-        assertEquals("forget_purchases", server.calls.last().first)
+        assertEquals("forget", server.calls.last().first)
+    }
+
+    private fun fix(words: String, mine: Boolean = true) = sharing().run {
+        accept(now)
+        corrected("a", words, ChatRule.Proposed, mine, now)
+        flush(now + 25 * HOUR); settle()
+        server.fixes.last()
+    }
+
+    @Test fun aCorrectionCarriesTheWordsTheRuleAndTheWeek() {
+        val row = fix(" Longer targetting ")
+        assertEquals(setOf("id", "rule", "words", "week"), row.keys().asSequence().toSet())
+        assertEquals("longer targetting", row.getString("words"))
+        assertEquals("proposed", row.getString("rule"))
+        assertEquals("2026-12-21", row.getString("week"))
+        assertNotEquals("a", row.getString("id"))
+        assertTrue(server.rows.isEmpty())
+    }
+
+    @Test fun someoneElsesWordsNeverLeaveThePhone() {
+        val row = fix("tified", mine = false)
+        assertTrue(row.isNull("words"))
+        assertEquals("proposed", row.getString("rule"))
+    }
+
+    @Test fun privateLookingWordsAreLeftOut() {
+        listOf("tified", "o'brien gate", "one two three four five").forEach { assertEquals(it, it, sendable(it)) }
+        listOf("call 555 1234", "sam@example.com", "www.example.com", "one two three four five six", "x".repeat(41), "", "café",
+            "ibuprofen", "my insulin", "pregnancy test", "tampons for sam").forEach { assertNull(it, sendable(it)) }
+    }
+
+    @Test fun noCorrectionIsKeptWithoutAYesOrAfterAnUndo() {
+        val sharing = sharing()
+        sharing.corrected("a", "tified", ChatRule.Named, true, now)
+        sharing.accept(now)
+        sharing.corrected("b", "tified", ChatRule.Named, true, now)
+        sharing.corrected("b", "tified", ChatRule.Named, true, now)
+        assertEquals(1, sharing.waiting)
+        sharing.flush(now + 23 * HOUR); settle()
+        sharing.uncorrected("b")
+        sharing.flush(now + 25 * HOUR); settle()
+        assertTrue(server.calls.isEmpty())
+    }
+
+    @Test fun stoppingForgetsUnsentCorrectionsAndUndoingItKeepsThem() {
+        val sharing = sharing()
+        sharing.accept(now)
+        sharing.corrected("a", "tified", ChatRule.Named, true, now)
+        sharing.stop(undoable = true)
+        assertEquals(0, sharing.waiting)
+        sharing.undoStop()
+        assertEquals(1, sharing.waiting)
+        sharing.dropUnsent()
+        assertEquals(0, sharing.waiting)
+        sharing.corrected("a", "tified", ChatRule.Named, true, now)
+        sharing.flush(now + 25 * HOUR); settle()
+        sharing.stop(); settle()
+        assertEquals(listOf("share", "forget"), server.calls.map { it.first })
+        assertFalse(sharing.deleting)
+    }
+
+    @Test fun onlySoMuchWaitsOnThePhone() {
+        val sharing = sharing()
+        sharing.accept(now)
+        repeat(103) { sharing.corrected("c$it", if (it < 3) "old" else "new", ChatRule.Named, true, now) }
+        assertEquals(100, sharing.waiting)
+        sharing.addPast(List(1_010) { PastPurchase("t$it", "eggs", now - 24 * HOUR) }, now)
+        assertEquals(1_100, sharing.waiting)
+        sharing.flush(now + 25 * HOUR)
+        repeat(7) { settle() }
+        assertEquals(0, sharing.waiting)
+        assertEquals(List(100) { "new" }, server.fixes.map { it.getString("words") })
+        assertTrue(server.calls.all { it.second.getJSONArray("corrections").length() <= 50 && it.second.getJSONArray("purchases").length() <= 200 })
     }
 
     @Test fun offersOnceAndOnlyWhenAServerIsSet() {
@@ -267,8 +338,8 @@ class SharingScreenTest {
         until { !app.inventoryBusy }
     }
 
-    private val question = "share what you buy?"
-    private val offer = "share purchases for research? optional."
+    private val question = "help grocery get better?"
+    private val offer = "help grocery get better? optional."
     /** The one line above the list, after a purchase. */
     private fun ask() {
         buy()
@@ -336,7 +407,7 @@ class SharingScreenTest {
     /** From settings, without a purchase first. */
     private fun share() {
         screen.onNodeWithText("settings").performClick()
-        screen.onNodeWithText("> purchase sharing · off").performClick()
+        screen.onNodeWithText("> help grocery improve · off").performClick()
         screen.onNodeWithText(question).assertIsDisplayed()
         screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
@@ -345,7 +416,7 @@ class SharingScreenTest {
     @Test fun confirmsAYesAndSaysWhatHappensNext() {
         start()
         share()
-        screen.onNodeWithText("purchase sharing is on").assertIsDisplayed()
+        screen.onNodeWithText("sharing is on").assertIsDisplayed()
         screen.onNodeWithText("sent a day later", substring = true).assertIsDisplayed()
         screen.onNodeWithText("back").performClick()
         screen.onNodeWithText("settings").assertIsDisplayed()
@@ -379,16 +450,6 @@ class SharingScreenTest {
         assertEquals(0, app.sharing.waiting)
     }
 
-    @Test fun choosingAStateSaysWhichIsSelected() {
-        start()
-        share()
-        screen.onNodeWithText("> your state (optional) · not set").performClick()
-        screen.onNodeWithContentDescription("New York").performScrollTo().performClick()
-        assertEquals("NY", app.sharing.state)
-        screen.onNodeWithText("> your state (optional) · NY").performScrollTo().performClick()
-        screen.onNodeWithContentDescription("New York").assertIsSelected()
-    }
-
     @Test fun undoingATripTakesItsPurchasesBack() {
         start()
         app.sharing.accept()
@@ -403,16 +464,16 @@ class SharingScreenTest {
         start()
         share()
         screen.onNodeWithText("back").performClick()
-        screen.onNodeWithText("> purchase sharing · on").performClick()
+        screen.onNodeWithText("> help grocery improve · on").performClick()
         screen.onNodeWithText("stop and delete").performScrollTo().performClick()
-        screen.onNodeWithText("purchase sharing is off").assertIsDisplayed()
+        screen.onNodeWithText("sharing is off").assertIsDisplayed()
         assertFalse(app.sharing.on)
     }
 
     @Test fun settingsCanUndoAStop() {
         stopFromSettings()
         screen.onNodeWithText("undo").performClick()
-        screen.onNodeWithText("purchase sharing is on").assertIsDisplayed()
+        screen.onNodeWithText("sharing is on").assertIsDisplayed()
         assertTrue(app.sharing.on)
     }
 
@@ -420,7 +481,7 @@ class SharingScreenTest {
         stopFromSettings()
         screen.onNodeWithText("back").performClick()
         until { !app.sharing.deleting }
-        screen.onNodeWithText("> purchase sharing · off").assertIsDisplayed()
+        screen.onNodeWithText("> help grocery improve · off").assertIsDisplayed()
     }
 
     @Test fun aFailedDeleteCanBeRetried() {
@@ -442,8 +503,8 @@ class SharingScreenTest {
     @Test fun buildsWithoutAServerNeverMentionIt() {
         start(configured = false)
         buy()
-        screen.onNodeWithText("share what you buy?").assertDoesNotExist()
+        screen.onNodeWithText(question, substring = true).assertDoesNotExist()
         screen.onNodeWithText("settings").performClick()
-        screen.onNodeWithText("purchase sharing", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("help grocery", substring = true).assertDoesNotExist()
     }
 }

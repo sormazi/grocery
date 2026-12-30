@@ -24,7 +24,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-// Opt-in purchase sharing. Off until someone taps share. Setup and the server side are in sharing/.
+// Opt-in purchases and corrections. Off until someone taps share. The contract is docs/rfcs/004, the server side is in sharing/.
 
 /** The products that may be shared. Whatever is not on this list never leaves the phone. */
 internal class Products(context: Context) {
@@ -58,6 +58,35 @@ internal class Products(context: Context) {
     }
 }
 
+/** How often listed products are usually bought, from people who share. Made by sharing/usual.cjs, and empty until enough of them do. */
+internal class Usual(private val days: Map<String, Int>, private val products: Lazy<Products>) {
+    private val found = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** The listed product [name] is, when there is a usual gap for it. */
+    fun product(name: String): String? = if (days.isEmpty()) null
+        else found.getOrPut(name) { products.value.match(name).orEmpty() }.takeIf { it in days }
+    fun days(product: String) = days.getValue(product)
+
+    companion object {
+        @Volatile private var shipped: Usual? = null
+        fun of(context: Context) = shipped ?: context.applicationContext.let { app ->
+            Usual(app.resources.openRawResource(R.raw.usual).bufferedReader().useLines(::read), lazy { Products(app) })
+        }.also { shipped = it }
+        fun read(lines: Sequence<String>) = lines.filter { it.isNotBlank() && !it.startsWith("#") }
+            .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim().toInt() }
+    }
+}
+
+/** What the chat was read as when it suggested something to buy. The server knows the same names. */
+internal enum class ChatRule { Needed, Called, Missing, Proposed, Requested, Named, Claimed }
+
+private val plainWords = Regex("[a-z]+(?:[ '-][a-z]+){0,4}")
+/** Bathroom holds tampons and the like, and baby holds breast pads. Leaving out too much only costs us a word. */
+private val privateRooms = setOf("medicine", "self-care", "bathroom", "baby")
+/** [words] when they may be sent: a short plain phrase, with no number, address or health word in it. */
+internal fun sendable(words: String): String? = normalized(words).takeIf { said ->
+    said.length <= 40 && plainWords.matches(said) && (nameWords(said) + said).none { roomFor(it) in privateRooms }
+}
+
 internal interface SharingServer { fun call(function: String, body: JSONObject) }
 
 private class SupabaseSharing(private val url: String, private val key: String) : SharingServer {
@@ -76,7 +105,7 @@ internal fun SQLiteDatabase.pastPurchases() =
         buildList { while (it.moveToNext()) add(PastPurchase(it.getString(0).orEmpty(), it.getString(1), it.getLong(2))) }
     }
 
-/** Call on the main thread. Purchases wait here for a day, so a trip that is undone is never sent. */
+/** Call on the main thread. Everything waits here for a day, so what is undone is never sent. */
 internal class Sharing(
     private val context: Context, private val server: SharingServer? = Companion.server,
     private val zone: ZoneId = ZoneId.systemDefault()
@@ -88,6 +117,10 @@ internal class Sharing(
             else SupabaseSharing(BuildConfig.SHARING_URL, BuildConfig.SHARING_KEY)
         private const val WAIT_MS = 86_400_000L
         private const val BATCH = 200
+        private const val FIXES = 50
+        /** What may wait on the phone. The oldest go first. */
+        private const val MOST = 1_000
+        private const val MOST_FIXES = 100
     }
 
     private val prefs = context.getSharedPreferences("sharing", Context.MODE_PRIVATE)
@@ -103,10 +136,8 @@ internal class Sharing(
         private set
     var asking by mutableStateOf(false)
         private set
-    var state by mutableStateOf(prefs.getString("state", null))
-        private set
-    /** Unsent purchases, kept while a stop can still be undone. */
-    private var held by mutableStateOf<String?>(null)
+    /** Unsent purchases and corrections, kept while a stop can still be undone. */
+    private var held by mutableStateOf<Pair<List<JSONObject>, List<JSONObject>>?>(null)
     val canUndoStop get() = held != null
     /** The last delete did not reach the server. */
     var deleteFailed by mutableStateOf(false)
@@ -116,10 +147,12 @@ internal class Sharing(
     private var pastReady by mutableLongStateOf(prefs.getLong("pastReady", 0))
     val pastAdded get() = pastReady > 0
     fun canUndoPast(now: Long = System.currentTimeMillis()) = now < pastReady
-    val waiting get() = outbox().size
+    val waiting get() = outbox().size + fixes().size
 
     private fun outbox() = JSONArray(prefs.getString("outbox", "[]")).objects()
-    private fun keep(rows: List<JSONObject>) = prefs.edit().putString("outbox", JSONArray(rows).toString()).apply()
+    private fun keep(rows: List<JSONObject>) = prefs.edit().putString("outbox", JSONArray(rows.takeLast(MOST)).toString()).apply()
+    private fun fixes() = JSONArray(prefs.getString("fixes", "[]")).objects()
+    private fun keepFixes(rows: List<JSONObject>) = prefs.edit().putString("fixes", JSONArray(rows.takeLast(MOST_FIXES)).toString()).apply()
 
     fun offer() {
         if (configured && !on && !deleting && !prefs.getBoolean("asked", false)) asking = true
@@ -134,18 +167,10 @@ internal class Sharing(
         if (!configured || deleting) return
         val secret = ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         prefs.edit().putBoolean("asked", true).putBoolean("on", true).putString("secret", secret)
-            .putLong("since", now).remove("state").remove("pastReady").remove("outbox").apply()
-        state = null
+            .putLong("since", now).remove("pastReady").remove("outbox").remove("fixes").apply()
         pastReady = 0
         on = true
         asking = false
-    }
-
-    /** Goes with purchases sent from now on. */
-    fun choose(state: String?) {
-        if (!on) return
-        prefs.edit().putString("state", state).apply()
-        this.state = state
     }
 
     /** How many purchases from before the yes could be shared. Later ones are already shared as they happen. */
@@ -192,7 +217,22 @@ internal class Sharing(
         if (on) keep(outbox().filterNot { it.getString("trip") == trip })
     }
 
-    fun dropUnsent() = prefs.edit().remove("outbox").apply()
+    /**
+     * Someone marked a suggestion from the chat as not an item. [id] is only for [uncorrected] and stays on the phone.
+     * [mine] when this person wrote every line it came from. Otherwise the words are someone else's, and only the rule is sent.
+     */
+    fun corrected(id: String, words: String, rule: ChatRule, mine: Boolean, now: Long = System.currentTimeMillis()) {
+        if (!on) return
+        keepFixes(fixes().filterNot { it.getString("about") == id } + JSONObject().put("id", UUID.randomUUID().toString())
+            .put("about", id).put("rule", rule.name.lowercase()).put("words", (if (mine) sendable(words) else null) ?: JSONObject.NULL)
+            .put("week", week(now)).put("ready", now + WAIT_MS))
+    }
+
+    fun uncorrected(id: String) {
+        if (on) keepFixes(fixes().filterNot { it.getString("about") == id })
+    }
+
+    fun dropUnsent() = prefs.edit().remove("outbox").remove("fixes").apply()
 
     /**
      * Stops now. What was sent is deleted from the server, retrying each time the app opens until it answers.
@@ -200,18 +240,20 @@ internal class Sharing(
      */
     fun stop(undoable: Boolean = false) {
         if (!on) return
-        held = if (undoable) prefs.getString("outbox", "[]") else null
+        held = if (undoable) outbox() to fixes() else null
         on = false
         deleting = true
         deleteFailed = false
-        prefs.edit().putBoolean("on", false).putBoolean("deleting", true).remove("outbox").apply()
+        prefs.edit().putBoolean("on", false).putBoolean("deleting", true).remove("outbox").remove("fixes").apply()
         if (!undoable) flush()
     }
 
     fun undoStop() {
-        val outbox = held ?: return
+        val (purchases, corrections) = held ?: return
         held = null
-        prefs.edit().putBoolean("on", true).remove("deleting").putString("outbox", outbox).apply()
+        prefs.edit().putBoolean("on", true).remove("deleting").apply()
+        keep(purchases)
+        keepFixes(corrections)
         deleting = false
         on = true
     }
@@ -221,21 +263,23 @@ internal class Sharing(
         if (deleting) return forget(server)
         if (!on || sending) return
         val rows = outbox().filter { it.getLong("ready") <= now }.take(BATCH)
-        if (rows.isEmpty()) return
+        val wrong = fixes().filter { it.getLong("ready") <= now }.take(FIXES)
+        if (rows.isEmpty() && wrong.isEmpty()) return
         sending = true
         // Remembered before the attempt: a request that seems to fail may still have been stored.
         prefs.edit().putBoolean("sent", true).apply()
-        val body = JSONObject().put("secret", prefs.getString("secret", null)).put("state", state ?: JSONObject.NULL)
-            .put("purchases", JSONArray(rows.map { row ->
-                JSONObject().apply { for (key in listOf("id", "product", "week")) put(key, row.getString(key)) }
-            }))
+        fun only(rows: List<JSONObject>, vararg keys: String) =
+            JSONArray(rows.map { row -> JSONObject().apply { for (key in keys) put(key, row.get(key)) } })
+        val body = JSONObject().put("secret", prefs.getString("secret", null))
+            .put("purchases", only(rows, "id", "product", "week")).put("corrections", only(wrong, "id", "rule", "words", "week"))
         network.execute {
-            val result = runCatching { server.call("share_purchases", body) }
+            val result = runCatching { server.call("share", body) }
             main.post {
                 sending = false
                 if (result.isFailure || !on) return@post
-                val done = rows.map { it.getString("id") }.toSet()
+                val done = (rows + wrong).map { it.getString("id") }.toSet()
                 keep(outbox().filterNot { it.getString("id") in done })
+                keepFixes(fixes().filterNot { it.getString("id") in done })
                 flush(now)
             }
         }
@@ -249,7 +293,7 @@ internal class Sharing(
         deleteFailed = false
         val body = JSONObject().put("secret", prefs.getString("secret", null))
         network.execute {
-            val result = runCatching { server.call("forget_purchases", body) }
+            val result = runCatching { server.call("forget", body) }
             main.post {
                 forgetting = false
                 if (result.isSuccess) forgotten() else deleteFailed = true
@@ -258,8 +302,7 @@ internal class Sharing(
     }
 
     private fun forgotten() {
-        prefs.edit().remove("deleting").remove("sent").remove("secret").remove("since").remove("state").remove("pastReady").apply()
-        state = null
+        prefs.edit().remove("deleting").remove("sent").remove("secret").remove("since").remove("pastReady").apply()
         pastReady = 0
         deleting = false
     }
