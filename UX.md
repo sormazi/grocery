@@ -84,6 +84,7 @@ Never apply these mechanically.
   both. What someone else said, or what might be talk, is still offered.
 - Only products we know are offered from a chat, or what someone says to buy. When it is
   wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
+- An offer names what it would add ("to buy: ice"), never only how many.
 - Who is getting an item is a name after it ("wine · maya"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.
