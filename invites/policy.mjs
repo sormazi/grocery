@@ -30,8 +30,7 @@ function privacy(who, email, date) {
   'Daily online backup is preselected when you sign in. It saves all your lists to our server, and you can switch it off.',
   'Shared lists are stored on our server so that members can sync. We can read them. Anyone with an invite link can see the list.',
   'The app has no ads and no advertising trackers.',
-  'We do not sell your personal information.',
-  'Sharing your purchases for research is off unless you turn it on.'])}
+  'We never sell your data, not even as totals.'])}
 <h2>What stays on your phone</h2>
 <p>Your personal list, home items and purchase history are stored on your phone, along with your saved stores, reminders and settings. We do not receive them unless you use one of the features below.</p>
 <p>If you export a backup file, the app creates a file locked with your recovery phrase. It holds your personal list, home items, history, saved stores and a copy of your shared lists. You choose where to keep it. We never receive the file or the phrase, so we cannot recover either one.</p>
@@ -57,8 +56,8 @@ function privacy(who, email, date) {
   'your personal list, home items and history',
   'your saved stores and their locations',
   'a copy of every shared list you are in: its name, items, home items and purchases, including what other members added, but not who the members are'])}
-<p>It does not include voice recordings, reminders, settings or purchase sharing choices. The app saves once a day, even when it is closed, and after you leave it if something changed. The daily backup stops if you do not open the app for 7 days.</p>
-<p>You can add a recovery phrase. Your phone then encrypts each new copy before sending it, and we cannot read it or recover a lost phrase. Without a phrase, copies are not encrypted this way, and the people who run Grocery can read them. We use backups only to restore your data, not for purchase sharing.</p>
+<p>It does not include voice recordings, reminders or settings. The app saves once a day, even when it is closed, and after you leave it if something changed. The daily backup stops if you do not open the app for 7 days.</p>
+<p>You can add a recovery phrase. Your phone then encrypts each new copy before sending it, and we cannot read it or recover a lost phrase. Without a phrase, copies are not encrypted this way, and the people who run Grocery can read them. We use backups only to restore your data.</p>
 <p>We keep up to three daily copies for each of the last three phones or installs that saved one. Turning backup off or signing out stops new copies but keeps the saved ones. Choose “delete backups” in settings to delete them all. If you erase your history or change your phrase, the older copies are deleted the next time a backup is saved.</p>
 <p>If you leave a shared list or it is deleted, copies of it stay in older backups, yours and other members’, until newer copies replace them or the person deletes them.</p>
 <h2>Notifications</h2>
@@ -75,18 +74,9 @@ function privacy(who, email, date) {
   ['Looking up an address', 'When you type an address, city or ZIP code, the app sends it to your phone’s address lookup service, usually provided by Google.'],
   ['Noticing stores automatically', 'This is off unless you turn it on. Grocery then collects your location in the background, even when the app is closed or not in use. It sends your location, rounded to about 100 meters, and the kinds of store you need to our server on Cloudflare. Your items are not sent. Our server does not save or log the location. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse.']])}
 <p>You can turn off automatic store detection in the app, or remove location access in Android settings, at any time.</p>
-<h2>Purchase sharing</h2>
-<p>This is off unless you tap “share”. If you do, the app sends us:</p>${list([
-  'common items you confirm as bought, matched to a fixed list of groceries',
-  'the week you bought them',
-  'your state, if you add it',
-  'random IDs that are not linked to your name or email'])}
-<p>Items not on our list stay on your phone. The list leaves out medicine, health tests, diapers, period products, alcohol and tobacco. Past purchases are sent only if you choose to add them after you turn sharing on.</p>
-<p>We use this information to study shopping trends. We may publish or sell totals for groups of 20 or more people. We never publish or sell your individual purchases.</p>
-<p>We delete individual purchases after 24 months. To stop sooner, choose “stop and delete” under purchase sharing in settings. This deletes your individual purchases from our database, but group totals already made stay.</p>
 <h2>Who receives information</h2>${pairs([
   ['Members of your shared lists', 'Shared list data and the start of your email address, to share the list.'],
-  ['Supabase', 'Account, shared list, online backup and purchase sharing data. It runs our databases and sign-in.'],
+  ['Supabase', 'Account, shared list and online backup data. It runs our databases and sign-in.'],
   ['Google', 'Your email address and sign-in codes, notifications, voice recordings and typed addresses. It delivers sign-in emails and notifications, confirms Gmail addresses when you choose that, picks out spoken items and looks up addresses.'],
   ['Cloudflare', 'Voice recordings, rounded location for automatic store detection, and visits to our web pages, including lists opened from an invite link. It runs our servers.'],
   ['komoot (Photon)', 'Rounded location or area when you look for a store, to find stores.']])}
@@ -99,14 +89,12 @@ function privacy(who, email, date) {
   ['Invite links and the name on them', 'Until the owner turns them off, removes a member or deletes the list. Links from older app versions end after 24 hours.'],
   ['Online backups', 'Until you delete them or your account, or newer copies replace them.'],
   ['Notification address', 'Until you sign out, delete your account, or a notification fails because the app was uninstalled.'],
-  ['Individual shared purchases', 'Until you stop and delete, or 24 months pass.'],
-  ['Purchase group totals', 'No set limit.'],
   ['App ID and request counts for voice and store lookups', 'No set limit.'],
   ['Server logs on Cloudflare', 'About 7 days.'],
   ['Sign-in and database logs on Supabase', 'For as long as Supabase keeps them.']])}
 <h2>Deleting your information</h2>
 <p>You can delete your account in the app or by email. <a href="/grocery/delete-account">See how, and what is deleted</a>. To remove what is on your phone, erase your history in the app or uninstall it.</p>
-<p>You can also email ${mail} to ask for a copy of your information or to correct it. Purchase sharing is not linked to your email, so we cannot find those purchases from an email request. Use “stop and delete” in the app.</p>
+<p>You can also email ${mail} to ask for a copy of your information or to correct it.</p>
 <h2>Security</h2>
 <p>Information is encrypted while it travels between the app and our servers. Access to our databases is limited to the people who run Grocery. No system is perfectly secure.</p>
 <h2>Children</h2>
@@ -132,13 +120,10 @@ const deletion = (who, email) => page('delete your account', `
   'your account and email address',
   'the lists you own, with their items, home inventory and history',
   'your online backups, including their copies of shared lists',
-  'the address used to send notifications to your phone',
-  'purchases you shared for research, if you delete the account in the app'])}
+  'the address used to send notifications to your phone'])}
 <h2>What is kept</h2>${list([
   'Changes you made on other people’s lists stay on those lists, marked with a random ID instead of your name or email.',
   'If you shared a list, copies of it can stay in other members’ online backups until newer copies replace them or they delete them.',
-  'Purchases you shared are not linked to your email, so we cannot find them from a request. Use “stop and delete” under purchase sharing in the app before you uninstall it. Otherwise they are deleted after 24 months.',
-  'Totals already made from groups of 20 or more people stay.',
   'An ID for the app on your phone and a count of its requests, used to prevent abuse. It is not linked to your account.',
   'Server logs stay until they expire: about 7 days on Cloudflare, and for as long as Supabase keeps them.',
   'Your personal list stays on your phone until you uninstall the app.'])}
