@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChatOffer(
-    count: Int,
+    names: List<String>,
     made: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -55,8 +55,10 @@ internal fun ChatOffer(
     /** Shows what they are. Without a list yet, the button does that. */
     onLook: (() -> Unit)? = null
 ) {
-    if (count <= 0) return
-    val text = if (made) "$count new to buy" else "$count to buy"
+    if (names.isEmpty()) return
+    val count = "${names.size} ${if (made) "new " else ""}to buy"
+    // Nobody can say yes to a number, so they are named. What does not fit is a tap away.
+    val text = if (made) "to buy: ${names.joinToString()}" else count
     val action = if (made) "add" else "make a list"
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -65,9 +67,9 @@ internal fun ChatOffer(
     ) {
         if (onLook == null) Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
         else Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled, role = Role.Button, onClickLabel = "see them", onClick = onLook), contentAlignment = Alignment.CenterStart) {
-            Text("> $text", color = ink, style = MaterialTheme.typography.bodyMedium)
+            Text("> $text", maxLines = 2, overflow = TextOverflow.Ellipsis, color = ink, style = MaterialTheme.typography.bodyMedium)
         }
-        NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $text" }, onClick)
+        NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $count: ${names.joinToString()}" }, onClick)
     }
 }
 

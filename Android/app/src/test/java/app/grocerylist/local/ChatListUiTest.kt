@@ -49,30 +49,30 @@ class ChatListUiTest {
     }).around(compose)
 
     @Test fun chatOfferZeroDrawsNothing() {
-        compose.setContent { ChatOffer(0, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(emptyList(), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("make a list").assertDoesNotExist()
         compose.onNodeWithText("0 to buy").assertDoesNotExist()
     }
 
     @Test fun chatOfferOneUsesSingular() {
-        compose.setContent { ChatOffer(1, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(listOf("ice"), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("1 to buy").assertExists()
         compose.onNodeWithText("make a list").assertExists()
     }
 
     @Test fun chatOfferFiveUsesPlural() {
-        compose.setContent { ChatOffer(5, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(listOf("ice", "chips", "wine", "limes", "salsa"), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("5 to buy").assertExists()
         compose.onNodeWithText("make a list").assertExists()
     }
 
     @Test fun chatOfferMadeUsesNewWordingAndAdd() {
-        val count = mutableStateOf(1)
-        compose.setContent { ChatOffer(count.value, made = true, enabled = true, onClick = {}) }
-        compose.onNodeWithText("1 new to buy").assertExists()
+        val names = mutableStateOf(listOf("ice"))
+        compose.setContent { ChatOffer(names.value, made = true, enabled = true, onClick = {}) }
+        compose.onNodeWithText("to buy: ice").assertExists()
         compose.onNodeWithText("add").assertExists()
-        compose.runOnIdle { count.value = 2 }
-        compose.onNodeWithText("2 new to buy").assertExists()
+        compose.runOnIdle { names.value = listOf("ice", "limes") }
+        compose.onNodeWithText("to buy: ice, limes").assertExists()
         compose.onNodeWithText("add").assertExists()
     }
 
@@ -81,7 +81,7 @@ class ChatListUiTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
                 ChatOffer(
-                    2,
+                    listOf("ice", "chips"),
                     made = false,
                     enabled = true,
                     onClick = {},

@@ -317,6 +317,8 @@ internal fun readChat(chat: List<Said>): Reading {
             val offering = if (asking) offer.find(said) else null
             if (calling != null || offering != null) {
                 val named = things(said.substring((calling ?: offering)!!.value.length).replace(Regex("^(?:(?:me|us|my|our|those|these) )+"), ""), true, true)
+                    // "can you bring your laptop?" is not about shopping.
+                    .filter { namesAProduct(it) || meant(it) != null || shops.containsMatchIn((calling ?: offering)!!.value) }
                 if (named.isNotEmpty()) {
                     // Asking who gets it says that it is needed. Offering it waits for a yes.
                     ideas.forEach { it.current = false }
@@ -337,7 +339,7 @@ internal fun readChat(chat: List<Said>): Reading {
                 none != null && !asking -> things(said.substring(none.range.last + 1), false, true).filter { productAt(it) != null }.forEach { note(line, it, false) }
                 stock != null && asking -> {
                     ideas.forEach { it.current = false }
-                    things(said.substring(stock.range.last + 1), true, true).forEach { note(line, it, asking = true, missing = true) }
+                    things(said.substring(stock.range.last + 1), true, true).filter { namesAProduct(it) || about(it) != null }.forEach { note(line, it, asking = true, missing = true) }
                 }
                 haveSome.containsMatchIn(said) && !asking ->
                     mentioned(said).ifEmpty { ideas.filter { it.stand == Stand.Asked && it.current && productAt(said) == null } }.forEach { it.stand = Stand.Refused }
@@ -346,12 +348,12 @@ internal fun readChat(chat: List<Said>): Reading {
                     // "no" to "do we have milk?" means it is needed.
                     if (named.isEmpty()) answer(line, false) else named.forEach { it.stand = Stand.Refused }
                 }
-                idea != null && (asking || !item || said.startsWith("maybe")) -> things(said.substring(idea.range.last + 1), true, true).filter { productAt(it) != null || shops.containsMatchIn(idea.value) }.let { named ->
+                idea != null && (asking || !item || said.startsWith("maybe")) -> things(said.substring(idea.range.last + 1), true, true).filter { namesAProduct(it) || about(it) != null || shops.containsMatchIn(idea.value) }.let { named ->
                     if (named.isEmpty()) ideas.forEach { it.current = false }
                     named.forEach { note(line, it, asking = true) }
                 }
                 ask != null && !against.containsMatchIn(said.removePrefix("dont forget")) && productNotBefore(said, ask) ->
-                    things(said.substring(ask.range.last + 1), false, true).filter { productAt(it) != null || shops.containsMatchIn(ask.value) && !notThings.containsMatchIn(it) }.forEach { note(line, it, false) }
+                    things(said.substring(ask.range.last + 1), false, true).filter { namesAProduct(it) || about(it) != null || shops.containsMatchIn(ask.value) && !notThings.containsMatchIn(it) }.forEach { note(line, it, false) }
                 !item || isChat(said) -> {
                     val named = mentioned(said)
                     when {
@@ -362,9 +364,9 @@ internal fun readChat(chat: List<Said>): Reading {
                         asking -> ideas.forEach { it.current = false }
                     }
                 }
-                // A question can have a spelling slip in it: "savugnon blanc?". A room is found for those.
+                // A question can have a spelling slip in it: "savugnon blanc?".
                 // Nobody asked for it, so only a plain product counts: "just testing" and "i spilled the wine" are talk.
-                else -> things(said, asking, false).filter { asking && (productAt(it) != null || roomFor(it) != "other") || isJustAProduct(it) || about(it) != null }.let { named ->
+                else -> things(said, asking, false).filter { asking && (namesAProduct(it) || nearlyAProduct(it)) || isJustAProduct(it) || about(it) != null }.let { named ->
                     if (named.isEmpty() && !asking && praise.containsMatchIn(said)) answer(line, true)
                     named.forEach { note(line, it, asking) }
                 }

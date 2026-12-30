@@ -92,6 +92,7 @@ Never apply these mechanically.
   (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
 - Only products we know are offered from a chat, or what someone says to buy. When it is
   wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
+- An offer names what it would add ("to buy: ice"), never only how many.
 - People are elements, as in the periodic table: a tile with two letters of their name, in
   chats, on lists and at the top. Whoever would get the same letters gets another one of
   their own name ("Ma", "Mi", "Mk"), never a number. The large tiles have how many things

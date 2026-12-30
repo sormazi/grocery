@@ -143,6 +143,23 @@ class ChatPicksTest {
         need a new icon; pick up where we left off; buy in from the team; get back to me; grab the latest version; lets do a demo; we need investors; we need a landing page; id love your feedback; id like an answer
     """).filter { picks("a: $it").isNotEmpty() }.joinToString("\n") { "$it => ${picks("a: $it")}" })
 
+    /** The lines a phone offered "instagram" for: an idea for the app, and "good idea". */
+    @Test fun aGoodIdeaIsNotSomethingToBuy() = check(
+        "m: lemme think | m: looks good to me | m: oh | m: how about where you can see the time of each message like on whatsapp or instagram | a: good idea | a: im going to build better chat than zuck" to "",
+        "m: users are notified | a: good idea" to "",
+        "m: we are no longer targetting problematic markets | a: good idea" to "",
+        "m: how about chips | a: good idea" to "chips",
+        "m: how about trader joes chips? | a: good idea" to "trader joes chips",
+        "m: should we get wine or beer? | a: good idea" to "wine, beer",
+    )
+
+    @Test fun ideasForAnAppAreNotOffered() = assertEquals("", lines("""
+        how about where you can see who read it; how about a dark mode; how about we do it on friday; what about when you scroll up; what about the colors; how about bigger bubbles; should we make it faster; maybe a sound when someone texts
+        maybe voice notes; want to see a demo; do you want the link; would you like a tour; how about instagram; how about snapchat or telegram; can we have reactions; could we add gifs; should i make the button bigger; should i get the bus
+        can you order the uber; who can make the logo; how about a coffee chat; what about the milk icon; how about an apple watch app; maybe we should have themes; does anyone want beta access; thoughts on the wine icon
+        is there a time for each message; what about tea with investors; how about something like imessage; maybe polls; instagram; dark mode; reactions; polls; bubbles; gifs; read receipts; animations; haptics; whatsapp
+    """).filter { picks("m: $it | a: good idea").isNotEmpty() || picks("m: $it? | a: yes").isNotEmpty() }.joinToString("\n"))
+
     @Test fun aYesAboutWorkIsNotOffered() = assertEquals("", lines("""
         demo?; want a demo?; should we do a demo?; dark mode?; what about the onboarding?; can you add a login button?; could someone make the logo bigger?; thoughts on the redesign?
         do we have analytics?; do we need permissions?; does anyone want access?; how about a new name?; can we add reactions?; can you make a poll?

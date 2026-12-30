@@ -139,7 +139,7 @@ class ChatShoppingTest {
         // Its place is taken by what was just done, for a moment.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         screen.waitForIdle()
-        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: wine").assertIsDisplayed()
         assertTrue(top("to buy") < top("chat"))
         screen.onNodeWithContentDescription("doc night, 2 open", substring = true).assertExists()
         screen.onNodeWithContentDescription("Check chips?").assertDoesNotExist()
@@ -289,9 +289,9 @@ class ChatShoppingTest {
         listOf("ok ill get the wine", "im testing features", "if you say ill get the wine", "itll say you", "ill get chicken also", "ill get chips").forEach(::send)
         settle()
         System.getenv("CLAIM_OLD")?.let {
-            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("to buy: ", substring = true)).fetchSemanticsNodes().size)
             send("chicken is needed"); send("ill get the chicken"); settle()
-            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("to buy: ", substring = true)).fetchSemanticsNodes().size)
             return
         }
         assertEquals("u1", getter("chicken"))
@@ -333,11 +333,11 @@ class ChatShoppingTest {
     @Test fun theOfferStaysWhileTheBoxHasFocus() {
         docnight()
         settle()
-        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performClick()
         settle()
         screen.onNode(hasSetTextAction()).assertIsFocused()
-        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("ill get chicken also")
         screen.onNode(hasSetTextAction()).performImeAction()
         until { !app.inventoryBusy && "chicken" in shopping }
@@ -345,7 +345,7 @@ class ChatShoppingTest {
         screen.onNodeWithText("chicken is on the list.").assertIsDisplayed()
         picture("said")
         settle()
-        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         picture("said-later")
     }
 
