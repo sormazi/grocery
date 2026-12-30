@@ -87,6 +87,8 @@ Never apply these mechanically.
   begin with. It has no "chat" and "to buy" headings. A tap opens the paper and checks
   things off, a drag moves it off a message. Stores, home and settings are then behind
   the list's name. Shared lists nobody talks in, and the tutorial, stay a plain list.
+  So does one that is mostly groceries, because messages have no checkboxes. What is
+  checked is always on the paper, where it can be unchecked.
   (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
 - Who is getting an item is a name after it ("wine · maya"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only

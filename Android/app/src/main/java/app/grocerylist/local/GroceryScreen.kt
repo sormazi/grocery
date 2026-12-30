@@ -154,14 +154,19 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val (checked, active) = remember(app.items, settling.toList()) { app.items.partition { it.done && it.id !in settling } }
     val talking = remember(app.items, app.chat) { currentList.shared && app.chat.isTalk(app.items) }
     // The tutorial points at things on the plain list, so it is shown on that.
-    val conversing = conversations && talking && !tour
+    val conversing = remember(app.items, app.chat) { currentList.shared && app.chat.isConversation(app.items) } && !tour
     val conversation = rememberLazyListState()
-    val paper = remember(app.items, app.chat, app.getters, app.stock, household.names, household.members) {
-        app.items.filter { it.id in app.chat.made }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.getters[it.id])) }
+    // What was checked before people talked, or on an older app, is on the paper too. Messages have no checkboxes.
+    val unchecked = remember(currentList.id) { mutableStateListOf<String>() }
+    val paper = remember(app.items, app.chat, app.getters, app.stock, household.names, household.members, unchecked.toList()) {
+        app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.getters[it.id])) }
     }
     var paperOpen by rememberSaveable { mutableStateOf(false) }
     val unfolded = conversing && paperOpen && paper.isNotEmpty()
-    LaunchedEffect(paper.isEmpty()) { if (paper.isEmpty()) paperOpen = false }
+    // The items load after the phone was turned, and the paper stays open then.
+    val hadPaper = remember { booleanArrayOf(false) }
+    LaunchedEffect(paper.isEmpty()) { if (paper.isNotEmpty()) hadPaper[0] = true else if (hadPaper[0]) paperOpen = false }
+    LaunchedEffect(unfolded) { if (!unfolded) unchecked.clear() }
     val paperPlace = remember(currentList.id) { PaperPlace(uiPrefs, currentList.id.orEmpty()) }
     val groups = remember(active, app.stock, app.chat, app.claimLines, talking) {
         when {
@@ -202,6 +207,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (shownFirst[0] == first) return@SideEffect
         shownFirst[0] = first
         if (conversing) {
+            // What goes on the paper is not a message.
+            if (first in app.chat.made) return@SideEffect
             // Your own message always shows. Someone else's does when the newest ones are on the screen already.
             if (first != null && (app.justAdded(first) || conversation.firstVisibleItemIndex <= 1)) conversation.requestScrollToItem(0)
             return@SideEffect
@@ -520,7 +527,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     // The box keeps its focus after something is sent, so only words in it count as typing.
-                    val offerChat = !tour && next == null && checked.isEmpty() && draft.isEmpty() && editId == null && !app.sending &&
+                    val offerChat = !tour && next == null && (checked.isEmpty() || conversing) && draft.isEmpty() && editId == null && !app.sending &&
                         app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
@@ -588,7 +595,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                 }
                 if (unfolded) OpenPaper(
-                    currentList.name, paper, !app.inventoryBusy, app.undoLabel, ::check, { editId = it.id; editName = it.name }, app::undo,
+                    currentList.name, paper, !app.inventoryBusy, app.undoLabel, { if (it.done && it.id !in app.chat.made) unchecked += it.id; check(it) }, { editId = it.id; editName = it.name }, app::undo,
                     onDone = { paperOpen = false; app.confirmPurchases() }, onClose = { paperOpen = false }, Modifier.safeDrawingPadding()
                 )
                 val lastStep = remember { intArrayOf(0) }
@@ -612,10 +619,13 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Column {
                         if (theirs) Text(item.name)
                         else OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text(if (message) "message" else "item") })
-                        if (message && item.id !in app.chat.made.values.flatten()) TextButton(onClick = {
-                            app.makeList(listOf(ChatPick(item.name, listOf(item.id))))
-                            editId = null
-                        }) { Text("> put on the list") }
+                        if (message && !item.done && item.id !in app.chat.made.values.flatten()) {
+                            val names = remember(item.name) { namedIn(item.name) }
+                            // It says what goes on, since that can be less than what was said. A rewording is saved first.
+                            TextButton(onClick = { app.makeList(names.map { ChatPick(it, listOf(item.id)) }); editId = null }, enabled = theirs || editName == item.name) {
+                                Text("> put on the list: ${names.joinToString()}")
+                            }
+                        }
                         if (conversing) TextButton(onClick = { app.delete(item); editId = null }) { Text(if (message) "> delete" else "> take off the list") }
                         val added = app.authors[item.id]
                         val about = household.adder(added?.by)?.let { "added by ${it.name}" }

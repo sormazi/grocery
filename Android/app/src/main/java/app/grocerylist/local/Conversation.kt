@@ -75,7 +75,7 @@ import kotlin.math.roundToInt
 internal var conversations = BuildConfig.CONVERSATION
 
 /** One message. [by] is who said it, or null for your own. */
-internal class Message(val id: String, val text: AnnotatedString, val by: Adder?, val seen: Boolean, val bought: Boolean = false)
+internal class Message(val id: String, val text: AnnotatedString, val by: Adder?, val seen: Boolean, val bought: Boolean = false, val listed: List<String> = emptyList())
 
 /** One line on the paper. [getter] is who is getting it. */
 internal class PaperLine(val item: Item, val getter: String?)
@@ -88,7 +88,7 @@ internal fun ChatList.messages(items: List<Item>, by: (String) -> Adder?, seen: 
         // What was bought has left the list, so its word is found by its product.
         val things = from.mapNotNull { names[it]?.name ?: productOf(it) }
         val done = line.done || isBought(line.id, items)
-        Message(line.id, marked(line.name, things, done), by(line.id), line.id == seen, done)
+        Message(line.id, marked(line.name, things, done), by(line.id), line.id == seen, done, things)
     }
 }
 
@@ -141,6 +141,7 @@ private fun Bubble(message: Message, starts: Boolean, onOpen: () -> Unit, modifi
             .semantics {
                 contentDescription = "${message.by?.name ?: "you"}: ${message.text.text.replace("\u00A0✓", "")}"
                 if (message.bought) stateDescription = "bought"
+                else if (message.listed.isNotEmpty()) stateDescription = "${message.listed.joinToString()} on the list"
             }
             .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp, vertical = 12.dp))
         if (message.seen) Box(Modifier.padding(top = 2.dp)) { SeenMark() }

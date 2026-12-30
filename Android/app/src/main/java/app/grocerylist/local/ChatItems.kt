@@ -111,6 +111,16 @@ private class Idea(var name: String, val by: String?, var stand: Stand, val miss
 /** Everything the chat agreed to buy, in the order it came up. [chat] runs from the oldest line to the newest. */
 internal fun chatPicks(chat: List<Said>): List<ChatPick> = readChat(chat).picks
 
+/** What to call [text] on the list when someone puts it there themselves: "do we need rice?" is rice. All of it when it names nothing we know. */
+internal fun namedIn(text: String): List<String> =
+    chatPicks(listOf(Said("", null, normalized(text).trimEnd('?', ' ')))).map(ChatPick::name).ifEmpty {
+        chatPicks(listOf(Said("1", "1", text), Said("2", "2", "yes"))).map(ChatPick::name)
+    }.ifEmpty {
+        // "only if there's chips" ends in it.
+        val words = normalized(text).trimEnd('?', '!', '.', ' ').split(" ")
+        listOf(words.indices.map { words.drop(it).joinToString(" ") }.firstOrNull { isMessage(text) && isJustAProduct(it) } ?: normalized(text))
+    }
+
 /** Whether [chat] can have a claim in it. */
 internal fun maybeClaimed(chat: List<Said>) = chat.any { someone.containsMatchIn(normalized(it.text).replace(Regex("['’`]"), "")) }
 

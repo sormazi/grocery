@@ -90,12 +90,13 @@ internal fun isChat(name: String): Boolean {
 private val inSentences = subjects + contractions + set("youd wed theyd hed shed is are was were needed please pls")
 
 /**
- * Whether [name] reads like something said to the others, also when it names something to buy: "salsa?", "i'll get the
- * wine". Only for telling a conversation from a list. The line itself can still be an item.
+ * Whether [name] reads like something said to the others, also when it names something to buy: "i'll get the wine". Not
+ * "salsa?", which people also write on a list. Only for telling a conversation from a list. The line can still be an item.
  */
 internal fun isMessage(name: String): Boolean {
-    if (isChat(name) || normalized(name).endsWith("?")) return true
+    if (isChat(name)) return true
     val words = nameWords(normalized(name))
+    if (normalized(name).endsWith("?") && words.size > 2 && !isJustAProduct(normalized(name).trimEnd('?', ' '))) return true
     val text = words.joinToString(" ")
     return words.size > 1 && !brands.containsMatchIn(text) && !printed.containsMatchIn(text) && words.any { it in inSentences }
 }

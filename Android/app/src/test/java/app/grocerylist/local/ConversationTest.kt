@@ -181,6 +181,64 @@ class ConversationTest {
         screen.onNodeWithText("back").assertIsDisplayed()
     }
 
+    @Test fun groceriesWithAFewQuestionsStayAList() {
+        start("u1" to "milk", "u1" to "eggs", "u2" to "bread", "u2" to "butter", "u1" to "paper towels", "u1" to "dish soap", "u2" to "cheese?", "u1" to "wine?", "u2" to "rice?")
+        screen.onNodeWithContentDescription("Check cheese?").assertIsDisplayed()
+        folded.assertDoesNotExist()
+        for (item in listOf("cheese?", "zorbo flakes?", "red bell pepper?", "milk")) assertFalse(item, isMessage(item))
+        for (line in listOf("movie at 8?", "do we need rice?", "i'll get the wine", "lol")) assertTrue(line, isMessage(line))
+    }
+
+    @Test fun whatWasCheckedBeforeIsOnThePaper() {
+        start("u1" to "milk", "u2" to "chips")
+        act { toggle(items.first { it.name == "milk" }) }
+        says("u2", "where are you?", "do we need rice?")
+        says("u1", "on my way", "yes please")
+        act { restock("nothing"); remote(Memory(this, shared).use { it.readableDatabase.listItems() }, revision) }
+        settle()
+        folded.assertContentDescriptionContains("all in the cart", substring = true)
+        screen.onNodeWithText("to buy", substring = true).assertIsDisplayed()
+        folded.performClick()
+        settle()
+        screen.onNodeWithText("done shopping").assertIsDisplayed()
+        screen.onNode(isToggleable() and hasText("milk")).performClick()
+        until { !app.inventoryBusy && app.items.none { it.done } }
+        settle()
+        screen.onNode(isToggleable() and hasText("milk")).assertIsOff()
+    }
+
+    @Test fun aMissedThingCanBePutOnTheList() {
+        made()
+        screen.onNodeWithContentDescription("maya: only if there's chips").performClick()
+        settle()
+        screen.onNodeWithText("save").assertDoesNotExist()
+        screen.onNodeWithText("> put on the list: chips").performClick()
+        until { !app.inventoryBusy && app.items.any { it.name == "chips" } }
+        settle()
+        screen.onNodeWithContentDescription("maya: only if there's chips")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "chips on the list"))
+        folded.assertContentDescriptionContains("4 to get", substring = true)
+    }
+
+    @Test fun whatAMessageIsCalledOnTheList() {
+        assertEquals(listOf("rice"), namedIn("do we need rice?"))
+        assertEquals(listOf("cheese"), namedIn("cheese?"))
+        assertEquals(listOf("chips"), namedIn("only if there's chips"))
+        assertEquals(listOf("chicken"), namedIn("chicken is needed"))
+        assertEquals(listOf("zorbo flakes"), namedIn("zorbo flakes"))
+        assertEquals(listOf("where are you?"), namedIn("where are you?"))
+    }
+
+    @Test fun theOpenPaperStaysOpenWhenThePhoneTurns() {
+        made()
+        folded.performClick()
+        settle()
+        controller!!.recreate()
+        until { !app.inventoryBusy && app.items.isNotEmpty() }
+        settle()
+        screen.onNodeWithText("fold up").assertIsDisplayed()
+    }
+
     @Test fun markedWords() {
         assertEquals("nice ice\u00A0✓ cream", marked("nice ice cream", listOf("ice"), false).text)
         assertEquals("Chips\u00A0✓ and wine?\u00A0✓", marked("Chips and wine?", listOf("wine", "chips"), false).text)

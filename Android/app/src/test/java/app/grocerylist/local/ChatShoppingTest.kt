@@ -37,7 +37,10 @@ class ChatShoppingTest {
         field.isAccessible = true
         field.set(null, null)
     }
+    /** These are the headings of a chat list without the paper. ConversationTest has the other one. */
+    @Before fun off() { conversations = false }
     @After fun clean() {
+        conversations = BuildConfig.CONVERSATION
         controller?.pause()?.stop()?.destroy()
         Memory.queue.submit {}.get()
         shadowOf(Looper.getMainLooper()).idle()
