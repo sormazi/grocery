@@ -183,7 +183,7 @@ internal class HouseholdState {
                         "check","uncheck" -> if (index>=0) list[index]=list[index].copy(done=row.getBoolean("done"))
                     }
                 }
-                list.addAll(0,additions)
+                list.addAll(additions)
                 val import = op.getString("kind") == "import"
                 op.optJSONArray("stock")?.objects()?.forEach {
                     val before = stock.size

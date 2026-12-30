@@ -71,7 +71,7 @@ begin
    end if;
  end loop;
  return coalesce((select jsonb_agg(jsonb_build_object('id',l.key,'name',l.value->'name','done',l.value->'done')
-   order by (l.value->>'seq')::bigint desc,(l.value->>'n')::int) from jsonb_each(live) l),'[]'::jsonb);
+   order by (l.value->>'seq')::bigint asc,(l.value->>'n')::int) from jsonb_each(live) l),'[]'::jsonb);
 end $$;
 
 /* Null means the link has ended. With item, checks or unchecks it. known skips the items when nothing changed. */
