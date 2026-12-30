@@ -900,6 +900,14 @@ private fun EraseHistory(app: GroceryActivity) {
     )
 }
 
+@Composable
+internal fun PolicyLink() {
+    val links = LocalUriHandler.current
+    var failed by remember { mutableStateOf(false) }
+    TextButton(onClick = { failed = runCatching { links.openUri(BuildConfig.PRIVACY_URL) }.isFailure }) { Text("> privacy policy") }
+    if (failed) Box(Modifier.padding(horizontal = 12.dp)) { StatusNote("couldn't open it. install a browser, then try again.") }
+}
+
 private const val ACCOUNT = "account"
 private const val BACKUP = "backup"
 private const val SHARING = "purchase sharing"
@@ -939,14 +947,17 @@ private fun Home(
                     BACKUP -> BackupScreen(app, part, { part = it }, Modifier.weight(1f))
                     SHARING -> SharingScreen(app, Modifier.weight(1f), up)
                     else -> {
-                        TextButton(onClick = { onOpen(ACCOUNT) }) { Text(if (app.household.configured && app.household.uid == null) "> sign in" else "> $ACCOUNT") }
-                        TextButton(onClick = { onOpen(BACKUP) }) {
-                            Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            TextButton(onClick = { onOpen(ACCOUNT) }) { Text(if (app.household.configured && app.household.uid == null) "> sign in" else "> $ACCOUNT") }
+                            TextButton(onClick = { onOpen(BACKUP) }) {
+                                Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
+                            }
+                            if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
+                            TextButton(onClick = onReplayTour) { Text("> how to use") }
+                            PolicyLink()
+                            EraseHistory(app)
+                            Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                         }
-                        if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
-                        TextButton(onClick = onReplayTour) { Text("> how to use") }
-                        EraseHistory(app)
-                        Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

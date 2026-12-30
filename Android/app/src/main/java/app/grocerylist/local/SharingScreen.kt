@@ -9,7 +9,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -74,14 +73,13 @@ internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, 
 
 @Composable
 private fun SharingQuestion() {
-    val links = LocalUriHandler.current
     Title("share what you buy?")
     Note("optional. grocery sends us common items you buy, to study shopping trends.")
     Part("what we get", "the item and week, under a random id. your state, if you add it.")
     Part("what we don't get", "your name, email or exact location. health items and uncommon items stay on this phone.")
     Part("what we do with it", "study trends. we may publish or sell totals for groups of 20 or more, never your own purchases.")
     Part("if you change your mind", "stop and delete in settings. totals already made stay. purchases are deleted after 24 months.")
-    TextButton(onClick = { links.openUri(BuildConfig.PRIVACY_URL) }) { Text("> privacy policy") }
+    PolicyLink()
 }
 
 @OptIn(ExperimentalLayoutApi::class)

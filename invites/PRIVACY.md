@@ -20,7 +20,7 @@ From `invites/`, enter each value when asked. Do not commit them: this repositor
     npx wrangler secret put POLICY_EMAIL
     npx wrangler secret put POLICY_DATE
 
-Each command takes effect right away, and the pages appear after the last one. Then add both links in the Play Console and build the app with `-PGROCERY_PRIVACY_URL`. Update POLICY_DATE whenever the text changes.
+Each command takes effect right away, and the pages appear after the last one. Then add both links in the Play Console. The app links to the policy in settings; `-PGROCERY_PRIVACY_URL` changes that address. Update POLICY_DATE whenever the text changes.
 
 To take the pages down: `npx wrangler secret delete POLICY_DATE`.
 
