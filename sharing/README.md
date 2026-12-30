@@ -7,7 +7,7 @@ It cannot be on without asking: Google Play's [User Data policy](https://support
 ## What leaves the phone
 - **Purchases:** a random row id, a product from `Android/app/src/main/res/raw/products.txt` and the Monday of that week. Names that do not end in a listed product are dropped on the phone, and the server drops them again.
 - **Corrections** ("not an item"): a random row id, the week, which chat rule made the suggestion, and the suggested words only if the person marking them also wrote them.
-- With each request, a random secret for that phone. The server stores a hash of it, a different one for each kind, so the two cannot be joined.
+- With each request, a random secret for that phone. The server stores a hash of it, a different one for each kind, and each kind goes in its own request, so the two are not linked. Rows that arrive seconds apart can still be guessed to belong together while few people share.
 
 Everything waits a day on the phone, so what is undone is not sent. On shared lists, only the person who confirms a purchase shares it. **Stop and delete** removes every row stored under the secret and retries until the server confirms. Deleting the account in the app does the same. After the app is removed nobody can find the rows, and they stay until they expire.
 

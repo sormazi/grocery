@@ -21,7 +21,11 @@ async function start() {
  }
  const all=async sql=>(await db.query(sql)).rows
  return {db,as,all,
-  share:(key,buys=[],fixes=[])=>as('anon','select public.share($1,$2,$3)',[key,JSON.stringify(buys),JSON.stringify(fixes)]),
+  /** Like the phone: one request for each kind. */
+  share:async(key,buys=[],fixes=[])=>{
+   if (buys.length!==0 || !fixes.length) await as('anon','select public.share($1,$2)',[key,JSON.stringify(buys)])
+   if (fixes.length) await as('anon','select public.share($1,$2,$3)',[key,'[]',JSON.stringify(fixes)])
+  },
   forget:key=>as('anon','select public.forget($1)',[key]),
   buys:()=>all('select * from sharing.purchases order by product'),
   fixes:()=>all('select * from sharing.corrections order by words')}
@@ -42,12 +46,14 @@ test('keeps product and week, and never the phone\'s secret',async()=>{
  assert.notEqual(Buffer.from(row.person).toString('hex'),key)
 })
 
-test('a phone\'s purchases and corrections cannot be joined',async()=>{
+test('a phone\'s purchases and corrections are not linked',async()=>{
  const t=await start()
  await t.share(secret(),[buy()],[fix('tified')])
  assert.equal((await t.buys()).length,1)
  assert.equal((await t.fixes()).length,1)
  assert.deepEqual(await t.all('select 1 from sharing.purchases join sharing.corrections using(person)'),[])
+ assert.deepEqual(await t.all('select 1 from sharing.purchases p join sharing.corrections c on c.xmin=p.xmin'),[])
+ await assert.rejects(t.as('anon','select public.share($1,$2,$3)',[secret(),JSON.stringify([buy()]),JSON.stringify([fix('x')])]),/bad batch/)
 })
 
 test('a resent batch is counted once',async()=>{

@@ -46,7 +46,7 @@ function public.forget(secret text) returns void
 `purchases`: `[{"id":"<uuid>","product":"milk","week":"2026-12-28"}]`, at most 200.
 `corrections`: `[{"id":"<uuid>","rule":"proposed","words":"tified","week":"2026-12-28"}]`, at most 50.
 
-- **The two tables cannot be joined.** The phone sends one secret, and the server makes a different `person` for each kind. `forget` works out both and deletes both.
+- **The two kinds are not linked.** The phone sends one secret, and the server makes a different `person` for each kind. A call carries one kind: with both it answers `bad batch`, because rows written together share a transaction number. The phone sends two calls. Rows that arrive seconds apart can still be guessed to belong together while few people share. `forget` works out both ids and deletes both.
 - **Repeated call:** the same `id` is stored once, so a retry is safe. A lock per person makes `share` and `forget` run one after the other.
 - **Limits:** per person and day, 1,000 purchases and 100 corrections. For the whole project and day, 50,000 purchases and 5,000 corrections. Over any of them the call answers `try later` and stores nothing. `forget` has no limit and always works. The project numbers are raised as real use grows.
 - **Errors:** `bad secret`, `bad batch`, `try later`. The phone keeps the rows and tries at the next opening. At most 1,000 purchases and 100 corrections wait on the phone. After that the oldest are dropped.
@@ -70,7 +70,7 @@ function public.forget(secret text) returns void
 **On the phone, before anything is queued:**
 1. Consent is on.
 2. `words` are the suggested words exactly as shown, in lower case. They are included only if **every** line in `ChatPick.lines` was written by this person on this account. If any was not, or the author is unknown or a browser guest, `words` is null.
-3. `words` is also null when they do not fit the pattern above, or when `roomFor` puts the phrase or any single word of it in `medicine`, `self-care`, `bathroom` or `baby`. That covers medicines, pregnancy tests and tampons, which are in `bathroom`.
+3. `words` is also null when they do not fit the pattern above, or when `roomFor` puts the phrase or any single word of it in `medicine`, `self-care`, `bathroom` or `baby`. That covers medicines, pregnancy tests and tampons, which are in `bathroom`. `roomFor` knows products, not conditions, so a short list of health words (conditions, treatments, body, mental health, pregnancy) is checked for each word too. No list is complete.
 4. It is a suggestion that `readChat` made. A word someone tapped by hand is never sent. If the reading no longer finds the suggestion, nothing is sent.
 5. The row waits one day. Undoing "not an item" within that day removes it.
 
@@ -94,7 +94,7 @@ Entry points: `Sharing.bought(trip, names)` as today, `Sharing.corrected(id, wor
 
 The SQL above ran correctly in PGlite on December 30, 2026: retries, all limits, the two unlinked ids, the pattern, both thresholds, the 12 weeks, forgetting, expiry, closed tables, and schema, undo, schema. pg_cron was not tried.
 
-Two rules were tightened while building, on December 30, 2026: the rooms that count as private, and the last sentence about borrowed predictions.
+Changed after acceptance and accepted by the architect, on December 30, 2026: one kind for each call, the private rooms and the health word list, and the last sentences about borrowed predictions. The policy line "tries to leave out" is new and needs Avi's yes together with the policy.
 
 ## 4. Replay and `journals.json`
 Not changed. Nothing is written to the journal.
@@ -121,7 +121,7 @@ Policy text to publish first:
 >
 > We use purchases only to work out how often products are usually bought, so that the app can predict what is running low. We work this out only for products bought by at least 20 people. We never sell this data, not even as totals.
 >
-> If you agree, we also collect corrections. When you mark a suggestion as "not an item", we receive the week and which app rule made the suggestion. If you wrote the suggested words yourself, we also receive those words, which may come from a list you use as a chat. We do not receive the rest of the message, the list, or words that other people wrote. The app leaves out words with numbers, email addresses, links or health terms, but it cannot recognize every personal detail. We use corrections only to improve suggestions, and never sell them.
+> If you agree, we also collect corrections. When you mark a suggestion as "not an item", we receive the week and which app rule made the suggestion. If you wrote the suggested words yourself, we also receive those words, which may come from a list you use as a chat. We do not receive the rest of the message, the list, or words that other people wrote. The app tries to leave out words with numbers, email addresses, links or health terms, but it cannot recognize every personal detail. We use corrections only to improve suggestions, and never sell them.
 >
 > You can stop at any time in settings. The app then deletes the purchases and corrections you sent. Do this before you remove the app or change phones: only your phone knows the random identifier, so afterwards we cannot find your rows, also not by email. What is left is deleted after 24 months for purchases and 90 days for corrections. Results already worked out from many people stay, and do not identify you. Supabase stores this data for us, and its request logs include IP addresses for a limited time.
 

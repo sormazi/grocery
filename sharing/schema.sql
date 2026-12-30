@@ -5,7 +5,7 @@ begin;
 create schema sharing;
 revoke all on schema sharing from public;
 create table sharing.products (name text primary key, category text not null);
--- person is made from a secret only the phone holds, differently in each table, so the two cannot be joined.
+-- person is made from a secret only the phone holds, differently in each table, so the two are not linked.
 create table sharing.purchases (
  person bytea not null, id uuid not null,
  product text not null references sharing.products,
@@ -55,7 +55,9 @@ language plpgsql security definer set search_path='' as $$
 declare buyer bytea := sharing.person(secret,'purchases'); fixer bytea := sharing.person(secret,'corrections');
 begin
  if jsonb_typeof(share.purchases) is distinct from 'array' or jsonb_typeof(share.corrections) is distinct from 'array'
-  or jsonb_array_length(share.purchases)>200 or jsonb_array_length(share.corrections)>50 then raise exception 'bad batch'; end if;
+  or jsonb_array_length(share.purchases)>200 or jsonb_array_length(share.corrections)>50
+  -- Rows written together carry the same transaction number, which would link words to purchases.
+  or jsonb_array_length(share.purchases)>0 and jsonb_array_length(share.corrections)>0 then raise exception 'bad batch'; end if;
  perform pg_advisory_xact_lock(hashtextextended(encode(buyer,'hex'),0));
  -- One phone's requests run one after the other. A refused call stores nothing, this count included.
  insert into sharing.days as d(day,purchases,corrections)
