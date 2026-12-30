@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +51,9 @@ internal fun ChatOffer(
     made: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shows what they are. Without a list yet, the button does that. */
+    onLook: (() -> Unit)? = null
 ) {
     if (count <= 0) return
     val text = if (made) "$count new to buy" else "$count to buy"
@@ -60,7 +63,10 @@ internal fun ChatOffer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
+        if (onLook == null) Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
+        else Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled, role = Role.Button, onClickLabel = "see them", onClick = onLook), contentAlignment = Alignment.CenterStart) {
+            Text("> $text", color = ink, style = MaterialTheme.typography.bodyMedium)
+        }
         NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $text" }, onClick)
     }
 }
@@ -73,6 +79,8 @@ private val ChatPick.key get() = "${lines.first()}:${productKey(name)}"
 internal fun ChatPreview(
     picks: List<ChatPick>,
     getter: (String?) -> String?,
+    made: Boolean,
+    onRefuse: (List<ChatPick>) -> Unit,
     onMake: (List<ChatPick>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -92,6 +100,8 @@ internal fun ChatPreview(
             picks = picks,
             getter = getter,
             enabled = !closing,
+            made = made,
+            onRefuse = onRefuse,
             onMake = { chosen ->
                 if (!closing) {
                     closing = true
@@ -108,7 +118,9 @@ internal fun ChatPreviewContent(
     onMake: (List<ChatPick>) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    getter: (String?) -> String? = { null }
+    getter: (String?) -> String? = { null },
+    made: Boolean = false,
+    onRefuse: ((List<ChatPick>) -> Unit)? = null
 ) {
     val untickedSaver = remember { listSaver<List<String>, String>(save = { it }, restore = { it }) }
     var unticked by rememberSaveable(stateSaver = untickedSaver) { mutableStateOf(emptyList<String>()) }
@@ -141,11 +153,15 @@ internal fun ChatPreviewContent(
         }
         Note("everyone on this list sees it. the chat stays.", quiet = true)
         NoticeButton(
-            "make a list",
+            if (made) "add" else "make a list",
             enabled = enabled && chosen.isNotEmpty(),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (enabled && chosen.isNotEmpty()) onMake(chosen)
+        }
+        // What was unticked is likely what is wrong. With everything ticked it is about all of them.
+        if (onRefuse != null) TextButton({ onRefuse(if (chosen.size < picks.size) picks - chosen.toSet() else picks) }, enabled = enabled) {
+            Text(if (chosen.size < picks.size) "> unticked aren't items" else if (picks.size == 1) "> this isn't an item" else "> these aren't items")
         }
     }
 }

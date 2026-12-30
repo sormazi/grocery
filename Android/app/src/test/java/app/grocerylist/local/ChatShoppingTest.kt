@@ -74,6 +74,39 @@ class ChatShoppingTest {
 
     private fun evening() = start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "chips?", "u1" to "wine?", "u2" to "whatever you like", "u1" to "ice")
 
+    @Test fun whatIsNotAnItemIsNotOfferedAgain() {
+        evening()
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("> these aren't items").assertExists()
+        screen.onNodeWithText("[x] wine").performClick()
+        screen.onNodeWithText("> unticked aren't items").performClick()
+        settle()
+        assertEquals(listOf("chips", "ice"), offered)
+        act { undo() }
+        assertEquals(setOf("chips", "wine", "ice"), offered.toSet())
+        act { notItems(chatPicks.filter { it.name == "wine" }) }
+        // The next thing anyone says reads the whole chat again.
+        act { add("lol") }
+        until { offered == listOf("chips", "ice") }
+        assertTrue("the chat stays", app.items.any { it.name == "wine?" })
+        act { makeList(chatPicks) }
+        act { add("we need wine") }
+        until { "wine" in shopping }
+    }
+
+    @Test fun whatIsRemembered() {
+        val prefs = Fixture.context.getSharedPreferences("house", 0)
+        val known = ChatPick("apple", listOf("l1"))
+        val unknown = ChatPick("tified", listOf("l1"))
+        val milk = ChatPick("milk", listOf("l2"))
+        NotItems(prefs).add(listOf(known, unknown))
+        val later = listOf(known, unknown, milk, known.copy(lines = listOf("l1", "l3")), unknown.copy(lines = listOf("l9")))
+        assertEquals("a product can be needed later", listOf(milk, later[3]), NotItems(prefs).leftOut(later))
+        NotItems(prefs).remove(listOf(unknown))
+        assertTrue(unknown in NotItems(prefs).leftOut(later))
+    }
+
     @Test fun makingItKeepsTheChat() {
         evening()
         assertEquals(listOf("chips", "wine", "ice"), offered)
@@ -103,7 +136,7 @@ class ChatShoppingTest {
         // Its place is taken by what was just done, for a moment.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         screen.waitForIdle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
         assertTrue(top("to buy") < top("chat"))
         screen.onNodeWithContentDescription("doc night, 2 open", substring = true).assertExists()
         screen.onNodeWithContentDescription("Check chips?").assertDoesNotExist()
@@ -297,11 +330,11 @@ class ChatShoppingTest {
     @Test fun theOfferStaysWhileTheBoxHasFocus() {
         docnight()
         settle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performClick()
         settle()
         screen.onNode(hasSetTextAction()).assertIsFocused()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("ill get chicken also")
         screen.onNode(hasSetTextAction()).performImeAction()
         until { !app.inventoryBusy && "chicken" in shopping }
@@ -309,7 +342,7 @@ class ChatShoppingTest {
         screen.onNodeWithText("chicken is on the list.").assertIsDisplayed()
         picture("said")
         settle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> 1 new to buy").assertIsDisplayed()
         picture("said-later")
     }
 

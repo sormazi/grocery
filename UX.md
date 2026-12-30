@@ -82,6 +82,8 @@ Never apply these mechanically.
   below it, without checkboxes. Nothing in the chat is moved or removed. From then
   on a product you ask for or claim goes on it as you say it, and one undo takes back
   both. What someone else said, or what might be talk, is still offered.
+- Only products we know are offered from a chat, or what someone says to buy. When it is
+  wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
 - Who is getting an item is a name after it ("wine · maya"), from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.

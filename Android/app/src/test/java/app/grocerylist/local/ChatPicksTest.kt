@@ -132,6 +132,28 @@ class ChatPicksTest {
         lets meet at the ice cream shop; clean the rice cooker; take out the trash; i paid the water bill; got the chicken; ice on the road be careful; i need a shower
     """).filter { picks("a: $it").isNotEmpty() }.joinToString("\n") { "$it => ${picks("a: $it")}" })
 
+    /** A shared list about work. "you are notified" was offered as "tified", and "we are no longer ..." as "longer ...". */
+    @Test fun talkAboutWorkIsNotOffered() = assertEquals("", lines("""
+        make sure people are notified; users are notified; we are no longer targetting problematic markets; were no longer doing that; there is no way; theres no rush; there is no point; i have no idea; we have no time
+        im not sure; we have notes on that; they have nothing; i got notified; im normal; there is nobody; there are none; we have no users yet; we have no budget; were out of time; im out of office; im out of town; running low on energy
+        can you invite him?; if you meant to the app?; then yes after we publish on app store; he uses iphone; hes not cool like us; android red; we need approval from legal; we need a better onboarding; add dark mode
+        add a login button; add a feature to share lists; we need to fix the crash; get feedback from users; get more users; order of the screens is wrong; bring it up in the meeting; we should add notifications; we want more signups
+        dont forget the deadline; forget the old design; make the logo bigger; can you add him to the group?; please add me on github; i want better colors; users want a widget; the build is broken; ship it; push the update; lets have a call
+        approval is needed; more users are needed; a decision is needed asap
+        need a new icon; pick up where we left off; buy in from the team; get back to me; grab the latest version; lets do a demo; we need investors; we need a landing page; id love your feedback; id like an answer
+    """).filter { picks("a: $it").isNotEmpty() }.joinToString("\n") { "$it => ${picks("a: $it")}" })
+
+    @Test fun aYesAboutWorkIsNotOffered() = assertEquals("", lines("""
+        demo?; want a demo?; should we do a demo?; dark mode?; what about the onboarding?; can you add a login button?; could someone make the logo bigger?; thoughts on the redesign?
+        do we have analytics?; do we need permissions?; does anyone want access?; how about a new name?; can we add reactions?; can you make a poll?
+    """).filter { picks("a: $it | m: yes").isNotEmpty() }.joinToString("\n") { "$it => ${picks("a: $it | m: yes")}" })
+
+    @Test fun sayingToBuyItIsEnough() = check(
+        "a: we need to buy zorbo flakes" to "zorbo flakes",
+        "a: pick up zorbo flakes" to "zorbo flakes",
+        "a: should we buy a zorbo? | m: yes" to "zorbo"
+    )
+
     @Test fun aYesToAPlanIsNotOffered() = assertEquals("", lines("friday?; ready?; movie?; seriously?; beach tomorrow?; you coming?; pool party?; karaoke?; uber?; testing?; dinner tomorrow?")
         .filter { picks("a: $it | m: yes").isNotEmpty() }.joinToString("\n"))
 

@@ -501,10 +501,22 @@ class GroceryActivity : ComponentActivity() {
         // It can have arrived from someone else while the preview was open.
         val changes = chat.changes(picks, list).filter { new -> items.none { it.id == new.item.id } }
         if (changes.isEmpty()) return
+        notItems.remove(picks)
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
         onList(chat, picks, changes)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    private val notItems by lazy { NotItems(getSharedPreferences("house", MODE_PRIVATE)) }
+    /** What was just said not to be items, until something else changes. */
+    private var refused by mutableStateOf(emptyList<ChatPick>())
+    /** Stops offering [picks]. Only this phone knows, and the chat stays as it is. */
+    internal fun notItems(picks: List<ChatPick>) {
+        if (picks.isEmpty()) return
+        notItems.add(picks)
+        refused = picks
+        chatPicks = chatPicks - picks.toSet()
+        say("ok, not offered again.")
     }
     /** Shows what went on the list at once, not after it is saved. */
     private fun onList(heard: ChatList, picks: List<ChatPick>, changes: List<Change>) {
@@ -602,7 +614,7 @@ class GroceryActivity : ComponentActivity() {
                     result.onSuccess { (added, memory) ->
                         val (home, due, elsewhere) = memory
                         authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
-                        talk?.let { chat = it.first; chatPicks = it.second; getters = taken.first; claimLines = taken.second }
+                        talk?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimLines = taken.second }
                     }
                 }
             }
@@ -616,6 +628,7 @@ class GroceryActivity : ComponentActivity() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
+        refused = emptyList()
         deleted = null
         removedStock = null
         val chat = chatIn(items.map { normalized(it.name) })
@@ -736,7 +749,7 @@ class GroceryActivity : ComponentActivity() {
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
         // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
         val heard = chat.hearing(added)
-        val picks = if (talking && added.isNotEmpty()) heard.asked(added, added + list, household.uid, chatPicks) else emptyList()
+        val picks = if (talking && added.isNotEmpty()) notItems.leftOut(heard.asked(added, added + list, household.uid, chatPicks)) else emptyList()
         val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
         changes += asked
         val all = asked.map(Change::item) + added
@@ -752,6 +765,13 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun undo() {
         if (inventoryBusy) return
+        if (refused.isNotEmpty()) {
+            notItems.remove(refused)
+            chatPicks = refused + chatPicks
+            refused = emptyList()
+            status = ""
+            return
+        }
         trip?.let { batch ->
             saveBusy = true
             trip = null
@@ -790,6 +810,7 @@ class GroceryActivity : ComponentActivity() {
     private var removedStock by mutableStateOf<Stock?>(null)
     /** What the undo button takes back, or null when there is nothing to undo. */
     internal val undoLabel get() = when {
+        refused.isNotEmpty() -> "undo"
         trip != null -> "undo purchase"
         deleted != null -> "undo delete"
         checkedNow != null -> "undo check"
@@ -836,6 +857,7 @@ class GroceryActivity : ComponentActivity() {
         addedIds = added
         replaced = before
         checkedId = null
+        refused = emptyList()
         trip = null
         deleted = null
         moved = ""
