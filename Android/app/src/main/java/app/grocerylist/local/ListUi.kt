@@ -152,10 +152,12 @@ internal fun ListHeader(
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // People here now come first, so they are never hidden behind the count.
                 val names = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
-                members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
+                // The list's own name needs the room more on a small screen or with large text.
+                val shownTiles = if (names) 3 else 2
+                members.sortedByDescending { it in here }.take(shownTiles).forEach { (id, name) ->
                     ElementTile(household.symbol(id), here = here.any { it.first == id }, count = app.getting(id), name = name.takeIf { names && it.isNotBlank() }, side = 40.dp)
                 }
-                if (members.size > 3) Text("+${members.size - 3}", style = MaterialTheme.typography.bodyMedium)
+                if (members.size > shownTiles) Text("+${members.size - shownTiles}", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
