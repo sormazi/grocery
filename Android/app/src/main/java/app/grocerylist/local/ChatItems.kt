@@ -37,8 +37,21 @@ private val hasRunOut = Regex("^(?!my .*missing)(.+?) (?:(?:is|are|has|have|just
 private val couldUse = Regex("^(?:(?:we|i|were|we are|im) )?(?:(?:really|still|also) )?(?:must have|could (?:really |also )?use|missing) (?!been\\b)(.+)$")
 private val putOn = Regex("^(?:(?:can|could) (?:you|u|someone) )?(?:please |pls )?put (?=.* on (?:the|our|this|my) (?:shopping |grocery )?list\\b)")
 /** Needed, but not from a store. */
-private val noProduct = Regex("^(?:(?:a|an|the|some|any|more|your|my|our|much|lots of|little|bit of) )*(?:help|hand|break|nap|space|patience|advice|answers?|reply|replies|confirmation|payment|address|luck|work|effort|changes?|info|update|vacation|holiday|love|hugs?|quiet|silence|volunteers?|id|password)$")
-private val elsewhere = Regex("\\b(?:need|want|going|have) to (?!(?:$GET|restock)\\b)|\\b(?:last (?:night|week|time)|yesterday)\\b|^same (?:for|with|goes|as)\\b|^i needed\\b|\\bmissing (?:you|u|out)\\b")
+private val noProduct = Regex("^(?:(?:a|an|the|some|any|more|your|my|our|much|lots of|little|bit of) )*(?:help|hand|break|nap|space|patience|advice|answers?|reply|replies|confirmation|payment|address|luck|work|effort|changes?|info|update|vacation|holiday|love|hugs?|quiet|silence|shower|bath|ride|lift|seat|uber|friends?|volunteers?|id|password)$")
+/** Common words that name nothing to buy, whether they are said, asked ("ready?") or answered. */
+private val chatter = """
+    test tests testing tested trying checking working works going coming leaving waiting looking thinking saying doing playing watching sleeping driving cooking cleaning eating
+    tired hungry sleepy bored sick busy free late early ready drunk cold hot old worried excited annoyed confused stuck lost done safe alone married pregnant nervous angry mad sad happy
+    monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thurs fri sat sun weekend week month year day days hour hours minute minutes min mins am pm noon midnight
+    party uber lyft taxi karaoke pool movie movies game games beach gym school class work office church hotel airport concert club bar date trip vacation holiday meeting exam homework project plan plans dinner lunch breakfast brunch
+    seriously literally honestly anyway anyways exactly whatever perhaps probably possibly possible impossible true false real joking kidding serious weird crazy funny cute pretty beautiful boring fun better worse best worst
+    again soon tonight today tomorrow yesterday now later before after outside inside upstairs downstairs downtown here there where home away back everything nothing something someone everyone nobody
+    question answer reason problem issue thing things idea ideas feature features app phone update message text call photo photos picture pictures video videos music song songs link number address code screenshot
+    hello hey bye thanks please sorry welcome first second last next same different new both just only still already almost also even too very so really actually maybe not
+    he she we they you i me us him her them it its is are was were be been do does did have has had the a an and or but if of to in on at for from with about
+    good bad nice great cool okay ok fine sure yes no well much many more less enough big small long short
+""".trim().split(Regex("\\s+")).toSet()
+private val elsewhere = Regex("\\b(?:need|want|going|have) to (?!(?:$GET|restock)\\b)|\\b(?:last (?:night|week|time)|yesterday)\\b|^same (?:for|with|goes|as)\\b|^i needed\\b|\\b(?:if|when|like) (?:i|you|u|we|they|someone) (?:say|said|type|typed|write|wrote|tell|told|ask|asked)\\b|\\bmissing (?:you|u|out)\\b")
 /** Names no product: "something to drink". */
 private val vague = Regex("^(?:something|anything|stuff|things?|everything|nothing|it|that|this|them|those|these|one|ones|some|more|food|snacks? ideas?|what|both|either|all|other(?:s| stuff| things)?|to (?:eat|drink|go|snack))\\b(?! (?:bagels?|bars?|seasoning))")
 private val lead = Regex("^(?:(?:and|so|also|but|oh|ooh|btw|please|pls|lol|haha|then|just|maybe|like|or|plus|even|definitely|babe|guys|dude|some|more|a few|a couple(?: of)?|a lot of|lots of|any|the|a|an|another|extra(?= (?:chips|ice|cups|napkins))|actually|with|for) )+")
@@ -154,7 +167,7 @@ internal fun readChat(chat: List<Said>): Reading {
         return parts.map(::clean).filter { name ->
             val size = nameWords(name).size
             val known = productAt(name) != null
-            size > 0 && !vague.containsMatchIn(name) && !noProduct.matches(name) && !(isChat(name) && !known) && size <= (if (known) 7 else if (sure) 4 else 3)
+            size > 0 && (nameWords(name).any { it !in chatter } || size > 1 && isJustAProduct(name)) && !name.startsWith("to ") && !vague.containsMatchIn(name) && !noProduct.matches(name) && !(isChat(name) && !known) && size <= (if (known) 7 else if (sure) 4 else 3)
         }
     }
 
@@ -169,7 +182,10 @@ internal fun readChat(chat: List<Said>): Reading {
     fun fetched(words: String, sure: Boolean): List<Pair<String, Idea?>> {
         if (notThings.containsMatchIn(words)) return emptyList()
         val bare = words.replace(whereOrWhen, "").replace(Regex("^(?:my|our|your|ur|those|that|this|these) "), "")
-        return things(bare.replace(Regex("^(?:me|us|everyone|you|u|yall) "), ""), false, true).map { it to meant(it) }.filter { (name, idea) -> sure || idea != null || productAt(name) != null }
+        return things(bare.replace(Regex("^(?:me|us|everyone|you|u|yall) "), ""), false, true).map { it to meant(it) }.filter { (name, idea) ->
+            // "i'll bring sam" is not about groceries, but "i'll bring the projector" could be.
+            idea != null || productAt(name) != null || sure && Regex("^(?:(?:me|us|everyone|you|u|yall) )?(?:the|some|a|an|more|\\d+)\\b").containsMatchIn(words.trim())
+        }
     }
     val dropped = mutableListOf<Claim>()
     fun drop(line: Said, idea: Idea?) {
@@ -227,7 +243,7 @@ internal fun readChat(chat: List<Said>): Reading {
             about.filter { idea -> idea.stand != Stand.Refused }.forEach { idea -> idea.takes(line) }
             return about.isNotEmpty()
         }
-        val named = fetched(what, start != null && start.groupValues[1].isNotEmpty() || call != null)
+        val named = fetched(what, start != null && start.groupValues[1].let { it.isNotEmpty() && it != "getting" } || call != null)
         // "beers on me" is a treat, but "it's on me" and "blame is on me" are not.
         if (treat != null && start == null && named.none { (name, idea) -> idea != null || productAt(name) != null }) return false
         recent = named.map { (name, idea) -> (idea ?: note(line, name, false)).also { got -> got.lines += line.id; got.takes(line) } }
@@ -323,7 +339,7 @@ internal fun readChat(chat: List<Said>): Reading {
                     named.forEach { note(line, it, asking = true) }
                 }
                 ask != null && !against.containsMatchIn(said.removePrefix("dont forget")) && productNotBefore(said, ask) ->
-                    things(said.substring(ask.range.last + 1), false, true).forEach { note(line, it, false) }
+                    things(said.substring(ask.range.last + 1), false, true).filter { productAt(it) != null || !notThings.containsMatchIn(it) }.forEach { note(line, it, false) }
                 !item || isChat(said) -> {
                     val named = mentioned(said)
                     when {
@@ -334,7 +350,8 @@ internal fun readChat(chat: List<Said>): Reading {
                         asking -> ideas.forEach { it.current = false }
                     }
                 }
-                else -> things(said, asking, false).let { named ->
+                // Nobody asked for it, so only a plain product counts: "just testing" and "i spilled the wine" are talk.
+                else -> things(said, asking, false).filter { asking || isJustAProduct(it) || about(it) != null }.let { named ->
                     if (named.isEmpty() && !asking && praise.containsMatchIn(said)) answer(line, true)
                     named.forEach { note(line, it, asking) }
                 }

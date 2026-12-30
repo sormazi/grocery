@@ -225,6 +225,8 @@ class ChatShoppingTest {
             assertEquals(name, "u1", getter(name))
             assertTrue("the line stays", app.items.any { it.name == line && it.id !in app.chat.made })
         }
+        act { add("just testing") }
+        assertEquals("neither added nor offered", listOf("salsa"), offered)
         act { add("ill get chips") }
         assertEquals("u1", getter("chips"))
         assertEquals("not twice", 1, shopping.count { it == "chips" })

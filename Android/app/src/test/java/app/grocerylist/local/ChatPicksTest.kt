@@ -118,6 +118,28 @@ class ChatPicksTest {
         "a: what is needed? | m: chicken" to "chicken", "a: i needed that" to ""
     )
 
+    private fun lines(text: String) = text.split(';', '\n').map(String::trim).filter(String::isNotEmpty)
+
+    /** "just testing" was offered as "testing". What a chat is full of names nothing to buy. */
+    @Test fun ordinaryChatIsNotOffered() = assertEquals("", lines("""
+        just testing; testing; testing 123; test; this is a test; im testing features; itll say you; if you say ill get the wine; does it work now; it works now; new update is out
+        check the group chat; avi is typing; nobody replied; where did everyone go; hahaha stop; bruh; fr; no cap; lmk; wyd; gn; ttyl; wait what; u there; yo; my bad; long day; traffic is crazy
+        running behind; parking sucks; door is open; code is 1234; text me when youre here; almost there; two minutes; 5 min; friday works; bring a friend; bring your friends; get here soon
+        get some sleep; get lost lol; get over it; order an uber; grab a seat; want to come over; i want to see it; need a ride; need help; we need to leave; we need more time; ill bring sam
+        im getting bored; im getting tired; im getting ready; im getting a haircut; i got tickets; playlist is fire; great vibes; living room is clean; the bathroom is dirty; sam said hi
+        birthday is next week; who won the game; knicks lost; so excited; cant wait; thats hilarious; get home safe; dont forget your keys; dont forget to lock the door; who wants to play cards
+        i spilled the wine; i dropped the eggs lol; sam loves chicken; the milk expired; who ate my ice cream; put the milk in the fridge; coffee at 5; wine tasting on friday; its cold as ice
+        lets meet at the ice cream shop; clean the rice cooker; take out the trash; i paid the water bill; got the chicken; ice on the road be careful; i need a shower
+    """).filter { picks("a: $it").isNotEmpty() }.joinToString("\n") { "$it => ${picks("a: $it")}" })
+
+    @Test fun aYesToAPlanIsNotOffered() = assertEquals("", lines("friday?; ready?; movie?; seriously?; beach tomorrow?; you coming?; pool party?; karaoke?; uber?; testing?; dinner tomorrow?")
+        .filter { picks("a: $it | m: yes").isNotEmpty() }.joinToString("\n"))
+
+    @Test fun thingsToBuyAreStillFound() = assertEquals("", lines("""
+        chicken; chips; red wine; sauvignon blanc; disposable cups; paper plates; solo cups; sparkling water; party hats; hummus; guac; tequila; white claw; doritos; toilet paper; gochugaru
+        boneless chicken thighs; lactose free milk; frozen pizza; 2 bottles of red wine; 2% milk; aa batteries; ice; trash bags; oat milk; ice cream; tortilla chips; dessert; beers
+    """).filter { picks("a: $it") != it || !isJustAProduct(it) }.joinToString("\n") { "$it => ${picks("a: $it")}" })
+
     /** Said in ways the rules were not written around. */
     @Test fun otherWaysToSayIt() = check(
         "a: pizza or sushi? | m: ooh sushi" to "sushi",

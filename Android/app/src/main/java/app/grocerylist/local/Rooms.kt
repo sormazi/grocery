@@ -481,10 +481,11 @@ internal fun productAt(name: String): Int? = words(name).let { all ->
     all.indices.firstOrNull { start -> (1..minOf(LONGEST, all.size - start)).any { all.subList(start, start + it).key() in index } }
 }
 
+private val plainly = setOf("disposable", "reusable", "boneless", "skinless", "homemade", "leftover", "store", "bought", "aa", "aaa")
 /** Whether [name] is a product we know and says nothing else: "2 bottles of red wine", but not "coffee at 5". */
 internal fun isJustAProduct(name: String): Boolean = words(productKey(name)).let { all ->
     val start = (maxOf(0, all.size - LONGEST) until all.size).firstOrNull { all.subList(it, all.size).key() in index } ?: return false
-    all.take(start).all { stem(it) in describing || listOf(it).key() in index }
+    all.take(start).all { stem(it) in describing || it in plainly || it.any(Char::isDigit) || listOf(it).key() in index }
 }
 
 /** Whether "and" is part of one product, as in "mac and cheese". */
