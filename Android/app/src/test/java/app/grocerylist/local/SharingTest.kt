@@ -35,8 +35,8 @@ private class FakeServer : SharingServer {
         if (down) throw IOException("offline")
         calls.add(function to JSONObject(body.toString()))
     }
-    val rows get() = calls.filter { it.first == "share" }.flatMap { it.second.getJSONArray("purchases").objects() }
-    val fixes get() = calls.filter { it.first == "share" }.flatMap { it.second.getJSONArray("corrections").objects() }
+    val rows get() = calls.filter { it.first == "share" }.flatMap { it.second.optJSONArray("purchases")?.objects().orEmpty() }
+    val fixes get() = calls.filter { it.first == "share" }.flatMap { it.second.optJSONArray("corrections")?.objects().orEmpty() }
     val products get() = rows.map { it.getString("product") }
 }
 
@@ -79,7 +79,7 @@ class SharingTest {
         sharing.flush(now + 25 * HOUR); settle()
         val (function, body) = server.calls.single()
         assertEquals("share", function)
-        assertEquals(setOf("secret", "purchases", "corrections"), body.keys().asSequence().toSet())
+        assertEquals(setOf("secret", "purchases"), body.keys().asSequence().toSet())
         assertTrue(body.getString("secret").matches(Regex("[0-9a-f]{64}")))
         val row = server.rows.single()
         assertEquals(setOf("id", "product", "week"), row.keys().asSequence().toSet())
@@ -235,7 +235,19 @@ class SharingTest {
     @Test fun privateLookingWordsAreLeftOut() {
         listOf("tified", "o'brien gate", "one two three four five").forEach { assertEquals(it, it, sendable(it)) }
         listOf("call 555 1234", "sam@example.com", "www.example.com", "one two three four five six", "x".repeat(41), "", "café",
-            "ibuprofen", "my insulin", "pregnancy test", "tampons for sam").forEach { assertNull(it, sendable(it)) }
+            "ibuprofen", "my insulin", "pregnancy test", "tampons for sam",
+            "hemorrhoid cream", "yeast infection", "antidepressants", "chemo", "rehab", "my therapist", "period stuff").forEach { assertNull(it, sendable(it)) }
+    }
+
+    @Test fun purchasesAndCorrectionsNeverTravelTogether() {
+        val sharing = sharing()
+        sharing.accept(now)
+        sharing.bought("t1", listOf("milk"), now)
+        sharing.corrected("a", "tified", ChatRule.Named, true, now)
+        sharing.flush(now + 25 * HOUR)
+        repeat(3) { settle() }
+        assertEquals(listOf(setOf("secret", "purchases"), setOf("secret", "corrections")), server.calls.map { it.second.keys().asSequence().toSet() })
+        assertEquals(0, sharing.waiting)
     }
 
     @Test fun noCorrectionIsKeptWithoutAYesOrAfterAnUndo() {
@@ -276,10 +288,10 @@ class SharingTest {
         sharing.addPast(List(1_010) { PastPurchase("t$it", "eggs", now - 24 * HOUR) }, now)
         assertEquals(1_100, sharing.waiting)
         sharing.flush(now + 25 * HOUR)
-        repeat(7) { settle() }
+        repeat(9) { settle() }
         assertEquals(0, sharing.waiting)
         assertEquals(List(100) { "new" }, server.fixes.map { it.getString("words") })
-        assertTrue(server.calls.all { it.second.getJSONArray("corrections").length() <= 50 && it.second.getJSONArray("purchases").length() <= 200 })
+        assertTrue(server.calls.all { (_, body) -> (body.optJSONArray("corrections")?.length() ?: 0) <= 50 && (body.optJSONArray("purchases")?.length() ?: 0) <= 200 })
     }
 
     @Test fun offersOnceAndOnlyWhenAServerIsSet() {

@@ -82,9 +82,22 @@ internal enum class ChatRule { Needed, Called, Missing, Proposed, Requested, Nam
 private val plainWords = Regex("[a-z]+(?:[ '-][a-z]+){0,4}")
 /** Bathroom holds tampons and the like, and baby holds breast pads. Leaving out too much only costs us a word. */
 private val privateRooms = setOf("medicine", "self-care", "bathroom", "baby")
+/** Rooms know products, not conditions. This list can't be complete, which the consent text says. */
+private val healthWords by lazy { """
+    health medical doctor dr nurse hospital clinic surgery surgeon operation therapy therapist psychiatrist psychologist counseling counselor rehab detox
+    sick illness disease disorder syndrome infection infected virus std sti hiv aids herpes chlamydia hepatitis covid flu fever cancer chemo chemotherapy
+    tumor tumour radiation diabetes diabetic insulin asthma epilepsy seizure stroke heart cardiac cholesterol thyroid kidney liver arthritis hemorrhoid haemorrhoid
+    ulcer hernia eczema psoriasis acne rash wart fungal fungus yeast thrush lice scabies constipation diarrhea diarrhoea nausea vomit migraine headache
+    pain ache injury wound allergy allergic anemia dementia alzheimer autism adhd depression depressed antidepressant anxiety anxious bipolar panic trauma ptsd
+    suicide suicidal overdose addiction addict alcoholic sober methadone withdrawal anorexia bulimia
+    pregnant pregnancy prenatal postpartum miscarriage abortion fertility infertility ivf ovulation menopause period menstrual menstruation pms contraceptive contraception
+    condom lube sex sexual erectile erection viagra vagina vaginal penis testosterone estrogen hormone steroid
+    pill tablet dose dosage prescription medication medicine med antibiotic vaccine vaccination injection syringe inhaler blood urine colonoscopy
+    wheelchair catheter colostomy incontinence incontinent hospice disability disabled ozempic wegovy adderall xanax prozac zoloft lexapro
+""".trim().split(Regex("\\s+")).mapTo(HashSet(), ::stemmed) }
 /** [words] when they may be sent: a short plain phrase, with no number, address or health word in it. */
 internal fun sendable(words: String): String? = normalized(words).takeIf { said ->
-    said.length <= 40 && plainWords.matches(said) && (nameWords(said) + said).none { roomFor(it) in privateRooms }
+    said.length <= 40 && plainWords.matches(said) && stemmed(said).split(" ").none { it in healthWords } && (nameWords(said) + said).none { roomFor(it) in privateRooms }
 }
 
 internal interface SharingServer { fun call(function: String, body: JSONObject) }
@@ -263,7 +276,8 @@ internal class Sharing(
         if (deleting) return forget(server)
         if (!on || sending) return
         val rows = outbox().filter { it.getLong("ready") <= now }.take(BATCH)
-        val wrong = fixes().filter { it.getLong("ready") <= now }.take(FIXES)
+        // One kind for each request, so the server cannot tell which words and purchases came together.
+        val wrong = if (rows.isNotEmpty()) emptyList() else fixes().filter { it.getLong("ready") <= now }.take(FIXES)
         if (rows.isEmpty() && wrong.isEmpty()) return
         sending = true
         // Remembered before the attempt: a request that seems to fail may still have been stored.
@@ -271,7 +285,7 @@ internal class Sharing(
         fun only(rows: List<JSONObject>, vararg keys: String) =
             JSONArray(rows.map { row -> JSONObject().apply { for (key in keys) put(key, row.get(key)) } })
         val body = JSONObject().put("secret", prefs.getString("secret", null))
-            .put("purchases", only(rows, "id", "product", "week")).put("corrections", only(wrong, "id", "rule", "words", "week"))
+        if (rows.isNotEmpty()) body.put("purchases", only(rows, "id", "product", "week")) else body.put("corrections", only(wrong, "id", "rule", "words", "week"))
         network.execute {
             val result = runCatching { server.call("share", body) }
             main.post {
