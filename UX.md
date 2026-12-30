@@ -79,7 +79,12 @@ Never apply these mechanically.
 - A new list is private and on the phone unless sharing is picked.
 - A shared list used as a chat reads in the order it was said. What people agree
   to buy is offered above the box; once made, "to buy" comes first and "chat"
-  below it, without checkboxes. Nothing in the chat is moved or removed.
+  below it, without checkboxes. Nothing in the chat is moved or removed. From then
+  on a product you ask for or claim goes on it as you say it, and one undo takes back
+  both. What someone else said, or what might be talk, is still offered.
+- Who is getting an item is a name after it ("wine · maya"), from what they say in
+  the chat or from the item's window. Crossed out always means bought. The app only
+  puts a name on what someone said they'd get themselves; when unsure, it doesn't.
 - Any other list is grouped by the rooms of home. One main button ends the trip; undo
   is always about the last change only.
 - Everything on the phone works without an account. Ask for sign-in only

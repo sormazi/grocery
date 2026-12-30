@@ -477,6 +477,21 @@ class GroceryActivity : ComponentActivity() {
     /** The chat in a shared list, and the shopping list made from it. */
     internal var chat by mutableStateOf(ChatList())
         private set
+    /** Who is getting which item, by item id. */
+    internal var getters by mutableStateOf(emptyMap<String,String>())
+        private set
+    /** Lines that only say who is getting something else on the list. */
+    internal var claimLines by mutableStateOf(emptySet<String>())
+        private set
+    /** Puts your name on an item, or takes it off. Everyone on the list sees it. */
+    internal fun claim(item: Item, on: Boolean) {
+        val me = household.uid
+        if (household.house == null || me == null || item !in items) return
+        update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
+        chat = chat.tapped(item, on)
+        getters = if (on) getters + (item.id to me) else getters - item.id
+        say(if (on) "you're getting ${item.name}." else "${item.name} is up for grabs.")
+    }
     /** What the chat agreed on and nobody put on the shopping list yet. */
     internal var chatPicks by mutableStateOf(emptyList<ChatPick>())
         private set
@@ -488,9 +503,15 @@ class GroceryActivity : ComponentActivity() {
         if (changes.isEmpty()) return
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
-        // On screen at once, not after it is saved.
-        chat = chat.with(changes)
+        onList(chat, picks, changes)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    /** Shows what went on the list at once, not after it is saved. */
+    private fun onList(heard: ChatList, picks: List<ChatPick>, changes: List<Change>) {
+        chat = heard.with(changes)
+        getters = getters + changes.mapNotNull { new ->
+            picks.firstOrNull { it.lines == new.from && normalized(it.name) == new.item.name }?.by?.let { new.item.id to it }
+        }
     }
     /** The newest change of a shared list that this phone has. */
     internal var latest by mutableLongStateOf(0L)
@@ -531,10 +552,12 @@ class GroceryActivity : ComponentActivity() {
         if (file!=Memory.activeFile(this)) return
         val temporary=household.activeList.temporary
         val me=household.uid
+        val shown = chat to getters
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
             var talk: Pair<ChatList, List<ChatPick>>? = null
+            var taken = emptyMap<String,String>() to emptySet<String>()
             val result = runCatching {
                 Memory(applicationContext,file).use { memory ->
                     val db = memory.writableDatabase
@@ -546,6 +569,11 @@ class GroceryActivity : ComponentActivity() {
                     } finally { db.endTransaction() }
                     val copied = db.copied()
                     talk = if (isSharedFile(file)) db.chatList().let { it to it.picks(db.listItems(), me) } else ChatList() to emptyList()
+                    talk?.first?.let { chat ->
+                        val list = db.listItems()
+                        val said = chat.read(list, me)
+                        taken = chat.getters(list, me, said) to chat.claimLines(list, said)
+                    }
                     (db.authors() to db.cursor()) to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
                 }
             }
@@ -562,6 +590,8 @@ class GroceryActivity : ComponentActivity() {
                     if (revision == request && restored != null) {
                         items = restored.first
                         stock = restored.second
+                        chat = shown.first
+                        getters = shown.second
                         canUndo = items.any { it.id in addedIds }
                     }
                     trip = null
@@ -572,7 +602,7 @@ class GroceryActivity : ComponentActivity() {
                     result.onSuccess { (added, memory) ->
                         val (home, due, elsewhere) = memory
                         authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
-                        talk?.let { chat = it.first; chatPicks = it.second }
+                        talk?.let { chat = it.first; chatPicks = it.second; getters = taken.first; claimLines = taken.second }
                     }
                 }
             }
@@ -704,12 +734,20 @@ class GroceryActivity : ComponentActivity() {
         }
         changes.addAll(0, added.map { Change(it, "add", source) })
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
-        if (changes.isNotEmpty()) update(added + list, changes, added.map(Item::id).toSet(), before)
+        // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
+        val heard = chat.hearing(added)
+        val picks = if (talking && added.isNotEmpty()) heard.asked(added, added + list, household.uid, chatPicks) else emptyList()
+        val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
+        changes += asked
+        val all = asked.map(Change::item) + added
+        if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
+        if (asked.isNotEmpty()) onList(heard, picks, asked)
         status = ""
         val now = before.singleOrNull()?.let { old -> list.first { it.id == old.id }.name }
         if (repeats.size == 1) say("${repeats[0]} is already on your list.")
         else if (repeats.isNotEmpty()) say("${repeats.size} are already on your list.")
         else if (now != null && added.isEmpty()) say("changed to $now.")
+        else if (asked.isNotEmpty()) say(if (asked.size == 1) "${asked[0].item.name} is on the list." else "${asked.size} things are on the list.")
     }
 
     internal fun undo() {
@@ -1008,7 +1046,7 @@ class GroceryActivity : ComponentActivity() {
 
     private fun loadDiscovery(lat: Double, lon: Double) {
         discoveryMessage = "finding stores…"
-        val snapshot = chat.toBuy(items)
+        val snapshot = chat.toBuy(items).filter { it.id !in claimLines }
         discoveryItemCount = snapshot.count { !it.done }
         Thread {
             val result = runCatching { findNearbyStores(lat, lon, snapshot) }

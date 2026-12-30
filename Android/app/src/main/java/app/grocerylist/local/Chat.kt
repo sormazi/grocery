@@ -31,13 +31,15 @@ private val verbs = set("""
     leave leaving left bring bringing made make making found find get getting take took need work working live guess mean finish finished already just
     late early home here there ready call text msg ask send pick meet talk try tried wait stop eat sleep wat r add tired hungry sick lost so not never always really still also both all
 """)
-private val contractions = set("im ive hes shes theyre youre youve youll thats whats wheres whos hows theres heres isnt arent wasnt doesnt didnt cant couldnt wouldnt")
+private val contractions = set("itll itd thatll thatd therell wholl im ive hes shes theyre youre youve youll thats whats wheres whos hows theres heres isnt arent wasnt doesnt didnt cant couldnt wouldnt")
 private val asks = set("who whos what whats wat when where wheres why how hows did does do is are was were")
 private val politeAsks = set("can could will would should shall have has")
 private val asked = subjects + set("it that this there anyone anybody someone everyone everybody your my the our is are was were do does did many much time about")
 private val phrases = Regex("\\b(on my way|be right back|be there|see (you|u|ya)|(good|gn|gm) (night|morning|job|luck)|well done|miss (you|u)|love (you|u|this|it)|" +
     "running late|let me know|no (worries|problem|way|idea)|lets (go|do|eat|meet|party)|never ?mind|just kidding|call me|text me|hurry up|my bad|same here|got it|sounds good|have (a|fun)|take (care|your time)|happy birthday|(call|text|msg|tell|ask|give|send|let|keep) (me|him|her|them|us))\\b")
 private val wanted = Regex("\\b(need|get|grab|buy|pick ?up|bring|out of|low on|forget|want|order|(can|could|would|please|pls) (you )?add)\\b(?! (it|that|this|you|u|me|there|here|home|back|ready|help|some (sleep|rest)))")
+/** "chicken is needed" is as much an item as "we need chicken". */
+private val needed = Regex("^(?!.*\\b(?:not|no|isnt|arent|never)\\b).*\\bneeded\\b")
 private val errand = Regex("\\b(need|want|going|have) to (?!(get|buy|grab|pick|order|restock)\\b)")
 /** After these the words are about the item: "the oolong i like". */
 private val likings = set("like want love need use drink eat get always")
@@ -77,6 +79,7 @@ internal fun isChat(name: String): Boolean {
     if (first in asks && second != null && (second in asked || line.endsWith("?") && words.size > 2)) return true
     // A request is still something to buy: "can you get milk", "we need napkins".
     if (wanted.containsMatchIn(text) && !errand.containsMatchIn(text)) return false
+    if (product != null && needed.containsMatchIn(text)) return false
     if (product == null && (phrases.containsMatchIn(text) || words.any(laughs::matches) || smiley.containsMatchIn(line) || first in openers && words.size > 1)) return true
     if (first in politeAsks && second in asked) return true
     if (talk in 0..1 && words.size > 1 && (words[talk] in contractions || words.drop(talk + 1).any { it in verbs || it.endsWith("ing") })) return true

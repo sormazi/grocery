@@ -209,4 +209,18 @@ class ChatListUiTest {
         assertTrue(delete.right <= line.right + 0.5f)
     }
 
+
+    @Test fun theClaimButtonSaysWhatItDoes() {
+        val getter = mutableStateOf<String?>(null)
+        val tapped = mutableListOf<Boolean>()
+        compose.setContent { ClaimButton(getter.value) { tapped += it } }
+        compose.onNodeWithText("i'll get this").assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { getter.value = "maya" }
+        compose.onNodeWithText("maya is getting this.").assertExists()
+        compose.onNodeWithText("i'll get this instead").performClick()
+        compose.runOnIdle { getter.value = "you" }
+        compose.onNodeWithText("you're getting this.").assertExists()
+        compose.onNodeWithText("i can't get this").performClick()
+        compose.runOnIdle { assertEquals(listOf(true, true, false), tapped) }
+    }
 }

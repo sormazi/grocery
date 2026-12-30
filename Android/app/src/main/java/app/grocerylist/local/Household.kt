@@ -353,6 +353,16 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         else -> Adder("?","someone who left")
     }
 
+    /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */
+    fun getter(by:String?):String? = when {
+        by==null -> null
+        by==uid -> "you"
+        // Browser guests have no name yet.
+        by==GUEST -> "someone"
+        members.isNotEmpty() && members.none { it.first==by } -> null
+        else -> names[by] ?: "someone"
+    }
+
     fun run(command:String,arg:String?=null,email:String="") {
         if (command=="create") return createList("shared list",false)
         request(command,arg,email,JSONObject())

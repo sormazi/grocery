@@ -60,7 +60,7 @@ class ChatShoppingTest {
     private fun act(block: GroceryActivity.() -> Unit) { app.runOnUiThread { app.block() }; until { !app.inventoryBusy } }
     private fun start(vararg chat: Pair<String, String>) {
         chat.forEach { (by, line) -> says(by, line) }
-        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+        Fixture.context.getSharedPreferences("house", 0).edit().putString("uid", "u1").putString("names", """{"u1":"avi","u2":"maya"}""").putString("house", "l1").putString("file", shared)
             .putString("lists", """[{"id":"l1","name":"doc night","temporary":false,"owner":"u1"}]""").commit()
         Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java)
@@ -158,5 +158,182 @@ class ChatShoppingTest {
         act { add("milk") }
         assertEquals(1, app.items.count { it.name == "milk" })
         assertEquals(emptyList<String>(), offered)
+    }
+
+    private fun picture(name: String) {
+        val dir = System.getenv("CLAIM_PICTURES") ?: return
+        screen.waitForIdle()
+        java.io.File(dir, "$name.png").outputStream().use {
+            val view = app.window.decorView
+            android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                .also { shot -> view.draw(android.graphics.Canvas(shot)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun namesOnWhatPeopleAreGetting() {
+        start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "chips?", "u1" to "wine?", "u2" to "ok i'll get the wine", "u2" to "chips sounds good", "u1" to "ice")
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        screen.onAllNodesWithContentDescription("maya is getting it", useUnmergedTree = true).assertCountEquals(1)
+        screen.onAllNodesWithText("make a list").onLast().performClick()
+        until { !app.inventoryBusy && app.chat.exists }
+        assertEquals(setOf("wine"), app.items.filter { it.id in app.getters }.map { it.name }.toSet())
+        screen.waitForIdle()
+        screen.onNodeWithText("2 up for grabs").assertIsDisplayed()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        picture("list")
+        val ice = app.items.first { it.name == "ice" && it.id in app.chat.made }
+        act { claim(ice, true) }
+        assertEquals("u1", app.getters[ice.id])
+        screen.waitForIdle()
+        screen.onNodeWithText("you're getting ice.").assertIsDisplayed()
+        screen.onNodeWithText("1 up for grabs").assertIsDisplayed()
+        screen.onAllNodesWithContentDescription("you're getting it", useUnmergedTree = true).assertCountEquals(1)
+        act { claim(items.first { it.name == "chips" && it.id in chat.made }, true) }
+        screen.waitForIdle()
+        screen.onNodeWithText("all taken").assertIsDisplayed()
+        act { claim(ice, false) }
+        assertNull(app.getters[ice.id])
+        assertTrue("nothing left the list", ice in app.items)
+        says("u2", "actually i can't")
+        act { restock("nothing"); remote(Memory(this, shared).use { it.readableDatabase.listItems() }, revision) }
+        until { app.getters.size == 1 }
+    }
+
+    /** Avi's list on test14 and test15: only what was on it before a line was said could be claimed. */
+    private fun docnight() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u1" to "wine", "u2" to "salsa")
+        act { makeList(chatPicks.filter { it.name != "salsa" }) }
+        assertEquals(setOf("chips", "wine"), shopping.toSet())
+    }
+    private fun getter(name: String) = app.items.firstOrNull { it.name == name && it.id in app.chat.made }?.let { app.getters[it.id] }
+    private fun settle() { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10)); screen.waitForIdle() }
+
+    @Test fun whatIsSaidGoesOnTheListAtOnce() {
+        docnight()
+        act { add("ok ill get the wine") }
+        act { add("im testing features") }
+        act { add("if you say ill get the wine") }
+        act { add("itll say you") }
+        assertEquals("talk adds nothing", setOf("chips", "wine"), shopping.toSet())
+        assertEquals("u1", getter("wine"))
+        for ((line, name) in listOf("ill get chicken also" to "chicken", "ill get rice too" to "rice", "i'll get bread as well" to "bread")) {
+            app.runOnUiThread { app.add(line) }
+            assertTrue("$name is there before it is saved", name in shopping)
+            until { !app.inventoryBusy }
+            assertEquals(name, 1, shopping.count { it == name })
+            assertEquals(name, "u1", getter(name))
+            assertTrue("the line stays", app.items.any { it.name == line && it.id !in app.chat.made })
+        }
+        act { add("just testing") }
+        assertEquals("neither added nor offered", listOf("salsa"), offered)
+        act { add("ill get chips") }
+        assertEquals("u1", getter("chips"))
+        assertEquals("not twice", 1, shopping.count { it == "chips" })
+        for ((line, name) in listOf("eggs are needed" to "eggs", "we need milk" to "milk", "butter" to "butter")) {
+            act { add(line) }
+            assertTrue(name, name in shopping)
+            assertNull(name, getter(name))
+        }
+        assertEquals("what maya said is still offered", listOf("salsa"), offered)
+    }
+
+    /** Everything typed into the box one after the other, the way it was on the phone. */
+    @Test fun typedOneAfterTheOther() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u1" to "wine", "u2" to "salsa")
+        act { makeList(chatPicks.filter { it.name != "salsa" }) }
+        settle()
+        val box = screen.onNode(hasSetTextAction())
+        box.performClick()
+        fun send(line: String) {
+            box.performTextInput(line)
+            box.performImeAction()
+            until { !app.inventoryBusy && app.items.any { it.name == line } }
+        }
+        listOf("ok ill get the wine", "im testing features", "if you say ill get the wine", "itll say you", "ill get chicken also", "ill get chips").forEach(::send)
+        settle()
+        System.getenv("CLAIM_OLD")?.let {
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            send("chicken is needed"); send("ill get the chicken"); settle()
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            return
+        }
+        assertEquals("u1", getter("chicken"))
+        send("chicken is needed")
+        send("ill get the chicken")
+        settle()
+        assertEquals(setOf("chicken", "chips", "wine"), shopping.toSet())
+        assertEquals(3, shopping.size)
+        assertEquals("u1", getter("chicken"))
+        screen.onAllNodesWithContentDescription("you're getting it", useUnmergedTree = true).assertCountEquals(3)
+        picture("typed")
+    }
+
+    @Test fun undoTakesBackTheLineAndTheItem() {
+        docnight()
+        val before = app.items.toSet()
+        act { add("ill get chicken also") }
+        assertTrue("chicken" in shopping)
+        act { undo() }
+        assertEquals(before, app.items.toSet())
+        act { add("ill get chicken also") }
+        assertTrue("again", "chicken" in shopping)
+        act { delete(items.first { it.name == "chicken" }) }
+        assertFalse("removed stays removed", "chicken" in shopping || "chicken" in offered)
+    }
+
+    @Test fun aQuestionStillWaitsForAnAnswer() {
+        docnight()
+        act { add("cheese?") }
+        assertFalse("cheese" in shopping)
+        says("u2", "grapes?")
+        act { restock("nothing"); remote(Memory(this, shared).use { it.readableDatabase.listItems() }, revision) }
+        until { app.items.any { it.name == "grapes?" } }
+        act { add("yes") }
+        assertTrue("grapes" in shopping)
+        assertFalse("nobody answered avi", "cheese" in shopping)
+    }
+
+    @Test fun theOfferStaysWhileTheBoxHasFocus() {
+        docnight()
+        settle()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNode(hasSetTextAction()).performClick()
+        settle()
+        screen.onNode(hasSetTextAction()).assertIsFocused()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNode(hasSetTextAction()).performTextInput("ill get chicken also")
+        screen.onNode(hasSetTextAction()).performImeAction()
+        until { !app.inventoryBusy && "chicken" in shopping }
+        screen.waitForIdle()
+        screen.onNodeWithText("chicken is on the list.").assertIsDisplayed()
+        picture("said")
+        settle()
+        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        picture("said-later")
+    }
+
+    @Test fun aLineAboutTheMilkIsNotGroceries() {
+        start("u1" to "milk", "u2" to "shampoo", "u1" to "eggs", "u2" to "i'll get the milk")
+        until { app.claimLines.isNotEmpty() }
+        screen.waitForIdle()
+        screen.onAllNodesWithContentDescription("maya is getting it", useUnmergedTree = true).assertCountEquals(1)
+        fun top(text: String) = screen.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("talk is above the rooms", top("i'll get the milk") < top("kitchen"))
+        picture("normal")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h700dp-xhdpi", fontScale = 1.5f)
+    fun aLongNameFitsOnASmallScreenWithLargeText() {
+        start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "strawberry cheesecake ice cream", "u2" to "salsa", "u2" to "ok i'll get the ice cream", "u1" to "chips", "u1" to "i'll get the chips")
+        act { makeList(chatPicks) }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        screen.waitForIdle()
+        val name = screen.onNodeWithContentDescription("maya is getting it", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val x = screen.onNodeWithContentDescription("Delete strawberry cheesecake ice cream").fetchSemanticsNode().boundsInRoot
+        assertTrue("$name runs into $x", name.right <= x.left)
+        val free = screen.onNodeWithText("1 up for grabs").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(screen.onNodeWithText("to buy").fetchSemanticsNode().boundsInRoot.right <= free.left)
+        picture("small")
     }
 }

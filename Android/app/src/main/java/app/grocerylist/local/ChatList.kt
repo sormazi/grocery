@@ -20,13 +20,23 @@ internal class ChatList(
     private val settled: Map<String, Int> = emptyMap(),
     /** What each line already gave, by product. A line can name more than went on the list. */
     private val taken: Set<Pair<String, String>> = emptySet(),
-    private val undone: Int = 0
+    private val undone: Int = 0,
+    /** What each item was called when it was added, by product. A tap on "i'll get this" holds however it is reworded. */
+    private val keys: Map<String, String> = emptyMap(),
+    /** Who last tapped "i'll get this" or took it back, by product. */
+    private val taps: Map<String, Tap> = emptyMap(),
+    /** How many had been said when a product was last bought. Who was getting it is settled then. */
+    private val fetched: Map<String, Int> = emptyMap()
 ) {
+    /** [by] is null for this phone when it isn't sent yet. [at] is how many lines had been said. */
+    internal class Tap(val by: String?, val on: Boolean, val at: Int)
+
     /** Someone made the list, so new things from the chat are offered one by one from now on. */
     val exists get() = made.isNotEmpty()
 
     fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
-        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } }, undone)
+        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } }, undone,
+        keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched)
 
     /** Whether everything a chat line asked for is bought or in the cart. */
     fun isBought(line: String, items: List<Item>): Boolean {
@@ -48,12 +58,56 @@ internal class ChatList(
     /** What there is to shop for: the shopping list, or everything when nobody made one. */
     fun toBuy(items: List<Item>) = items.filter { if (exists) it.id in made else !isChat(it.name) }
 
+    private fun chat(items: List<Item>, me: String?): List<Said> {
+        val byId = items.associateBy(Item::id)
+        return said.keys.mapNotNull { id -> byId[id]?.takeIf { id !in made && !it.done } }.map { Said(it.id, said[it.id] ?: me, it.name) }
+    }
+
+    /** What was said about who gets what. Empty for most lists, which only have things on them. */
+    fun read(items: List<Item>, me: String?): Reading = chat(items, me).let { if (maybeClaimed(it)) readChat(it) else Reading() }
+
+    /** Who is getting what: item ids and members. What was said or tapped last counts. */
+    fun getters(items: List<Item>, me: String?, reading: Reading = read(items, me)): Map<String, String> {
+        if (reading.claims.isEmpty() && taps.isEmpty()) return emptyMap()
+        val order = said.keys.withIndex().associate { it.value to it.index }
+        val lines = reading.claims.mapTo(HashSet(), Claim::line)
+        fun at(claim: Claim) = order.getValue(claim.line)
+        return buildMap {
+            for (item in items) {
+                if (exists && item.id !in made || !exists && item.id in lines) continue
+                val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
+                val since = names.maxOf { fetched[it] ?: 0 }
+                fun isAbout(claim: Claim) = claim.key in names || item.id in claim.about
+                val claim = reading.claims.filter { isAbout(it) && at(it) >= since }.maxByOrNull(::at)
+                val tap = names.mapNotNull(taps::get).maxByOrNull(Tap::at)
+                if (tap == null || claim != null && at(claim) >= tap.at) {
+                    if (claim != null) put(item.id, claim.by)
+                    continue
+                }
+                val who = (tap.by ?: me)?.takeIf { tap.on } ?: continue
+                // Tapped, and then said that it won't work out.
+                if (reading.dropped.none { it.by == who && at(it) >= tap.at && (it.key.isEmpty() || isAbout(it)) }) put(item.id, who)
+            }
+        }
+    }
+
+    /** Lines like "i'll get the milk" about something that is on the list. They are said to someone, and not one more thing to buy. */
+    fun claimLines(items: List<Item>, reading: Reading): Set<String> {
+        if (exists) return emptySet()
+        val lines = reading.claims.mapTo(HashSet(), Claim::line)
+        val things = items.filter { it.id !in lines }
+        return reading.claims.filter { claim -> things.any { it.id in claim.about || productKey(it.name) == claim.key } }.mapTo(HashSet(), Claim::line)
+    }
+
+    /** The list as it is right after a tap, before that is saved. */
+    fun tapped(item: Item, on: Boolean) = ChatList(made, bought, said, settled, taken, undone, keys,
+        taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched)
+
     /** What the chat agreed on that is not on the shopping list yet. */
     fun picks(items: List<Item>, me: String?): List<ChatPick> {
-        val byId = items.associateBy(Item::id)
-        val order = said.keys.withIndex().associate { it.value to it.index }
-        val chat = said.keys.mapNotNull { id -> byId[id]?.takeIf { id !in made && !it.done } }.map { Said(it.id, said[it.id] ?: me, it.name) }
         if (!isTalk(items)) return emptyList()
+        val order = said.keys.withIndex().associate { it.value to it.index }
+        val chat = chat(items, me)
         val listed = items.filter { it.id in made && !it.done }.mapTo(HashSet()) { productKey(it.name) }
         val found = chatPicks(chat).filter { productKey(it.name) !in listed }.mapNotNull { pick ->
             val key = productKey(pick.name)
@@ -61,6 +115,22 @@ internal class ChatList(
             pick.copy(lines = pick.lines.filter { (it to key) !in taken && order.getValue(it) >= since }).takeIf { it.lines.isNotEmpty() }
         }
         return if (exists || found.size >= ENOUGH_TO_BUY) found else emptyList()
+    }
+
+    /** The list with [lines] just said on this phone, before they are saved. */
+    fun hearing(lines: List<Item>) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken, undone,
+        keys + lines.associate { it.id to productKey(it.name) }, taps, fetched)
+
+    /**
+     * What [lines], said just now, put on a shopping list that exists: what they name, and what they agree to.
+     * [open] is what was already offered, and stays that way. So does anything that isn't a product we know: "itll say you"
+     * can look like one, and nobody checks what goes on the list by itself.
+     */
+    fun asked(lines: List<Item>, items: List<Item>, me: String?, open: List<ChatPick>): List<ChatPick> {
+        if (!exists) return emptyList()
+        val new = lines.mapTo(HashSet(), Item::id)
+        val before = open.mapTo(HashSet()) { productKey(it.name) }
+        return picks(items, me).filter { pick -> isJustAProduct(pick.name) }.filter { pick -> pick.lines.any(new::contains) || productKey(pick.name) !in before }
     }
 
     /**
@@ -83,6 +153,11 @@ internal fun SQLiteDatabase.chatList(): ChatList {
     val trips = HashMap<String, List<Pair<String, Int?>>>()
     val bought = HashSet<String>()
     val taken = HashMap<String, List<Pair<String, String>>>()
+    val keys = HashMap<String, String>()
+    val taps = HashMap<String, ChatList.Tap>()
+    val fetched = HashMap<String, Int>()
+    /** What a trip settled about who gets what, so undoing it brings that back. */
+    val before = HashMap<String, List<Triple<String, Int?, ChatList.Tap?>>>()
     var undone = 0
     rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
         while (rows.moveToNext()) {
@@ -95,25 +170,39 @@ internal fun SQLiteDatabase.chatList(): ChatList {
                         "add" -> if (id !in said) {
                             said[id] = rows.getString(1)
                             names[id] = row.getString("name")
+                            keys[id] = productKey(row.getString("name"))
                             row.optJSONArray("from")?.let { from -> made[id] = List(from.length()) { from.getString(it) }.also { lines -> taken[id] = lines.map { it to productKey(row.getString("name")) } } }
                         }
                         "edit" -> names[id] = row.getString("name")
+                        // Versions from before this skip them.
+                        "claim", "unclaim" -> taps[keys[id] ?: continue] = ChatList.Tap(rows.getString(1), row.getString("action") == "claim", said.size)
                         "undo" -> if (made.remove(id) != null) { taken -= id; undone++ }
                         "delete" -> if (id in made) settled[productKey(names[id] ?: continue)] = said.size
                     }
                 }
-                "buy" -> trips[op.getString("id")] = changes.map { it.getString("id") }.filter { it in made && it !in bought }.map { id ->
-                    val key = productKey(names.getValue(id))
-                    bought += id
-                    (id to settled[key]).also { settled[key] = said.size }
+                "buy" -> {
+                    before[op.getString("id")] = changes.mapNotNull { keys[it.getString("id")] }.distinct().map { key ->
+                        Triple(key, fetched[key], taps.remove(key)).also { fetched[key] = said.size }
+                    }
+                    trips[op.getString("id")] = changes.map { it.getString("id") }.filter { it in made && it !in bought }.map { id ->
+                        val key = productKey(names.getValue(id))
+                        bought += id
+                        (id to settled[key]).also { settled[key] = said.size }
+                    }
                 }
-                "undo" -> trips.remove(op.getString("trip"))?.asReversed()?.forEach { (id, before) ->
-                    bought -= id
-                    val key = productKey(names.getValue(id))
-                    if (before == null) settled -= key else settled[key] = before
+                "undo" -> {
+                    before.remove(op.getString("trip"))?.forEach { (key, since, tap) ->
+                        if (since == null) fetched -= key else fetched[key] = since
+                        if (tap != null) taps.putIfAbsent(key, tap)
+                    }
+                    trips.remove(op.getString("trip"))?.asReversed()?.forEach { (id, earlier) ->
+                        bought -= id
+                        val key = productKey(names.getValue(id))
+                        if (earlier == null) settled -= key else settled[key] = earlier
+                    }
                 }
             }
         }
     }
-    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), undone)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), undone, keys, taps, fetched)
 }
