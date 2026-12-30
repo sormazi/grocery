@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,7 +79,7 @@ internal var conversations = BuildConfig.CONVERSATION
 internal class Message(val id: String, val text: AnnotatedString, val by: Adder?, val seen: Boolean, val bought: Boolean = false, val listed: List<String> = emptyList())
 
 /** One line on the paper. [getter] is who is getting it. */
-internal class PaperLine(val item: Item, val getter: String?)
+internal class PaperLine(val item: Item, val getter: Adder?)
 
 /** The messages of [items], newest first. A word that is on the list is marked, and crossed out once it is bought. */
 internal fun ChatList.messages(items: List<Item>, by: (String) -> Adder?, seen: String?): List<Message> {
@@ -121,7 +122,7 @@ internal fun Conversation(messages: List<Message>, state: LazyListState, onOpen:
     LazyColumn(modifier.fillMaxSize(), state, contentPadding = PaddingValues(top = 12.dp), reverseLayout = true) {
         itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
             val before = messages.getOrNull(index + 1)
-            val starts = before == null || before.by?.name != message.by?.name
+            val starts = before == null || before.by != message.by
             Bubble(message, starts, { onOpen(message.id) }, Modifier.animateItem(null, gliding(), going()).arrive(place(message.id)))
         }
     }
@@ -129,24 +130,36 @@ internal fun Conversation(messages: List<Message>, state: LazyListState, onOpen:
 
 @Composable
 private fun Bubble(message: Message, starts: Boolean, onOpen: () -> Unit, modifier: Modifier) {
-    val mine = message.by == null
-    Column(modifier.fillMaxWidth().padding(top = if (starts) 10.dp else 6.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        if (starts && message.by != null) Text(message.by.name, Modifier.padding(start = 4.dp, bottom = 4.dp).clearAndSetSemantics {},
-            color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val round = 16.dp
-        val point = 4.dp
-        val shape = RoundedCornerShape(round, round, if (mine) point else round, if (mine) round else point)
-        Text(message.text, Modifier.widthIn(max = 300.dp).background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
-            .clickable(role = Role.Button, onClickLabel = "open", onClick = onOpen)
-            .semantics {
-                contentDescription = "${message.by?.name ?: "you"}: ${message.text.text.replace("\u00A0✓", "")}"
-                if (message.bought) stateDescription = "bought"
-                else if (message.listed.isNotEmpty()) stateDescription = "${message.listed.joinToString()} on the list"
+    val by = message.by
+    val round = 16.dp
+    val point = 4.dp
+    val shape = RoundedCornerShape(round, round, if (by == null) point else round, if (by == null) round else point)
+    Column(modifier.fillMaxWidth().padding(top = if (starts) 12.dp else 6.dp), horizontalAlignment = if (by == null) Alignment.End else Alignment.Start) {
+        // Whoever says several things has one tile, beside the first. The whole name is in the message's window.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (by != null) Box(Modifier.width(TILE)) {
+                if (starts) ElementTile(by.symbol, Modifier.padding(top = 10.dp).clearAndSetSemantics {}, side = TILE)
             }
-            .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp, vertical = 12.dp))
+            Text(message.text, Modifier.weight(1f, fill = false).widthIn(max = 300.dp).background(if (by == null) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
+                .clickable(role = Role.Button, onClickLabel = "open", onClick = onOpen)
+                .semantics {
+                    contentDescription = "${by?.name ?: "you"}: ${message.text.text.replace("\u00A0✓", "")}"
+                    if (message.bought) stateDescription = "bought"
+                    else if (message.listed.isNotEmpty()) stateDescription = "${message.listed.joinToString()} on the list"
+                }
+                .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp, vertical = 12.dp))
+        }
         if (message.seen) Box(Modifier.padding(top = 2.dp)) { SeenMark() }
     }
 }
+
+private val TILE = 28.dp
+
+/** Who is getting it, as printed on the paper. */
+@Composable
+private fun PaperGetter(getter: Adder, side: Dp) =
+    if (getter.isYou) Text(getter.name, color = paperMuted, fontSize = 12.sp, lineHeight = 20.sp, maxLines = 1)
+    else ElementTile(getter.symbol, side = side, color = paperInk, edge = paperMuted, back = Color.Transparent)
 
 internal fun leftToGet(lines: List<PaperLine>): String = lines.count { !it.item.done }.let { if (it == 0) "all in the cart" else "$it to get" }
 
@@ -199,10 +212,10 @@ internal fun FloatingPaper(title: String, lines: List<PaperLine>, place: PaperPl
                 val order = lines.sortedBy { it.item.done }
                 val shown = if (order.size > SHOWN) order.take(SHOWN - 1) else order
                 shown.forEach { line ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(line.item.name, Modifier.weight(1f), color = if (line.item.done) paperMuted else paperInk, fontSize = 12.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             textDecoration = if (line.item.done) TextDecoration.LineThrough else null)
-                        if (line.getter != null) Text(line.getter, Modifier.widthIn(max = 52.dp), color = paperMuted, fontSize = 12.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (line.getter != null) PaperGetter(line.getter, 18.dp)
                     }
                 }
                 if (shown.size < order.size) Text("+ ${order.size - shown.size} more", color = paperMuted, fontSize = 12.sp, lineHeight = 20.sp)
@@ -249,12 +262,8 @@ private fun OpenLine(line: PaperLine, onCheck: () -> Unit, onEdit: () -> Unit) =
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(if (item.done) "[x] " else "[ ] ", Modifier.clearAndSetSemantics {}, color = paperInk)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            ItemName(item.name, item.done, if (item.done) paperMuted else paperInk)
-            if (line.getter != null) Text(line.getter, Modifier.clearAndSetSemantics {
-                contentDescription = if (line.getter == "you") "you're getting it" else "${line.getter} is getting it"
-            }, color = paperMuted, style = MaterialTheme.typography.bodySmall)
-        }
+        Box(Modifier.weight(1f).padding(vertical = 6.dp)) { ItemName(item.name, item.done, if (item.done) paperMuted else paperInk) }
+        if (line.getter != null) Box(Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = line.getter.isGetting }) { PaperGetter(line.getter, 28.dp) }
     }
     Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = onEdit).semantics { contentDescription = "change ${item.name}" }, contentAlignment = Alignment.Center) {
         Text("…", Modifier.clearAndSetSemantics {}, color = paperInk, fontSize = 20.sp)

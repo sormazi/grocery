@@ -200,15 +200,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var next by remember { mutableStateOf<ListSummary?>(null) }
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
     val seenByAll = remember(app.items, app.authors, app.chat, household.uid, household.seen) { seenItem(app.items.filter { it.id !in app.chat.made }, app.authors, household.uid, household.seen) }
-    val first = app.items.firstOrNull()?.id
+    // A message and what it puts on the paper arrive together. Only the message is something to scroll to.
+    val first = (if (conversing) app.items.firstOrNull { it.id !in app.chat.made } else app.items.firstOrNull())?.id
     val shownFirst = remember { arrayOf(first) }
     // Asked for before the list is measured, so the rows glide to make room instead of jumping.
     SideEffect {
         if (shownFirst[0] == first) return@SideEffect
         shownFirst[0] = first
         if (conversing) {
-            // What goes on the paper is not a message.
-            if (first in app.chat.made) return@SideEffect
             // Your own message always shows. Someone else's does when the newest ones are on the screen already.
             if (first != null && (app.justAdded(first) || conversation.firstVisibleItemIndex <= 1)) conversation.requestScrollToItem(0)
             return@SideEffect
@@ -477,7 +476,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                             ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else household.getter(app.getters[item.id]))
                                         }
                                         // Whoever made the list from the chat isn't who asked for the item.
-                                        if (item.id !in app.chat.made) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
+                                        // Someone who adds what they get themselves has one box, not two.
+                                        if (item.id !in app.chat.made && (app.getters[item.id] != app.authors[item.id]?.by || talking && !app.chat.exists)) household.adder(app.authors[item.id]?.by)?.let { AdderBadge(it) }
                                         AnimatedVisibility(item.id == seenByAll, enter = fadeIn(coming()), exit = fadeOut(going())) { SeenMark() }
                                     }
                                     IconButton(onClick = { app.delete(item) },
@@ -610,7 +610,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             }
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
-            val message = conversing && item.id !in app.chat.made
+            val message = conversing && item.id !in app.chat.made && !item.done && item.id !in unchecked
             // What someone else said stays theirs.
             val theirs = message && app.authors[item.id]?.by.let { it != null && it != household.uid }
             AppDialog(

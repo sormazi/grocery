@@ -239,6 +239,52 @@ class ConversationTest {
         screen.onNodeWithText("fold up").assertIsDisplayed()
     }
 
+    /** A message that puts something on the list used to stay below the edge of a long chat. */
+    @Test fun yourMessageShowsInALongChat() {
+        val talk = (1..14).flatMap { listOf("u1" to "where are you now $it?", "u2" to "on my way") }
+        start(*talk.toTypedArray(), "u2" to "chips")
+        act { makeList(chatPicks) }
+        settle()
+        val box = screen.onNode(hasSetTextAction())
+        box.performTextInput("we need ice")
+        box.performImeAction()
+        until { !app.inventoryBusy && app.items.any { it.name == "ice" } }
+        settle()
+        screen.onNodeWithContentDescription("you: we need ice").assertIsDisplayed()
+        // Reading what was said before. Putting that on the list doesn't jump.
+        screen.onNode(hasScrollToIndexAction()).performScrollToIndex(25)
+        settle()
+        val old = app.items.first { it.name == "where are you now 3?" }
+        act { makeList(listOf(ChatPick("limes", listOf(old.id)))) }
+        settle()
+        screen.onNodeWithContentDescription("you: we need ice").assertDoesNotExist()
+    }
+
+    @Test fun everyoneIsAnElement() {
+        start("u2" to "movie at 8?", "u3" to "only if there's chips", "u1" to "salsa?", "u4" to "i'll get the wine", "u2" to "i'll bring ice", "u1" to "i'll get the chicken", "u2" to "classic you")
+        app.runOnUiThread { app.household.members = listOf("u1" to "avi", "u2" to "maya", "u3" to "maya", "u4" to "mark"); app.household.remember(app.household.members) }
+        act { makeList(chatPicks) }
+        settle()
+        picture("elements")
+        // Two people with the same name are two people: "My" is at the top and beside what they said.
+        assertEquals(2, screen.onAllNodesWithText("My", useUnmergedTree = true).fetchSemanticsNodes().size)
+        for (symbol in listOf("Ma", "My", "Mk")) assertTrue(symbol, screen.onAllNodesWithText(symbol, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        folded.performClick()
+        settle()
+        screen.onNodeWithContentDescription("mark is getting it", useUnmergedTree = true).assertIsDisplayed()
+        picture("elements-open")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    fun elementsOnASmallScreenWithLargeText() {
+        start("u2" to "movie at 8?", "u3" to "only if there's chips", "u4" to "i'll get the wine", "u1" to "i'll get the chicken")
+        app.runOnUiThread { app.household.members = listOf("u1" to "avi", "u2" to "maya", "u3" to "maya", "u4" to "mark"); app.household.remember(app.household.members) }
+        act { makeList(chatPicks) }
+        settle()
+        picture("elements-small")
+        folded.assertIsDisplayed()
+    }
+
     @Test fun markedWords() {
         assertEquals("nice ice\u00A0✓ cream", marked("nice ice cream", listOf("ice"), false).text)
         assertEquals("Chips\u00A0✓ and wine?\u00A0✓", marked("Chips and wine?", listOf("wine", "chips"), false).text)

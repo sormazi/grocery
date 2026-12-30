@@ -78,7 +78,7 @@ private val ChatPick.key get() = "${lines.first()}:${productKey(name)}"
 @Composable
 internal fun ChatPreview(
     picks: List<ChatPick>,
-    getter: (String?) -> String?,
+    getter: (String?) -> Adder?,
     made: Boolean,
     onRefuse: (List<ChatPick>) -> Unit,
     onMake: (List<ChatPick>) -> Unit,
@@ -118,7 +118,7 @@ internal fun ChatPreviewContent(
     onMake: (List<ChatPick>) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    getter: (String?) -> String? = { null },
+    getter: (String?) -> Adder? = { null },
     made: Boolean = false,
     onRefuse: ((List<ChatPick>) -> Unit)? = null
 ) {
@@ -169,22 +169,23 @@ internal fun ChatPreviewContent(
 /** [getter] is who is getting it. It goes below a long name instead of squeezing it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ItemAndGetter(getter: String?, modifier: Modifier = Modifier, name: @Composable () -> Unit) = FlowRow(modifier) {
+private fun ItemAndGetter(getter: Adder?, modifier: Modifier = Modifier, name: @Composable () -> Unit) = FlowRow(modifier) {
     name()
-    if (getter != null) Text(" · $getter", Modifier.clearAndSetSemantics {
-        contentDescription = if (getter == "you") "you're getting it" else "$getter is getting it"
-    }, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (getter != null) Row(Modifier.clearAndSetSemantics { contentDescription = getter.isGetting }, verticalAlignment = Alignment.CenterVertically) {
+        Text(" · ", color = muted)
+        if (getter.isYou) Text(getter.name, color = muted, maxLines = 1) else ElementTile(getter.symbol)
+    }
 }
 
 /** Crossed out means bought. Until then a claimed item has a name on it. */
 @Composable
-internal fun ClaimedItem(name: String, done: Boolean, getter: String?) = ItemAndGetter(getter, Modifier.padding(vertical = 4.dp)) {
+internal fun ClaimedItem(name: String, done: Boolean, getter: Adder?) = ItemAndGetter(getter, Modifier.padding(vertical = 4.dp)) {
     ItemName(name, done, if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
 }
 
 /** Says what nobody is getting, once people have started to say who gets what. [getters] has one entry for each open item. */
 @Composable
-internal fun ToBuyHeading(getters: List<String?>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+internal fun ToBuyHeading(getters: List<Adder?>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     RoomHeading("to buy", Modifier.weight(1f))
     val free = getters.count { it == null }
     if (free < getters.size) Text(if (free == 0) "all taken" else "$free up for grabs", Modifier.padding(top = 10.dp),
@@ -193,11 +194,11 @@ internal fun ToBuyHeading(getters: List<String?>, modifier: Modifier = Modifier)
 
 /** In the item's window. [getter] is who is getting it now. */
 @Composable
-internal fun ClaimButton(getter: String?, onClaim: (Boolean) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
-    if (getter != null) Text(if (getter == "you") "you're getting this." else "$getter is getting this.",
+internal fun ClaimButton(getter: Adder?, onClaim: (Boolean) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
+    if (getter != null) Text(if (getter.isYou) "you're getting this." else "${getter.name} is getting this.",
         color = muted, style = MaterialTheme.typography.bodyMedium)
-    OutlineButton(when (getter) { null -> "i'll get this"; "you" -> "i can't get this"; else -> "i'll get this instead" },
-        modifier = Modifier.padding(top = 8.dp)) { onClaim(getter != "you") }
+    OutlineButton(when { getter == null -> "i'll get this"; getter.isYou -> "i can't get this"; else -> "i'll get this instead" },
+        modifier = Modifier.padding(top = 8.dp)) { onClaim(getter?.isYou != true) }
 }
 
 @Composable
