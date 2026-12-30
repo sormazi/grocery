@@ -1,0 +1,31 @@
+# Every agent uses one GitHub account today, so this names the only real one. Who owns what is in docs/OWNERSHIP.md.
+# When agents get their own accounts, replace the owner on each line and turn on "require review from Code Owners".
+# The last matching line wins.
+*                                   @sormazi
+
+# A1 Architect
+/supabase/                          @sormazi
+/Android/app/src/main/java/app/grocerylist/local/House*.kt   @sormazi
+/Android/app/src/main/java/app/grocerylist/local/Memory.kt   @sormazi
+/Android/app/src/main/java/app/grocerylist/local/Backup.kt   @sormazi
+/Android/app/src/main/java/app/grocerylist/local/Cloud.kt    @sormazi
+/docs/adrs/                         @sormazi
+/docs/rfcs/                         @sormazi
+
+# A3 Platform
+/.github/                           @sormazi
+/relay/                             @sormazi
+/stores/                            @sormazi
+/sharing/                           @sormazi
+/invites/worker.mjs                 @sormazi
+/invites/wrangler.jsonc             @sormazi
+
+# A4 Quality and iOS
+/iOS/                               @sormazi
+/supabase/tests/                    @sormazi
+
+# Avi, always
+/UX.md                              @sormazi
+/AGENTS.md                          @sormazi
+/invites/policy.mjs                 @sormazi
+/invites/PRIVACY.md                 @sormazi
