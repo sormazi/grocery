@@ -1,6 +1,6 @@
 # RFC 004: Opt-in data that improves the app
 
-**Status:** Draft | **Author:** A1 | **Review:** A3 (owns `sharing/`), A4 | **Avi approval:** collect with consent, never sell, and the wording in sections 2 and 7, December 30, 2026. Still needed for the live database and its cost, the policy page, the flag, one new sentence in section 2 and the changed deletion wording in sections 2 and 7
+**Status:** Accepted, December 30, 2026 (architect review of a47adde) | **Author:** A1 | **Review:** A3 (owns `sharing/`), A4 | **Avi approval:** collect with consent, never sell, and the wording in sections 2 and 7, December 30, 2026. The deletion wording and about $10 a month for the live project were approved the same day. Still needed, one by one: creating the live database, publishing the policy page, each merge, the flag, and the new prediction sentence in section 2
 **Tickets:** replaces G-006 (remove purchase sharing)
 
 ## 1. Problem and goal
@@ -88,7 +88,7 @@ Entry points: `Sharing.bought(trip, names)` as today, `Sharing.corrected(id, wor
 - It appears after 1.2 times that gap, and not after 2.5 times. "Still have it" silences it as today.
 - The score is .59, below every real pattern (.60 and up).
 - From the fourth different day, only the person's own rhythm counts. One day is not enough: many things are bought once.
-- `Memory.kt` finds the line with `Products.match(name)`, the same rule that decides what is sent, so "organic whole milk" uses the line for milk. Names are matched once per product and kept in memory.
+- `Memory.kt` finds the line with `Products.match(name)`, the same rule that decides what is sent, so "organic whole milk" uses the line for milk. At most one borrowed prediction shows per listed product, and none when a real one for that product already shows. Names are matched once per product and kept in memory.
 
 **Deleting:** `sharing.expire()` runs daily with pg_cron and deletes purchases after 24 months and corrections after 90 days. It keeps no totals. It must keep running, so the project may not be one that pauses (section 10).
 
@@ -158,7 +158,7 @@ Undo: flag to 0 stops asking and sending. Keep `forget` running until no one is 
 - On a shared list only the person who finishes the trip sends it, so a gap can look longer than it is. Accepted.
 - **The first usable gaps come about three months after people start saying yes**, and only with enough of them. Accepted: a wrong early number is worse than none.
 - **For Avi, words:** is "often bought every 21 days. it has been 24." right? Recommendation: yes.
-- **For Avi, cost:** the live project should be on Supabase's paid plan. Free projects pause after a quiet week, and a paused one cannot delete old rows. Beside the main project on the planned $25 plan, one more small project adds [about $10 a month](https://supabase.com/docs/guides/platform/manage-your-usage/compute), checked December 30, 2026. Recommendation: yes, but create it only when the feature is about to be switched on. Testing uses the free test project.
+- **Cost, approved December 30, 2026:** the live project should be on Supabase's paid plan. Free projects pause after a quiet week, and a paused one cannot delete old rows. Beside the main project on the planned $25 plan, one more small project adds [about $10 a month](https://supabase.com/docs/guides/platform/manage-your-usage/compute), checked December 30, 2026. It is created only when the feature is about to be switched on, after asking again. Testing uses the free test project.
 
 ## 11. Work split
 | Slice | Owner | Can start |
