@@ -68,6 +68,10 @@ private fun SQLiteDatabase.event(s: Stock, action: String, previous: String?, va
         VALUES(?,?,?,'manual',?,?,?,?,?)""", arrayOf<Any?>(item,s.name,action,now,previous,trip,s.id,value))
 }
 
+/** What buying [item] leaves at home: the home item it already is in another amount, or a new one without the amount. */
+private fun List<Stock>.bought(item: Item, learned: Map<String, String>) = of(item.name)?.copy(level="have")
+    ?: productName(item.name).let { Stock(item.id,it,roomFor(it,learned),"have") }
+
 /** Home items without their purchase totals, so an erased history does not count as a changed item. */
 private fun Iterable<Stock>.rows() = map { it.copy(count = 0, last = 0) }.toSet()
 
@@ -77,11 +81,10 @@ internal fun SQLiteDatabase.confirm(trip: Trip) {
     check(inventory().rows() == trip.stock.rows())
     val now = System.currentTimeMillis()
     val learned = learned()
-    val old = trip.stock.associateBy { it.name }
-    for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
-        val name = normalized(item.name)
-        val prior = old[name]
-        val stock = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
+    val old = trip.stock.associateBy { it.id }
+    for (item in trip.before.filter { it.done }.distinctBy { productKey(it.name) }) {
+        val stock = trip.stock.bought(item,learned)
+        val prior = old[stock.id]
         // v1.12 allowed confirming while the checked row stayed on the list.
         val confirmed = rawQuery("""SELECT action FROM events WHERE item_id=? AND action IN ('purchase','check')
             ORDER BY id DESC LIMIT 1""", arrayOf(item.id)).use { it.moveToFirst() && it.getString(0)=="purchase" }
@@ -97,26 +100,22 @@ private fun SQLiteDatabase.has(sql: String, vararg args: String) = rawQuery(sql,
 internal fun SQLiteDatabase.revert(trip: Trip) {
     check(listItems() == trip.before.filterNot(Item::done))
     val learned = learned()
-    val old = trip.stock.associateBy { it.name }
+    val old = trip.stock.associateBy { it.id }
     // Exactly what confirm left behind. Anything else arrived later and is not this trip's to undo.
-    val expected = trip.stock.associateByTo(mutableMapOf(), Stock::name)
+    val expected = trip.stock.associateByTo(mutableMapOf(), Stock::id)
     val merges = has("SELECT 1 FROM sqlite_master WHERE type='table' AND name='retired'")
-    for (item in trip.before.filter { it.done }.distinctBy { normalized(it.name) }) {
-        val name = normalized(item.name)
-        val stock = old[name]?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
+    val bought = trip.before.filter { it.done }.distinctBy { productKey(it.name) }.map { trip.stock.bought(it,learned) }
+    for (stock in bought) {
         if (!has("SELECT 1 FROM events WHERE trip_id=? AND stock_id=? AND action='purchase'", trip.id, stock.id)) continue
-        expected[name] = stock
-        if (name in old) continue
+        expected[stock.id] = stock
+        if (stock.id in old) continue
         // Undo deletes this item, so it must not hold restored history or stand in for a restored item.
         check(!has("SELECT 1 FROM events WHERE stock_id=? AND trip_id IS NOT ?", stock.id, trip.id))
         check(!merges || !has("SELECT 1 FROM retired WHERE kind='stock' AND target=?", stock.id))
     }
     check(inventory().rows() == expected.values.rows())
     delete("events","trip_id=?",arrayOf(trip.id))
-    for (item in trip.before.filter { it.done }) {
-        val name = normalized(item.name)
-        old[name]?.let { putStock(it) } ?: delete("stock","name=?",arrayOf(name))
-    }
+    for (stock in bought) old[stock.id]?.let { putStock(it) } ?: delete("stock","id=?",arrayOf(stock.id))
     saveList(trip.before)
 }
 

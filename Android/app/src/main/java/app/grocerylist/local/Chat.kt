@@ -6,7 +6,7 @@ package app.grocerylist.local
 
 private fun set(words: String) = words.trim().split(Regex("\\s+")).toSet()
 
-private val laughs = Regex("a?(ha+){2,}h?|(he){2,}|lo+l+|lmf?ao+|rofl|omg|wtf|idk|btw|brb|tbh|smh|ngl")
+private val laughs = Regex("a?(ha+){2,}h?|(he){2,}|lo+l+|lmf?ao+|rofl|omg|wtf|idk|btw|brb|tbh|smh|ngl|hi{2,}|he+y{2,}|bye{2,}")
 /** A line made only of these is talk. Drawn-out spellings ("yesss", "sooo") are shortened first. */
 private val smallTalk = set("""
     ok okay k kk yes yeah yea yep yup ya no nope nah sure fine cool nice great awesome amazing perfect good bad love true same wow yay ugh oh ooh ah aw hmm hm huh

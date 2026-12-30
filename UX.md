@@ -70,10 +70,18 @@ Never apply these mechanically.
 - The app opens on the list. Only two things come before it, once: the
   permissions, then the tutorial over the list. No welcome, sign-in or backup
   screen. Test: after those, a new user adds an item within five seconds.
+- Someone who comes from an invite came for that list, so the invite opens
+  first: join, then the permissions and the tutorial. Signing in is part of it.
 - The tutorial is shown to everyone, new or returning. After an update it shows
   only the steps that are new or changed. It can be skipped and replayed.
 - A feature and its step (`Lesson` in Onboarding.kt) change together, in the
   same pull request. TourTest fails when they no longer match.
+- A new list is private and on the phone unless sharing is picked.
+- A shared list used as a chat reads in the order it was said. What people agree
+  to buy is offered above the box; once made, "to buy" comes first and "chat"
+  below it, without checkboxes. Nothing in the chat is moved or removed.
+- Any other list is grouped by the rooms of home. One main button ends the trip; undo
+  is always about the last change only.
 - Everything on the phone works without an account. Ask for sign-in only
   when someone shares, joins or backs up, then finish what they started.
 - One line above the list is the only place the app speaks first

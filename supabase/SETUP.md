@@ -13,7 +13,7 @@ Apply 202612240002_lists.sql after 1.15. The legacy RPC stays on the first membe
 
 For public email login configure a verified sender under Supabase Auth SMTP, set both confirmation and magic-link templates to include `{{ .Token }}`, then test a non-team inbox. Keep SMTP credentials on Supabase. Sign-in links remain a fallback.
 
-The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with an unused code can redeem it for 24 hours. Generating a new invite replaces the previous one.
+The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with a working code can join the list with it.
 
 The invite page can show the live list. Until it is set up it only shows the code.
 
@@ -21,7 +21,49 @@ The invite page can show the live list. Until it is set up it only shows the cod
 2. From invites/, run `npx wrangler secret put SUPABASE_URL` and `npx wrangler secret put SUPABASE_KEY` with the project URL and the publishable key (never the service key), then `npx wrangler deploy`.
 3. Once the app is on Play, set STORE_URL to https://play.google.com/store/apps/details?id=app.grocerylist.local in wrangler.jsonc. People without the app then go to Play, and the app offers the invite after the install.
 
-An invite works in the browser for as long as the code itself: 24 hours, until someone joins with it, or until a new one is made. Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
+### One link for a group
+
+Run supabase/group/schema.sql after guest/schema.sql, then deploy the Worker from invites/, then release the app, in that order. The page and apps from before keep working in between.
+
+- Current apps make a group link. It has no end date and any number of people can use it, up to 50 members on a list. The owner gets the same link each time they tap invite, until they turn it off. Removing a member turns it off too, so that person can't come back with it.
+- In a browser, a group link can also add items, and take back items that were added from a browser. All browser changes share the limit of 500 a day for each list.
+- Older apps keep making links for one person and 24 hours, which can't add. If a group link is on, they share that one.
+- Undo it with supabase/group/rollback.sql, which ends every group link. Run that before guest/rollback.sql. Deploy the earlier Worker too, or its page offers nothing to add but still works.
+
+Tests: `node --test invites/worker.test.mjs` and, with PGlite, `node --test supabase/tests/guest.cjs`.
+
+### The invite card
+
+Shows who sent a group link and the list's name, in the message preview, on the invite page and in the app. The preview reaches the chat app a link is sent with, which invites/policy.mjs says. Run supabase/invite/schema.sql after group/schema.sql, deploy the Worker from invites/, and release the app. Each step works without the next one.
+
+- Whoever has the link, and every chat app it is sent through, can get the sender's name, the list's name, and how many members and unchecked items it has. The preview itself shows only the sender's name and the list's name.
+- The preview names nothing until the owner taps invite in an app that asked for their name. "no name" leaves the person out and still names the list. Links for one person never show more than "a shared grocery list".
+- "get the app" shows on Android once STORE_URL is set in invites/wrangler.jsonc.
+- Undo it with supabase/invite/rollback.sql, before group/rollback.sql.
+
+### Signing in with Gmail
+
+Android can confirm a Gmail address without an email code, through Google Play services. The `gmail` function checks Google's signature, that the answer was made on that phone, for this app and for this request, and then gives the app a token that signs in once. Other addresses get a code by email.
+
+1. In the SQL editor run `functions/gmail/schema.sql`.
+2. From the repository root: `npx supabase functions deploy gmail --project-ref PROJECT_REF`
+3. Build the app with `-PGROCERY_GMAIL_SIGN_IN=true`. Without it the button is hidden.
+4. Before the Play launch add the fingerprint of Google's signing key to `APPS` in functions/gmail/gmail.mjs. Until then an app installed from Play is refused and falls back to the code.
+
+It needs an Android phone with Google Play services 25.49 or later, and has to be tried on a real one: the tests use stand-ins for Google. To stop it, delete the function; the app then asks for the email address.
+
+Tests: `node --test supabase/tests/gmail.test.mjs`.
+
+### Seen
+
+Run supabase/seen/schema.sql after group/schema.sql. It adds one table with the newest change each member has seen on each shared list, and one function, list_seen, that only members can call. It is kept out of migrations so that a merge cannot apply it. Until it is there the app shows no "seen" and no switch for it, and works as before.
+
+- A phone reports only while the list is on screen, never from the background. Browser guests are not counted, and neither are members on an older app until they update: until then nothing is seen by everyone.
+- Each member can switch it off for a list. The server then forgets how far they got and tells them nothing about others.
+- Leaving a list or deleting the account deletes the row. The privacy policy must mention it.
+- Undo it with supabase/seen/rollback.sql. Run that before group/rollback.sql.
+
+Tests: `node --test supabase/tests/seen.cjs` with PGlite.
 
 Shared list changes remain in the other members' journal after a member leaves. Account deletion removes owned lists only after all other members have been removed. Local personal storage remains on this device when signing out.
 

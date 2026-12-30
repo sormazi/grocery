@@ -10,6 +10,10 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
+/** The author of every change made from a browser, as in supabase/guest/schema.sql. */
+internal const val GUEST = "00000000-0000-0000-0000-000000000000"
+internal data class Adder(val initial:String, val name:String)
+
 internal class Household(private val app:GroceryActivity) : ListDirectory {
     private val prefs = app.getSharedPreferences("house",0)
     private val api = HouseApi(app.applicationContext)
@@ -18,18 +22,37 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var uid by mutableStateOf(prefs.getString("uid",null))
     var house by mutableStateOf(prefs.getString("house",null))
     var members by mutableStateOf(emptyList<Pair<String,String>>())
+    /** Every member name seen so far, by id, so items keep their author offline and after someone leaves. */
+    var names by mutableStateOf(prefs.getString("names",null)?.let { saved ->
+        JSONObject(saved).run { keys().asSequence().associateWith(::getString) }
+    }.orEmpty())
+        private set
     /** Members with this list open right now, and when each member last changed it. */
     var present by mutableStateOf(emptySet<String>())
         private set
     var lastChange by mutableStateOf(emptyMap<String,Long>())
         private set
+    /** How far the others have seen this list. Null until the server has said. */
+    var seen by mutableStateOf<Seen?>(null)
+        private set
+    private var saw = 0L
+    private var told = 0L
+    private var deaf = false
+    /** Replaced in tests, which have no server. */
+    internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
+    private val lookAgain = Runnable { askWhoSaw() }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
+    /** Whether the group invite link of this list is on. Only its owner is told. */
+    var linkOn by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var invite by mutableStateOf(prefs.getString("pendingInvite",null).orEmpty())
     /** An invite this launch came from, until the screen has offered it. */
     var arrived by mutableStateOf<String?>(null)
+    /** What [invite] opens, once the server said so. */
+    var card by mutableStateOf<InviteCard?>(null)
+    var cardState by mutableStateOf(InviteState.Loading)
     var emailSent by mutableStateOf(false)
     /** Where and when the last sign-in code went. */
     var codeEmail by mutableStateOf("")
@@ -38,7 +61,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     var offline by mutableStateOf(false)
     private var lastRefresh = 0L
-    private var active = false
+    /** The app is in front. */
+    var active by mutableStateOf(false)
+        private set
     private var syncing = false
     private var again = false
     private var socket:WebSocket? = null
@@ -67,10 +92,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun resume() {
         lastRefresh=0L
         active = true
+        deaf = false
         visible = house
         house?.let(push::clear)
         if (house!=null) sync()
-        if (uid!=null && !busy) run("status")
+        if (uid==null) refreshInactive() else if (!busy) run("status")
     }
 
     fun pause() {
@@ -85,19 +111,63 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         socket=null
         present=emptySet()
         main.removeCallbacks(heartbeat)
+        main.removeCallbacks(lookAgain)
     }
 
-    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName))
+    /** The list is on screen, with every change up to [seq]. */
+    fun saw(seq:Long) {
+        if (house==null || !active || seq<=saw) return
+        saw=seq
+        lookSoon()
+    }
+    /** Changes come in bursts, and one answer covers them all. */
+    private fun lookSoon(wait:Long=500L) {
+        main.removeCallbacks(lookAgain)
+        if (active && !deaf) main.postDelayed(lookAgain,wait+(0L..1000L).random())
+    }
+    private fun awaiting() = awaitingEyes(app.items,app.authors,uid,seen)
+    private fun askWhoSaw(share:Boolean?=null) {
+        val current=house ?: return
+        val upto=saw
+        val epoch=generation
+        network.execute {
+            val answer=runCatching { askSeen(current,upto,share) }
+            main.post {
+                if (app.isDestroyed || house!=current) return@post
+                answer.onSuccess {
+                    seen=Seen.from(it)
+                    // Only news for the others when this phone got further.
+                    if (upto>told && seen?.sharing==true && epoch==generation && present.any { id -> id!=uid }) socket?.sayLooked(current)
+                    told=maxOf(told,upto)
+                }.onFailure {
+                    // "seen" is an extra. It stays quiet and tries again the next time the app opens.
+                    if (it is AccountError) deaf=true
+                    if (share!=null) { seen=seen?.copy(sharing=!share); message="couldn't save that. try again." }
+                }
+            }
+        }
+    }
+    /** Works both ways: without sharing, this phone doesn't learn what others have seen either. */
+    fun shareSeen(on:Boolean) {
+        seen=Seen(on)
+        askWhoSaw(on)
+    }
+
+    override var lists by mutableStateOf(summaries(prefs.getString("lists",null) ?: "[]",app.personalName,app.privateLists()))
         private set
-    override val activeList get() = lists.firstOrNull { it.id==house }
-        ?: ListSummary(house,"shared list",false,ownerId)
+    /** The open list: a shared one, a private one, or null for the personal list. */
+    private val open get() = house ?: privateIn(file)
+    override val activeList get() = open.let { id -> lists.firstOrNull { it.id==id }
+        ?: ListSummary(id,"shared list",false,ownerId) }
+
+    private fun activeName(id:String) = lists.firstOrNull { it.id==id }?.name ?: "the list"
 
     override fun selectList(id:String?) {
         if (!busy && !app.inventoryBusy && lists.any { it.id==id }) switch(id,false)
     }
     /** Opens the list of a tapped notification, waiting out a save or request already under way. */
     fun open(id:String?,tries:Int=20) {
-        if (app.isDestroyed || house==id) return
+        if (app.isDestroyed || open==id) return
         if (busy || app.inventoryBusy) {
             if (tries>0) main.postDelayed({ open(id,tries-1) },250)
         } else selectList(id)
@@ -107,8 +177,31 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (house!=null) return named("rename",name,false)
         val clean=name.trim()
         if (validateListName(clean)!=null) { message="use 1–48 characters"; return }
-        app.personalName=clean
-        lists=lists.map { if (it.id==null) it.copy(name=clean) else it }
+        val own=open
+        if (own==null) app.personalName=clean else app.savePrivateLists(app.privateLists().map { if (it.id==own) it.copy(name=clean) else it })
+        lists=lists.map { if (it.id==own) it.copy(name=clean) else it }
+    }
+    override fun createPrivate(name:String,temporary:Boolean) {
+        if (busy || app.inventoryBusy) return
+        val clean=name.trim()
+        if (validateListName(clean)!=null) { message="use 1–48 characters"; return }
+        val list=newPrivateList(clean,temporary)
+        app.savePrivateLists(app.privateLists()+list)
+        reloadPrivate()
+        switch(list.id,false)
+    }
+    /** A restore may have brought some back. */
+    fun reloadPrivate() {
+        val counts=lists.associate { it.id to it.unchecked }
+        lists=lists.take(1)+app.privateLists().map { it.copy(unchecked=counts[it.id]) }+lists.filter { it.shared }
+    }
+    private fun deletePrivate(id:String) {
+        if (busy || app.inventoryBusy) return
+        app.savePrivateLists(app.privateLists().filterNot { it.id==id })
+        reloadPrivate()
+        switch(null,false)
+        // Behind every write to it that is still waiting.
+        discard(listOf(listFile(id,null)))
     }
     private fun named(command:String,name:String,temporary:Boolean) {
         val clean=name.trim()
@@ -118,7 +211,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         }
         request(command,null,"",JSONObject().put("name",clean).put("temporary",temporary))
     }
-    override fun deleteList() { if (owner) run("drop_list") }
+    override fun deleteList() { privateIn(file)?.let { return deletePrivate(it) }; if (owner) run("drop_list") }
     override fun dismissInvite() {
         invite=""
         prefs.edit().remove("pendingInvite").apply()
@@ -131,12 +224,70 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (uid!=null) run("join",code) else message=SIGN_IN_TO_JOIN
     }
     fun link(intent: Intent) {
-        val uri=intent.dataString ?: return
-        if (!uri.startsWith(INVITE_URL) && !uri.startsWith("grocerylist://join/") && !uri.startsWith("https://sormazi.github.io/grocery/join/")) return
-        offer(inviteCode(uri) ?: return)
+        offer(inviteLink(intent) ?: return)
         intent.data=null
     }
+    /** Finds out what the invite opens. Joining works without it, so only a link that has ended stops anything. */
+    fun look() {
+        val code=invite
+        if (!configured || code.isBlank()) return
+        card=null
+        cardState=InviteState.Loading
+        network.execute {
+            val found=runCatching { api.card(code) }
+            main.post {
+                if (app.isDestroyed || invite!=code) return@post
+                found.onSuccess {
+                    card=it
+                    cardState=if (it==null) InviteState.Ended else InviteState.Ready
+                    // Already on it, from another phone or before this one kept track. The server then only opens the list.
+                    if (it?.list!=null && !busy) run("join",code)
+                }.onFailure { cardState=if (it is AccountError) InviteState.Ready else InviteState.Offline }
+            }
+        }
+    }
+    /** Shares the link of the open list. [name] is who it says it is from. */
+    fun invite(name:String) {
+        app.inviteName=name
+        request("invite",null,"",JSONObject().put("group",true),name)
+    }
+    fun renameInvites(name:String) {
+        app.inviteName=name
+        val list=house ?: return
+        network.execute {
+            val saved=runCatching { api.inviteFrom(list,name) }
+            if (saved.isFailure) main.post { if (!app.isDestroyed) message="could not complete request · try again" }
+        }
+    }
+    /** Signs in with a Gmail address that Google confirms on this phone. */
+    fun gmail() {
+        if (busy || !configured) return
+        busy=true
+        message=""
+        network.execute {
+            val nonce=runCatching { api.gmailNonce() }
+            main.post {
+                if (app.isDestroyed) return@post
+                fun failed(why:String) { busy=false; message=why }
+                nonce.onFailure { failed(if (it is AccountError) GMAIL_FAILED else "connection unavailable · retry") }.onSuccess {
+                    askGmail(app,it) { answer ->
+                        if (app.isDestroyed) return@askGmail
+                        answer.onFailure { failed(GMAIL_FAILED) }.onSuccess { given ->
+                            busy=false
+                            if (given!=null) run("gmail",given)
+                        }
+                    }
+                }
+            }
+        }
+    }
     fun offer(code: String) {
+        // Someone already on the list has nothing to join, so the link just opens it.
+        joinedList(app,code)?.let {
+            if (invite==code) dismissInvite()
+            if (house==it) app.say("you're already on this list.") else open(it)
+            return
+        }
         invite=code
         arrived=code
         prefs.edit().putString("pendingInvite",code).apply()
@@ -148,25 +299,34 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     private fun discard(files:List<String>) {
         Memory.queue.execute { files.forEach { app.deleteDatabase(it) } }
     }
+    /** Shared lists leave this phone with the account. The others stay, also the one that is open. */
+    fun signedOut() = switch(privateIn(file),true)
     private fun switch(next:String?, clear:Boolean) {
         val oldFile=file
+        val before=open
+        val shared=next.takeUnless(::isPrivate)
         val editor=prefs.edit()
         if (clear) {
             discard(cacheNames(uid))
             app.cloud.signedOut()
             editor.clear()
-            lists=summaries("[]",app.personalName)
+            lists=summaries("[]",app.personalName,app.privateLists())
             uid=null
+            names=emptyMap()
             emailSent=false
             codeEmail=""
             codeSentAt=0
             invite=""
         }
-        editor.putString("house",next).putString("file",next?.let { "shared-$uid-$it.db" }).commit()
-        if (house==next && !clear) return
-        house=next
+        editor.putString("house",shared).putString("file",next?.let { listFile(it,uid) }).commit()
+        if (before==next && !clear) return
+        house=shared
         members=emptyList()
         lastChange=emptyMap()
+        seen=null
+        saw=0
+        told=0
+        linkOn=false
         ownerId=activeList.ownerId
         disconnect()
         if (file!=oldFile) {
@@ -177,12 +337,28 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         }
     }
 
+    internal fun remember(people:List<Pair<String,String>>) {
+        val known=names+people.filter { it.second.isNotBlank() }
+        if (known==names) return
+        names=known
+        prefs.edit().putString("names",JSONObject(known).toString()).apply()
+    }
+
+    /** Who added an item, or null when it was you or the names are still loading. */
+    fun adder(author:String?):Adder? = when {
+        author==null || author==uid -> null
+        author==GUEST -> Adder("?","someone with the link")
+        author in names -> names.getValue(author).let { Adder(it.take(1).uppercase(),it) }
+        members.isEmpty() -> null
+        else -> Adder("?","someone who left")
+    }
+
     fun run(command:String,arg:String?=null,email:String="") {
         if (command=="create") return createList("shared list",false)
         request(command,arg,email,JSONObject())
     }
 
-    private fun request(command:String,arg:String?,email:String,options:JSONObject) {
+    private fun request(command:String,arg:String?,email:String,options:JSONObject,from:String?=null) {
         if (busy || !configured) return
         busy=true
         message=""
@@ -202,28 +378,36 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         api.verify(email,arg!!.trim())
                         api.rpc("status",null)
                     }
+                    "gmail" -> {
+                        api.gmail(arg!!)
+                        api.rpc("status",null)
+                    }
                     "logout" -> { push.forget(api); api.logout(); JSONObject() }
-                    else -> api.rpc(command,current,arg,options=options)
+                    // One link for the whole group. The server gives the same one each time until it is turned off.
+                    else -> api.rpc(command,current,arg,options=options).also {
+                        // The link works without a name, so a failure here must not hold it back.
+                        if (command=="invite" && from!=null && current!=null) runCatching { api.inviteFrom(current,from) }
+                    }
                 }
             }
             main.post {
                 busy=false
                 if (app.isDestroyed || file!=local) return@post
                 result.onFailure {
-                    if (command=="verify" && prefs.getString("uid",null)!=null)
+                    if ((command=="verify" || command=="gmail") && prefs.getString("uid",null)!=null)
                         uid=prefs.getString("uid",null)
                     message=(it as? AccountError)?.display ?: "connection unavailable · retry"
                     if (command=="status") offline=true
                 }.onSuccess { response ->
                     if (command=="otp") { emailSent=true; codeEmail=email; codeSentAt=System.currentTimeMillis(); message=OTP_SENT_MESSAGE; return@onSuccess }
                     if (command=="delete") app.sharing.stop()
-                    if (command=="logout" || command=="delete") { switch(null,true); return@onSuccess }
+                    if (command=="logout" || command=="delete") { signedOut(); return@onSuccess }
                     uid=prefs.getString("uid",null)
                     val directory=response.optJSONArray("lists")
                     if (directory==null) { message="refresh lists"; return@onSuccess }
                     offline=false
                     val counts=lists.associate { it.id to it.unchecked }
-                    lists=summaries(directory.toString(),app.personalName).map { it.copy(unchecked=counts[it.id]) }
+                    lists=summaries(directory.toString(),app.personalName,app.privateLists()).map { it.copy(unchecked=counts[it.id]) }
                     prefs.edit().putString("lists",directory.toString()).apply()
                     val allowed=lists.map { "shared-$uid-${it.id}.db" }.toSet()
                     discard(cacheNames(uid).filterNot { it in allowed })
@@ -232,17 +416,30 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     members=response.optJSONArray("members")?.objects().orEmpty().map {
                         it.getString("id") to it.getString("name")
                     }
-                    if (command=="join") dismissInvite()
+                    linkOn=response.optBoolean("link")
+                    remember(members)
+                    if (command=="join") {
+                        if (next!=null) {
+                            prefs.edit().putString(LINK+arg,next).apply()
+                            val opens=next!=house
+                            val said=if (card?.list==null) "you joined ${activeName(next)}." else "you're already on this list."
+                            if (opens) ListHandoff.said=said else app.say(said)
+                        }
+                        dismissInvite()
+                    }
                     if (command=="invite" && !response.isNull("invite")) {
-                        val url=INVITE_URL+response.getString("invite")
-                        val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
+                        val token=response.getString("invite")
+                        prefs.edit().putString(LINK+token,current).apply()
+                        val text=inviteText(token,activeList.name,linkOn)
+                        val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text)
                         app.startActivity(Intent.createChooser(send,"invite"))
                     }
-                    switch(next,false)
+                    // The server only knows about shared lists.
+                    switch(next ?: privateIn(file),false)
                     if (next==current) {
                         refreshInactive()
                         refreshActivity()
-                        if (lists.size>1) push.register(api,network)
+                        if (lists.any { it.shared }) push.register(api,network)
                     }
                 }
             }
@@ -260,8 +457,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     }
 
     private fun refreshInactive() {
-        val user=uid ?: return
-        val current=house
+        val user=uid
+        val current=open
         val snapshot=lists
         val epoch=generation
         val now=android.os.SystemClock.elapsedRealtime()
@@ -269,17 +466,18 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         if (refresh) lastRefresh=now
         snapshot.forEach { entry ->
             val id=entry.id
-            val path=if (id==null) "memory.db" else "shared-$user-$id.db"
+            val path=listFile(id,user)
             fun count() {
                 Memory.queue.execute {
                     val n=runCatching { Memory(app.applicationContext,path).use {
-                        it.readableDatabase.listItems().count { row -> !row.done }
+                        val db=it.readableDatabase
+                        (if (isSharedFile(path)) db.chatList() else ChatList()).open(db.listItems())
                     } }.getOrNull() ?: return@execute
                     main.post { if (generation==epoch && uid==user)
                         lists=lists.map { if (it.id==id) it.copy(unchecked=n) else it } }
                 }
             }
-            if (!refresh || id==null || id==current) { count(); return@forEach }
+            if (!refresh || !entry.shared || id==current) { count(); return@forEach }
             network.execute {
                 if (prefs.getString("uid",null)!=user || file!=app.listFile || app.isDestroyed) return@execute
                 runCatching {
@@ -322,7 +520,12 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=api.rpc("sync",current,after=cursor,ops=pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) present=it } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
+                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
+                                // Someone who just opened the list needs a moment before they have seen it.
+                                if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
+                                present=it
+                            } } },
+                            { main.post { if (generation==epoch && awaiting()) lookSoon() } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
                             main.post { if (generation==epoch) { disconnect(); reconnect() } }
                         })
                         main.post {
@@ -369,6 +572,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                                     offline=false
                                     retry=2000
                                     if (list!=null) app.remote(list,revision)
+                                    else if (changes.length()>0) app.sent()
+                                    if (seen==null || saw>told || awaiting()) lookSoon()
                                     val repeat=again || more
                                     again=false
                                     if (repeat) sync()

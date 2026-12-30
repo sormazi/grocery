@@ -30,11 +30,12 @@ private fun some(count: Int, one: String, many: String) = if (count == 1) "1 $on
 private fun savedStores(count: Int) = some(count, "saved store", "saved stores")
 
 /** Leaves out what there is none of. */
-private fun summary(counts: RestoreCounts, stores: Int, lists: Int = 0) = listOfNotNull(
+private fun summary(counts: RestoreCounts, stores: Int, own: Int, lists: Int = 0) = listOfNotNull(
     counts.list.takeIf { it > 0 }?.let { some(it, "list item", "list items") },
     counts.home.takeIf { it > 0 }?.let { some(it, "home item", "home items") },
     counts.history.takeIf { it > 0 }?.let { some(it, "history entry", "history entries") },
     stores.takeIf { it > 0 }?.let(::savedStores),
+    own.takeIf { it > 0 }?.let { some(it, "private list", "private lists") },
     lists.takeIf { it > 0 }?.let { some(it, "shared list", "shared lists") }
 ).joinToString(" · ")
 
@@ -65,6 +66,9 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Saved stores in an online copy that this phone does not have yet. */
     var newStores by mutableStateOf(emptyList<Store>())
+        private set
+    /** Private lists in the backup that are not on this phone, or that hold more than they do here. */
+    var newPrivate by mutableStateOf(emptyList<PrivateCopy>())
         private set
     /** Shared lists in the backup that this account is not in. */
     var newLists by mutableStateOf(emptyList<ListCopy>())
@@ -110,11 +114,12 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         val started = visit
         work("locking backup…", "couldn't create the file. try again.", {
             val snapshot = database { snapshot() }
+            val own = database { app.privateCopies() }
             val stores = GroceryData(app).stores
             val lists = try { Household.network.submit(Callable { sharedCopiesForFile(app) }).get() }
                 catch (e: ExecutionException) { throw e.cause ?: e }
-            val content = snapshot.encode(System.currentTimeMillis(), stores, lists)
-            check(decodeSnapshot(content).first == snapshot && decodeStores(content) == stores && decodeLists(content) == lists)
+            val content = snapshot.encode(System.currentTimeMillis(), stores, lists, own)
+            check(decodeSnapshot(content).first == snapshot && decodeStores(content) == stores && decodeLists(content) == lists && decodePrivate(content) == own)
             Archive.seal(content, phrase)
         }) {
             if (started == visit) { sealed = it; askWhere = true } else message = "file not saved"
@@ -176,8 +181,11 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         work(label, "couldn't read this backup. try another.", {
             val content = open()
             val (snapshot, time) = decodeSnapshot(content)
-            Triple(Triple(snapshot, decodeStores(content), decodeLists(content)), time, database { previewRestore(snapshot) })
-        }) { (saved, time, result) ->
+            val own = decodePrivate(content)
+            Triple(Triple(snapshot, decodeStores(content), decodeLists(content)), time, database { previewRestore(snapshot) to app.missingPrivate(own) })
+        }) { (saved, time, found) ->
+            val (result, own) = found
+            newPrivate = own
             archive = saved.first
             newStores = GroceryData(app).missing(saved.second)
             newLists = missingLists(app, saved.third)
@@ -193,6 +201,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         val expected = base ?: return
         if (busy.isNotEmpty()) return
         val stores = newStores
+        val own = newPrivate
         val lists = if (bring) newLists else emptyList()
         val after = afterRestore
         val used = openedWith
@@ -201,17 +210,18 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         work(RESTORING, "nothing changed. try again.", {
             val counts = database { restore(from, expected) }
             // The phone's own part is saved by now, so a failure here is told and can be tried again.
-            counts to (lists.isEmpty() || runCatching {
+            val ownBack = own.isEmpty() || runCatching { database { app.restorePrivate(own) } }.isSuccess
+            Triple(counts, ownBack, lists.isEmpty() || runCatching {
                 Household.network.submit { bringBack(app, CloudBackup.server?.invoke(app) ?: HouseApi(app), lists) }.get()
             }.isSuccess)
-        }, { stale = false }) { (counts, listsBack) ->
+        }, { stale = false }) { (counts, ownBack, listsBack) ->
             cancel()
             brought = lists.isNotEmpty()
             if (stores.isNotEmpty()) GroceryData(app).run { this.stores += missing(stores) }
             restored++
-            val done = summary(counts, stores.size, if (listsBack) lists.size else 0)
+            val done = summary(counts, stores.size, if (ownBack) own.size else 0, if (listsBack) lists.size else 0)
             message = listOfNotNull("restored $done".takeIf { done.isNotEmpty() },
-                "couldn't bring back every shared list. restore again to finish.".takeIf { !listsBack }).joinToString(". ")
+                "couldn't bring back every list. restore again to finish.".takeIf { !listsBack || !ownBack }).joinToString(". ")
             after?.invoke(used)
         }
     }
@@ -232,6 +242,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         base = null
         newStores = emptyList()
         newLists = emptyList()
+        newPrivate = emptyList()
         bring = false
         afterRestore = null
         online = false
@@ -373,7 +384,7 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
         }
         // Under the thumb, and in view however long the text above is.
         if (preview != null) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (preview.changes + model.newStores.size > 0 || model.bring) {
+            if (preview.changes + model.newStores.size + model.newPrivate.size > 0 || model.bring) {
                 OutlineButton("cancel", idle, onClick = model::cancel)
                 NoticeButton("restore", idle, Modifier.weight(1f), model::confirm)
             } else NoticeButton("done", idle, Modifier.weight(1f), model::nothingToAdd)
@@ -415,9 +426,9 @@ private fun PhraseField(value: String, enabled: Boolean, onChange: (String) -> U
 private fun Preview(app: GroceryActivity, preview: RestoreCounts, idle: Boolean) {
     val model = app.backup
     val cloud = app.cloud
-    val changes = preview.changes + model.newStores.size + if (model.bring) model.newLists.size else 0
+    val changes = preview.changes + model.newStores.size + model.newPrivate.size + if (model.bring) model.newLists.size else 0
     Note("backup from ${day(model.created)}")
-    Text(if (changes == 0) "nothing new to restore." else "adds ${summary(preview, model.newStores.size, if (model.bring) model.newLists.size else 0)}")
+    Text(if (changes == 0) "nothing new to restore." else "adds ${summary(preview, model.newStores.size, model.newPrivate.size, if (model.bring) model.newLists.size else 0)}")
     if (preview.kept > 0) Note("${preview.kept} differ. this phone's version stays.", quiet = true)
     if (preview.erased > 0) Note("${preview.erased} you removed stay removed.", quiet = true)
     if (changes > 0) Note("nothing here is replaced or deleted.", quiet = true)
@@ -434,7 +445,7 @@ private fun Preview(app: GroceryActivity, preview: RestoreCounts, idle: Boolean)
 @Composable
 private fun SharedLists(app: GroceryActivity, idle: Boolean) {
     val model = app.backup
-    val here = app.household.lists.count { it.id != null }
+    val here = app.household.lists.count { it.shared }
     if (here > 0) Note("${some(here, "shared list is", "shared lists are")} already here.", quiet = true)
     val missing = model.newLists
     if (missing.isEmpty()) return

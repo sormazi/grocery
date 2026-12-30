@@ -75,6 +75,14 @@ internal object Fixture {
 
     fun <T> open(name: String = "memory.db", body: (Memory, SQLiteDatabase) -> T): T =
         Memory(context, name).use { body(it, it.writableDatabase) }
+    private val network = java.net.ProxySelector.getDefault()
+    /** A build with the real addresses must not reach them from a test. Every connection is refused until [online]. */
+    fun offline() = java.net.ProxySelector.setDefault(object : java.net.ProxySelector() {
+        override fun select(uri: java.net.URI?) = listOf(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", 1)))
+        override fun connectFailed(uri: java.net.URI?, address: java.net.SocketAddress?, error: java.io.IOException?) = Unit
+    })
+    fun online() = java.net.ProxySelector.setDefault(network)
+
     fun reset() { context.databaseList().forEach { context.deleteDatabase(it) } }
 }
 

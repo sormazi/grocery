@@ -136,7 +136,7 @@ internal object CloudBackup {
         cancel(context)
     }
 
-    private class Content(val replace: Int, val snapshot: Snapshot, val stores: List<Store>)
+    private class Content(val replace: Int, val snapshot: Snapshot, val stores: List<Store>, val own: List<PrivateCopy>)
 
     fun save(context: Context, server: BackupServer) {
         if (!on(context)) return
@@ -145,20 +145,20 @@ internal object CloudBackup {
         // Read together on the list's own queue, so an erase is either fully in this copy or fully in the next.
         val content = try {
             Memory.queue.submit(Callable {
-                Content(prefs.getInt("replace", 0), Memory(context, "memory.db").use { it.writableDatabase.snapshot() }, GroceryData(context).stores)
+                Content(prefs.getInt("replace", 0), Memory(context, "memory.db").use { it.writableDatabase.snapshot() }, GroceryData(context).stores, context.privateCopies())
             }).get()
         } catch (e: ExecutionException) { throw e.cause ?: e }
         val replace = content.replace > prefs.getInt("replaced", 0)
-        val nothing = lists.isEmpty() && content.stores.isEmpty() && content.snapshot.run { checklist.isEmpty() && stock.isEmpty() && events.isEmpty() && retired.isEmpty() }
+        val nothing = lists.isEmpty() && content.own.isEmpty() && content.stores.isEmpty() && content.snapshot.run { checklist.isEmpty() && stock.isEmpty() && events.isEmpty() && retired.isEmpty() }
         if (nothing && !replace) return
         val sealed = prefs.getString("phrase", null)
-        val print = MessageDigest.getInstance("SHA-256").digest("${content.snapshot}${content.stores}${lists.ifEmpty { "" }}".toByteArray())
+        val print = MessageDigest.getInstance("SHA-256").digest("${content.snapshot}${content.stores}${lists.ifEmpty { "" }}${content.own.ifEmpty { "" }}".toByteArray())
             .joinToString("") { "%02x".format(it) }
         if (!replace && print == prefs.getString("saved", null)) {
             prefs.edit().putLong("checked", System.currentTimeMillis()).remove("problem").commit()
             return
         }
-        fun pack(lists: List<ListCopy>) = content.snapshot.encode(System.currentTimeMillis(), content.stores, lists).let { plain ->
+        fun pack(lists: List<ListCopy>) = content.snapshot.encode(System.currentTimeMillis(), content.stores, lists, content.own).let { plain ->
             // A phrase that cannot be read must never turn into an unlocked copy.
             if (sealed == null) Archive.pack(plain) else Archive.seal(plain, runCatching { box.open(sealed) }.getOrNull()
                 ?: throw AccountError("enter your recovery phrase again"))

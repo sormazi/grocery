@@ -38,14 +38,14 @@ import kotlinx.coroutines.delay
 internal data class LowItem(val name: String, val why: String, val nudge: Nudge? = null, val stock: Stock? = null)
 
 internal fun lowItems(nudges: List<Nudge>, stock: List<Stock>, items: List<Item>): List<LowItem> {
-    val listed = items.map { normalized(it.name) }.toSet()
+    val listed = items.mapTo(HashSet()) { productKey(it.name) }
     val marked = stock.filter { it.level != "have" }.sortedBy { it.level != "out" }
         .map { LowItem(it.name, if (it.level == "out") "out at home." else "low at home.", stock = it) }
     val known = marked.map { it.name }.toSet()
     val predicted = nudges.filter { it.name !in known }.map {
         LowItem(it.name, "usually every ${dayCount(it.days)}. it has been ${it.ago}.", nudge = it)
     }
-    return (predicted + marked).filter { it.name !in listed }
+    return (predicted + marked).filter { productKey(it.name) !in listed }
 }
 
 private fun dayCount(days: Int) = if (days == 1) "day" else "$days days"
@@ -167,8 +167,7 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
                 if (group.isEmpty()) continue
                 item(key = title) {
                     Column(Modifier.animateItem(coming(), gliding(), going())) {
-                        Text(title, Modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() },
-                            color = if (title == "running low") notice else ink, fontFamily = pixel, fontSize = 11.sp)
+                        RoomHeading(title, color = if (title == "running low") notice else ink)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             group.forEach { entry ->
                                 val picked = selected == entry.id
@@ -184,7 +183,7 @@ internal fun Kitchen(app: GroceryActivity, onClose: () -> Unit) {
                         }
                         Appearing(group.firstOrNull { it.id == selected }) { entry ->
                             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (app.items.none { normalized(it.name) == entry.name }) {
+                                if (app.items.none { sameProduct(it.name, entry.name) }) {
                                     NoticeButton("add to list") { app.restock(entry.name) }
                                 } else Text("on your list", color = muted)
                                 StockEditor(app, entry) { selected = null }

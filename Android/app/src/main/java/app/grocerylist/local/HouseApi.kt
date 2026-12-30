@@ -17,6 +17,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+private const val GMAIL = "/functions/v1/gmail"
 private const val PRESENCE_REF = "presence"
 
 /** One person can have the list open on two phones, so each connection is counted. */
@@ -41,6 +42,11 @@ internal class Presence {
             .forEach { each(user,it.optString("phx_ref")) }
     }
 }
+
+private const val LOOKED = "seen"
+/** Tells the members who have the list open that there is news about who has seen it. Carries nothing else. */
+internal fun WebSocket.sayLooked(house:String) = send(JSONObject().put("topic","realtime:house-$house").put("event","broadcast")
+    .put("payload",JSONObject().put("type","broadcast").put("event",LOOKED).put("payload",JSONObject())).put("ref",LOOKED).toString())
 
 internal class AccountError(val display:String): Exception()
 
@@ -98,13 +104,15 @@ internal class HouseApi(context:Context) : BackupServer {
             val response = it.body?.string().orEmpty()
             if (!it.isSuccessful) throw AccountError(when {
                 "remove members first" in response -> "remove other members first"
+                "list full" in response -> "list full"
                 "invite expired" in response -> "invite expired or already used"
                 it.code==429 -> "try again later"
+                path.contains("functions/v1/gmail") -> GMAIL_FAILED
                 path.contains("verify") -> "invalid or expired sign-in link or code"
                 path.contains("token?") || it.code==401 -> "sign in again"
                 else -> "could not complete request · try again"
             })
-            return if (response.isBlank()) JSONObject() else JSONObject(response)
+            return if (response.isBlank() || response=="null") JSONObject() else JSONObject(response)
         }
     }
 
@@ -129,6 +137,23 @@ internal class HouseApi(context:Context) : BackupServer {
         }
         session(result)
     }
+    /** A request number, which Google's answer has to repeat. */
+    fun gmailNonce():String = post(GMAIL,JSONObject()).getString("nonce")
+    fun gmail(answer:String) {
+        val token = post(GMAIL,JSONObject().put("answer",JSONObject(answer))).getString("token_hash")
+        session(post("/auth/v1/verify",JSONObject().put("type","email").put("token_hash",token)))
+    }
+
+    /** What an invite opens, or null when its link has ended. */
+    fun card(code:String):InviteCard? {
+        val signedIn = prefs.getString("uid",null)!=null
+        val card = post("/rest/v1/rpc/invite_card",JSONObject().put("link",code),if (signedIn) token() else null)
+        if (!card.has("name")) return null
+        return InviteCard(card.getString("name"),card.optString("from"),card.getInt("people"),card.getInt("left"),card.optString("house").ifEmpty { null })
+    }
+    fun inviteFrom(house:String,name:String) {
+        post("/rest/v1/rpc/invite_from",JSONObject().put("house",house).put("sender",name),token())
+    }
     fun logout() {
         runCatching { post("/auth/v1/logout?scope=local",JSONObject(),token()) }
         access=""
@@ -143,7 +168,11 @@ internal class HouseApi(context:Context) : BackupServer {
         post("/rest/v1/rpc/push_device",JSONObject().put("device",token).put("enabled",enabled),token())
     }
 
-    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
+    /** Says how far this member has seen a list, and asks how far the others have. */
+    fun seen(house:String,upto:Long,share:Boolean?) =
+        post("/rest/v1/rpc/list_seen",JSONObject().put("house",house).put("upto",upto).put("share",share),token())
+
+    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,looked:()->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()
         val presence = Presence()
@@ -178,6 +207,7 @@ internal class HouseApi(context:Context) : BackupServer {
                         present(presence.users)
                     }
                     "postgres_changes" -> changed()
+                    "broadcast" -> if (payload?.optString("event")==LOOKED) looked()
                     "phx_reply","system" -> if (payload?.optString("status")=="error") webSocket.cancel()
                         else if (body.optString("ref")=="1") { track(webSocket); changed() }
                         else if ( body.optString("event")=="system") changed()

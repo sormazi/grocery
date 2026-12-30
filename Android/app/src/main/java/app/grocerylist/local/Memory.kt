@@ -10,13 +10,14 @@ internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\
 /** Raise when [roomFor] changes enough to sort existing items again. [roomBefore] must then give the guesses of the release before. */
 private const val SORTED = 2
 
-internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null)
+/** [from] is set on an item that was made from the chat: the ids of the lines it came from. */
+internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null, val from: List<String> = emptyList())
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
     SQLiteOpenHelper(context, file, null, 4) {
     companion object {
         fun activeFile(context: Context) = context.getSharedPreferences("house",0)
-            .getString("file",null) ?: "memory.db"
+            .getString("file",null) ?: PERSONAL_FILE
         val queue = Executors.newSingleThreadExecutor()
     }
 
@@ -32,21 +33,21 @@ internal class Memory(private val context: Context, private val file:String = ac
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if (old < 2) {
             db.createInventory()
-            if (file == "memory.db") db.saveList(GroceryData(context).legacyItems())
+            if (file == PERSONAL_FILE) db.saveList(GroceryData(context).legacyItems())
         }
         if (old < 3) {
             db.execSQL("CREATE TABLE journal(op TEXT PRIMARY KEY,seq INTEGER UNIQUE,actor TEXT,payload TEXT NOT NULL)")
         }
         // Shared caches are rebuilt from their journal and are never backed up.
-        if (old < 4 && file == "memory.db") db.protectHistory()
+        if (old < 4 && !isSharedFile(file)) db.protectHistory()
     }
 
     override fun onOpen(db: SQLiteDatabase) {
         val prefs = context.getSharedPreferences("grocery", Context.MODE_PRIVATE)
-        val personal = file == "memory.db"
-        if (personal && prefs.contains("items")) prefs.edit().remove("items").apply()
+        val personal = !isSharedFile(file)
+        if (file == PERSONAL_FILE && prefs.contains("items")) prefs.edit().remove("items").apply()
         // Once for each release that sorts differently: after this, every room is either today's guess or someone's choice.
-        val key = if (personal) "sorted" else "sorted:$file"
+        val key = if (file == PERSONAL_FILE) "sorted" else "sorted:$file"
         val version = prefs.getInt(key, 0)
         if (db.isReadOnly || version >= SORTED) return
         runCatching {
@@ -60,14 +61,15 @@ internal class Memory(private val context: Context, private val file:String = ac
     /** From what was bought in this list. Purchases copied in from a personal list don't count. */
     fun suggestions(open: Set<String>, now: Long, started: Long, elsewhere: Set<String> = readableDatabase.copied().sales): List<Nudge> {
         val history = mutableMapOf<String, Pattern>()
-        val home = readableDatabase.inventory().withoutChat().map(Stock::name).toSet()
+        val listed = open.mapTo(HashSet(), ::productKey)
+        val home = readableDatabase.inventory().withoutChat().map(Stock::name).filterNot { productKey(it) in listed }.toSet()
         readableDatabase.rawQuery("""SELECT s.name,e.action,e.at_ms,e.trip_id||':'||s.id FROM events e JOIN stock s ON e.stock_id=s.id
             WHERE e.action='purchase'
             UNION ALL SELECT name,action,at_ms,NULL FROM events WHERE action IN ('dismiss','undo','accept','shown')
             ORDER BY at_ms""", null).use { rows ->
             while (rows.moveToNext()) {
                 val name = rows.getString(0)
-                if (name in open || name !in home || rows.getString(3) in elsewhere) continue
+                if (name !in home || rows.getString(3) in elsewhere) continue
                 val pattern = history.getOrPut(name) { Pattern() }
                 val time = rows.getLong(2)
                 when (rows.getString(1)) {

@@ -74,7 +74,7 @@ internal fun codeComplete(code: String, before: String): Boolean {
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun SignInForm(household: Household, reason: String = "", backup: CloudModel? = null) {
+internal fun SignInForm(household: Household, reason: String = "", backup: CloudModel? = null, join: Boolean = false) {
     var email by rememberSaveable { mutableStateOf(household.codeEmail) }
     var emailLeft by rememberSaveable { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -82,6 +82,9 @@ internal fun SignInForm(household: Household, reason: String = "", backup: Cloud
     var entering by rememberSaveable { mutableStateOf(false) }
     var help by rememberSaveable { mutableStateOf(false) }
     var sending by rememberSaveable { mutableStateOf(false) }
+    // One tap where Google can confirm the address. The code by email is always there for everyone else.
+    var typing by rememberSaveable { mutableStateOf(!BuildConfig.GMAIL_SIGN_IN || household.emailSent) }
+    LaunchedEffect(household.message) { if (household.message == GMAIL_FAILED) typing = true }
     var left by remember { mutableIntStateOf(0) }
     val emailValid = remember(email) { emailLooksValid(email) }
     val emailWrong = emailLeft && email.isNotBlank() && !emailValid
@@ -99,6 +102,23 @@ internal fun SignInForm(household: Household, reason: String = "", backup: Cloud
     fun verify() { if (emailValid && code.isNotEmpty() && !busy) { sending = false; household.run("verify", code, email.trim()) } }
     val error = household.message.takeIf { !busy && it.isNotBlank() && it != OTP_SENT_MESSAGE && it != SIGN_IN_TO_JOIN }
 
+    @Composable fun backupChoice() {
+        if (backup?.configured == true) {
+            Toggle("daily backup", backup.daily, !busy) { backup.chooseDaily(!backup.daily) }
+            if (backup.daily) Note(DISCLOSURE, quiet = true)
+        }
+    }
+
+    if (!entering && !typing) {
+        // A button that says what for needs no line above it that says the same.
+        if (reason.isNotEmpty() && !join) Note(reason)
+        error?.let { StatusNote(friendlyMessage(it)) }
+        backupChoice()
+        NoticeButton(if (busy) "signing in…" else if (join) "join with gmail" else "use my gmail", !busy, Modifier.fillMaxWidth(), household::gmail)
+        Note("android asks before it shares your address.", quiet = true)
+        TextButton(enabled = !busy, onClick = { typing = true; household.message = "" }) { Text("> use another email") }
+        return
+    }
     if (!entering) {
         if (reason.isNotEmpty()) Note(reason)
         OutlinedTextField(
@@ -116,12 +136,10 @@ internal fun SignInForm(household: Household, reason: String = "", backup: Cloud
             keyboardActions = KeyboardActions(onDone = { send() })
         )
         error?.let { StatusNote(friendlyMessage(it)) }
-        if (backup?.configured == true) {
-            Toggle("daily backup", backup.daily, !busy) { backup.chooseDaily(!backup.daily) }
-            if (backup.daily) Note(DISCLOSURE, quiet = true)
-        }
+        backupChoice()
         NoticeButton(if (busy) "sending…" else "send code", emailValid && !busy, Modifier.fillMaxWidth(), ::send)
         if (emailValid) TextButton(enabled = !busy, onClick = { entering = true }) { Text("> have a code") }
+        if (BuildConfig.GMAIL_SIGN_IN) TextButton(enabled = !busy, onClick = { typing = false; household.message = "" }) { Text("> use my gmail") }
         return
     }
     StatusNote(if (sentAt > 0) "code sent to ${email.trim()}" else "code for ${email.trim()}")

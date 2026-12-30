@@ -38,12 +38,15 @@ function privacy(who, email, date) {
 <p>If you copy your personal list into a shared list, the copy is treated as shared list data.</p>
 <h2>Accounts and shared lists</h2>
 <p>You need an account only for shared lists and online backup. For your account and shared lists, we store:</p>${list([
-  'your email address, which we use to send sign-in codes',
+  'your email address, which we use to sign you in',
+  'the name you choose to show on an invite, if you give one',
   'the names and members of your shared lists',
   'list items, home inventory and confirmed purchases, including who made each change and when',
   'the history of those changes, including items that were later removed'])}
+<p>You can sign in with a code we send by email. On some phones you can use a Gmail address instead: Android shows a sheet from Google, and if you agree, Google confirms the address to us. We receive the address, whether Google confirmed it and, for a work or school account, its organization’s domain. We do not receive your password or anything else from your Google account.</p>
 <p>Other members can see all of this list data. They also see the part of your email address before the @, whether you have the list open and when you last changed it. Someone who joins later can see earlier activity.</p>
 <p>The owner of a list can invite people with a link. Anyone who has the link can open the list in a web browser without an account. They can see its name and items, check items off, add items and remove items that were added from a browser. These changes are stored without a name. Anyone with the link can also join in the app, up to 50 members, and then sees everything other members see.</p>
+<p>The invite can say who it is from. The app asks the owner for a name, which can be any name, and the owner can leave it out. Everyone with the link can see that name, the list’s name, and how many members and unchecked items the list has. The message preview shows the owner’s chosen name and the list’s name, so chat and email apps that the link is sent through receive them too. If the owner leaves their name out, the preview still shows the list’s name. Turning the link off does not remove previews from messages already sent.</p>
 <p>The link works until the owner turns it off, removes a member or deletes the list, so share it only with people you trust. Links made by older versions of the app work for 24 hours, or until someone joins or a new link is made, and cannot be used to add items in a browser.</p>
 <p>The people who run Grocery can read shared list data. We use it to run and fix the service.</p>
 <h2>Online backup</h2>
@@ -82,7 +85,7 @@ function privacy(who, email, date) {
 <h2>Who receives information</h2>${pairs([
   ['Members of your shared lists', 'Shared list data and the start of your email address, to share the list.'],
   ['Supabase', 'Account, shared list, online backup and purchase sharing data. It runs our databases and sign-in.'],
-  ['Google', 'Your email address and sign-in codes, notifications, voice recordings and typed addresses. It delivers sign-in emails and notifications, picks out spoken items and looks up addresses.'],
+  ['Google', 'Your email address and sign-in codes, notifications, voice recordings and typed addresses. It delivers sign-in emails and notifications, confirms Gmail addresses when you choose that, picks out spoken items and looks up addresses.'],
   ['Cloudflare', 'Voice recordings, rounded location for automatic store detection, and visits to our web pages, including lists opened from an invite link. It runs our servers.'],
   ['komoot (Photon)', 'Rounded location or area when you look for a store, to find stores.']])}
 <p>Like any internet service, these companies also receive your IP address and basic device information when the app connects to them. Their own privacy policies apply to how they handle it.</p>
@@ -90,7 +93,7 @@ function privacy(who, email, date) {
 <h2>How long we keep information</h2>${pairs([
   ['Account', 'Until you delete it.'],
   ['Shared lists and their history', 'Until the list is deleted. Copies can stay longer in members’ online backups.'],
-  ['Invite links', 'Until the owner turns them off, removes a member or deletes the list. Links from older app versions end after 24 hours.'],
+  ['Invite links and the name on them', 'Until the owner turns them off, removes a member or deletes the list. Links from older app versions end after 24 hours.'],
   ['Online backups', 'Until you delete them or your account, or newer copies replace them.'],
   ['Notification address', 'Until you sign out, delete your account, or a notification fails because the app was uninstalled.'],
   ['Individual shared purchases', 'Until you stop and delete, or 24 months pass.'],

@@ -59,11 +59,13 @@ internal fun tourBack(step: Int): Int = if (step <= 0) TOUR_CLOSED else step - 1
  * nothing to point at, or when a control turns up that nobody decided about. A release can't be built until it passes.
  */
 internal enum class Lesson(val title: String, val body: String, val demo: String?, val sign: String?) {
-    Add("add items", "type one, or paste a list.", "> milk", "add an item"),
+    Add("add items", "type one, tap a suggestion, or paste a list.", "> milk", "add an item"),
     Speak("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", "mic"),
-    Check("check off", "tap [ ] in the store, then confirm under purchased.", "[x] milk", "[ ]"),
-    Lists("lists", "tap the name to switch, create, join or invite.", "[lists] · shared · 2 open", "lists"),
-    Home("home", "what you confirmed is kept here.", "milk · have", "home"),
+    Check("check off", "tap [ ] in the store, then done shopping.", "[x] milk", "[ ]"),
+    Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
+    // The offer only appears once a chat has a few things in it, so this points at the list it will be about.
+    Chat("chat lists", "talk in a shared list. grocery finds what you agree to buy.", "5 to buy · make a list", null),
+    Home("home", "what you bought is kept here.", "milk · have", "home"),
     // The card only appears once something runs low, so this points at the list it will be on.
     Restock("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", null),
     Stores("stores", "save a store to get your list when you arrive.", null, "stores"),
@@ -112,6 +114,7 @@ internal fun SetupScreen(app: GroceryActivity) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp).arrive(0),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                if (app.joined.isNotEmpty() && step != Setup.Background) StatusNote(app.joined)
                 Text(if (step == Setup.Background) "store alerts" else "permissions", Modifier.semantics { heading() },
                     fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
                 if (step == Setup.Background) {

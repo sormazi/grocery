@@ -250,6 +250,7 @@ class CloudBackupTest {
         tap("restore")
         screen.onNodeWithText("sign in with the email you used before.").assertIsDisplayed()
         screen.onAllNodesWithText("sign in").filterToOne(hasClickAction()).performClick(); idle()
+        if (BuildConfig.GMAIL_SIGN_IN) screen.onNodeWithText("> use another email").performScrollTo().performClick()
         screen.onNodeWithText("email").assertExists()
         signIn()
     }
@@ -696,6 +697,21 @@ class CloudBackupTest {
         assertFalse(CloudBackup.prefs(context).contains("phrase"))
         assertEquals(device, CloudBackup.device(context))
         assertEquals(1, cloud.rows.size)
+    }
+
+    @Test fun privateListsAreInTheDailyBackup() {
+        val list = newPrivateList("camping", false)
+        context.savePrivateLists(listOf(list))
+        try {
+            Memory(context, listFile(list.id, null)).use { it.writableDatabase.saveList(listOf(Item("tent"))) }
+            signIn(); CloudBackup.turnOn(context, null)
+            save()
+            fun latest() = decodePrivate(Archive.unpack(cloud.rows.last().content)).single()
+            assertEquals("camping" to listOf("tent"), latest().name to latest().content.checklist.map(Item::name))
+            Memory(context, listFile(list.id, null)).use { it.writableDatabase.saveList(listOf(Item("rope"))) }
+            save()
+            assertEquals("a change in only that list is saved too", listOf("rope"), latest().content.checklist.map(Item::name))
+        } finally { context.savePrivateLists(emptyList()) }
     }
 
     @Test fun erasingHistoryReplacesOnlineCopies() {

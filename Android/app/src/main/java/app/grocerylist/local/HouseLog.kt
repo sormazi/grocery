@@ -23,6 +23,7 @@ internal fun JSONObject.roomOf(name: String, learned: Map<String,String> = empty
 internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 internal fun listOperation(changes: List<Change>) = operation("list").put("rows",JSONArray(changes.map {
     it.item.json().put("action",it.action).put("source",it.source)
+        .apply { if (it.from.isNotEmpty()) put("from",JSONArray(it.from)) }
 }))
 
 internal fun SQLiteDatabase.enqueue(op: JSONObject) {
@@ -58,6 +59,20 @@ internal fun SQLiteDatabase.lastChanges(): Map<String,Long> = rawQuery("""SELECT
     WHERE seq IN (SELECT max(seq) FROM journal WHERE actor IS NOT NULL GROUP BY actor)""",null).use { rows ->
     buildMap { while (rows.moveToNext()) put(rows.getString(0),JSONObject(rows.getString(1)).getLong("time")) }
 }
+
+/** Who added each item and when, by item id. Changes this phone hasn't sent yet are left out: they are its own. */
+internal fun SQLiteDatabase.authors(): Map<String,Added> =
+    rawQuery("SELECT payload,actor,seq FROM journal WHERE actor IS NOT NULL ORDER BY seq",null).use { changes ->
+        buildMap {
+            while (changes.moveToNext()) {
+                val op = JSONObject(changes.getString(0))
+                if (op.getString("kind") !in setOf("list","import")) continue
+                op.optJSONArray("rows")?.objects()?.forEach {
+                    if (it.optString("action","add") == "add") putIfAbsent(it.getString("id"),Added(changes.getString(1),changes.getLong(2)))
+                }
+            }
+        }
+    }
 
 internal fun SQLiteDatabase.rebuild() {
     val state = replay()
@@ -189,12 +204,12 @@ internal class HouseholdState {
                     val index = list.indexOfFirst { it.id == row.getString("id") && it.done }
                     if (index<0) continue
                     val item = list.removeAt(index)
-                    val name = normalized(item.name)
-                    val prior = stock.values.find { it.name == name }
+                    val name = productName(item.name)
+                    val prior = stock.values.of(item.name)
                     val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
                     stock[updated.id]=updated
                     val first = copied.remove(updated.id)
-                    sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,name,time,id,updated.id))
+                    sales.putIfAbsent(id + ":" + updated.id,Sale(item.id,updated.name,time,id,updated.id))
                     batch.add(Bought(item,prior,updated,index,actor,first))
                 }
                 bought[id]=batch

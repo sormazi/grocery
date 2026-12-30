@@ -15,13 +15,53 @@ test.beforeEach(() => {
   globalThis.fetch = async (url, init) => { calls.push({url, ...init, body:JSON.parse(init.body)}); return answer() }
 })
 
-test('previews learn nothing about the list', async () => {
-  const page = await ask('/grocery/join/'+code, {headers:pixel})
-  assert.equal(page.status, 200)
-  assert.equal(calls.length, 0)
-  const nonce = (await page.text()).match(/<script nonce="([^"]+)"/)[1]
-  assert.match(page.headers.get('Content-Security-Policy'), new RegExp(`script-src 'nonce-${nonce}'`))
+const page = async (vars = env, headers = pixel) => (await ask('/grocery/join/'+code, {headers}, vars)).text()
+const meta = (text, name) => text.match(new RegExp(`property="og:${name}" content="([^"]*)"`))?.[1]
+
+test('the invite says who and what, and the preview only what the owner chose', async () => {
+  answer = () => Response.json({name:'friday party', from:'avi', group:true, people:3, left:2})
+  const text = await page()
+  assert.deepEqual([calls.length, calls[0].url, calls[0].body], [1, 'https://db.example/rest/v1/rpc/invite_card', {link:code}])
+  assert.match(text, /avi invited you to<\/p>\n<h1 id="name">friday party</)
+  assert.equal(meta(text,'title'), 'avi invited you to “friday party”')
+  assert.equal(meta(text,'image'), 'https://invite.example/grocery/card.png')
+  assert.equal(meta(text,'url'), 'https://invite.example/grocery/join/'+code)
+  answer = () => Response.json({name:'friday party', from:'', group:true, people:1, left:2})
+  assert.equal(meta(await page(),'title'), "you&#39;re invited to “friday party”")
+  // A link from an app that never asked, and one for a single person.
+  for (const quiet of [{name:'friday party', group:true, people:1}, {name:'friday party', group:false, people:1}]) {
+    answer = () => Response.json(quiet)
+    const head = (await page()).split('</head>')[0]
+    assert.equal(meta(head,'title'), 'a shared grocery list')
+    assert.doesNotMatch(head, /friday/)
+  }
+  const image = await ask('/grocery/card.png')
+  assert.equal(image.headers.get('Content-Type'), 'image/png')
+  assert.ok((await image.arrayBuffer()).byteLength < 100_000)
+})
+test('names cannot put anything else on the page', async () => {
+  answer = () => Response.json({name:'<script>alert(1)</script>"', from:`"><img src=x onerror='x'>`, group:true, people:'<b>'})
+  const text = await page()
+  assert.doesNotMatch(text, /<img|<script>alert|<b>|onerror='/)
+  assert.match(text, /data-people="0"/)
+})
+test('the page still opens when the invite cannot be looked up', async () => {
+  for (const broken of [() => { throw Error('down') }, () => new Response('x',{status:404}), () => Response.json(null)]) {
+    answer = broken
+    const text = await page()
+    assert.match(text, /<h1 id="name">shared list</)
+    assert.equal(meta(text,'title'), 'a shared grocery list')
+  }
+  const answered = await ask('/grocery/join/'+code, {headers:pixel})
+  const nonce = (await answered.text()).match(/<script nonce="([^"]+)"/)[1]
+  assert.match(answered.headers.get('Content-Security-Policy'), new RegExp(`script-src 'nonce-${nonce}'`))
   for (const bad of ['/grocery/join/x', '/grocery/join/<script>', '/']) assert.equal((await ask(bad)).status, 404)
+})
+test('the app is only offered where there is one to get', async () => {
+  const play = {...env, STORE_URL:'https://play.google.com/store/apps/details?id=app.grocerylist.local'}
+  assert.match(await page(play), /id="pitch" hidden>.*<\/p><a class="go" [^>]+>get the app</)
+  assert.match(await page(), /class="go" [^>]+>open in the grocery app</)
+  for (const text of [await page(), await page(play, {})]) assert.doesNotMatch(text.split('<script nonce')[0], /id="pitch"/)
 })
 test('the button opens the app, or carries the invite through Play', async () => {
   const link = async (vars, headers = pixel) => (await (await ask('/grocery/join/'+code, {headers}, vars)).text()).match(/class="go" href="([^"]+)"/)?.[1]
@@ -41,6 +81,15 @@ test('passes on a look or a check, and nothing malformed', async () => {
     assert.equal((await post(bad)).status, 400, JSON.stringify(bad))
   assert.equal(calls.length, 2)
   assert.equal((await ask(`/grocery/join/${code}/list`)).status, 405)
+})
+test('passes on a new item or its removal, one at a time', async () => {
+  await post({item:op, name:'chips', op})
+  await post({item:op, remove:true, op})
+  assert.deepEqual(calls.map(c => c.body), [{link:code, known:-1, item:op, change:op, name:'chips'}, {link:code, known:-1, item:op, change:op, remove:true}])
+  for (const bad of [{item:op, name:'', op}, {item:op, name:'x'.repeat(101), op}, {item:op, name:'a\nb', op}, {item:'a', name:'chips', op}, {item:op, name:'chips'},
+    {item:op, name:'chips', done:true, op}, {item:op, name:'chips', remove:true, op}, {item:op, name:5, done:true, op}, {item:op, remove:'yes', op}, {item:op, op}])
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad))
+  assert.equal(calls.length, 2)
 })
 test('says why it failed', async () => {
   answer = () => Response.json(null)
