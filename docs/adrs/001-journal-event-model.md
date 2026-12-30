@@ -19,7 +19,7 @@ A shared list is an ordered, append-only journal in `house_changes`. The server 
 
 ## Known gaps
 - `journals.json` has four journals and none with `claim` or `unclaim`.
-- The order of items can differ between the replays after an undone purchase. The test sorts before comparing.
+- An undone purchase puts each item back by when it was added, below anything newer. App versions before this rule put it back at its old row number, so their order can differ until they update.
 
 ## Changing it takes
 An RFC, both replays in one pull request, new journals, and proof that the last public app still reads a list written by the new one. Snapshots also need an answer for phones that were offline since before the snapshot.
