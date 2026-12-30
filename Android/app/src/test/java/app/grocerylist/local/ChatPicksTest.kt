@@ -86,6 +86,38 @@ class ChatPicksTest {
         "a: disposable cups | m: disposable cups" to "disposable cups"
     )
 
+    /** What is needed comes first: "chicken is needed" used to come out as "ed". */
+    @Test fun whatIsNeededCanComeFirst() = check(
+        "a: chicken is needed" to "chicken",
+        "a: Chicken needed!" to "chicken",
+        "a: more chicken is needed asap" to "chicken",
+        "a: chicken and rice are needed for tonight" to "chicken, rice",
+        "a: gochujang is needed" to "gochujang",
+        "a: chicken has to be bought" to "chicken",
+        "a: chicken should be picked up" to "chicken",
+        "a: she needs milk" to "milk",
+        "a: the milk is gone" to "milk",
+        "a: milk ran out" to "milk",
+        "a: milk is running low" to "milk",
+        "a: we're missing milk" to "milk",
+        "a: there isn't any milk" to "milk",
+        "a: we could use some chicken" to "chicken",
+        "a: put chicken on the list" to "chicken",
+        "a: add chicken to the list" to "chicken",
+        "a: is chicken needed?" to "",
+        "a: is chicken needed? | m: yes" to "chicken",
+        "a: is chicken needed? | m: no" to "",
+        "a: chicken | m: chicken isn't needed" to "",
+        "a: chicken | m: chicken is not needed" to "",
+        "a: chicken is needed | m: we have chicken" to ""
+    )
+
+    @Test fun notEverythingNeededIsBought() = check(
+        "a: help is needed" to "", "a: you are needed at home" to "", "a: a break is much needed" to "", "a: nothing is needed" to "",
+        "a: sam is missing" to "", "a: the party is over" to "", "a: we're missing you" to "", "a: my phone is missing" to "",
+        "a: what is needed? | m: chicken" to "chicken", "a: i needed that" to ""
+    )
+
     /** Said in ways the rules were not written around. */
     @Test fun otherWaysToSayIt() = check(
         "a: pizza or sushi? | m: ooh sushi" to "sushi",
@@ -134,6 +166,7 @@ class ChatPicksTest {
         "a: beer | m: beers on me" to "beer · m",
         "a: we need ice | m: i'll get it" to "ice · m",
         "a: wine? | m: i'll bring it" to "wine · m",
+        "a: chicken is needed | m: i'll get it" to "chicken · m",
         "a: wine? | a: chips? | m: i'll get both" to "wine · m, chips · m",
         "m: let me get the napkins" to "napkins · m",
         "m: i'll pick up ice on the way" to "ice · m",

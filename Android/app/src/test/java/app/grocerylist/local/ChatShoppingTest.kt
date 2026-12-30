@@ -200,6 +200,24 @@ class ChatShoppingTest {
         until { app.getters.size == 1 }
     }
 
+    @Test fun whatIsNeededLaterIsOfferedToo() {
+        start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u1" to "chips", "u2" to "salsa", "u1" to "ice", "u1" to "chicken is needed")
+        screen.waitForIdle()
+        screen.onNodeWithText("4 to buy").assertIsDisplayed()
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("[x] chicken").performClick()
+        screen.onAllNodesWithText("make a list").onLast().performClick()
+        until { !app.inventoryBusy && app.chat.exists }
+        assertEquals(setOf("chips", "salsa", "ice"), shopping.toSet())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        act { add("rice is needed") }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        screen.waitForIdle()
+        assertEquals(setOf("chicken", "rice"), app.chatPicks.map { it.name }.toSet())
+        screen.onNodeWithText("2 new to buy").assertIsDisplayed()
+    }
+
     @Test fun aLineAboutTheMilkIsNotGroceries() {
         start("u1" to "milk", "u2" to "shampoo", "u1" to "eggs", "u2" to "i'll get the milk")
         until { app.claimLines.isNotEmpty() }

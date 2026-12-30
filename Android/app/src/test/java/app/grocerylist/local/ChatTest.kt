@@ -15,14 +15,14 @@ class ChatTest {
         i'm at the store; im here; i'm on my way; on my way; omw; be there in 5; running late; sorry running late; i got the milk; i already bought eggs; we have eggs
         i love you; love you; miss you; see you soon; good night; good morning; you're the best; that's so funny; it was great; avi is late; the party is at 8; pizza was great last night
         can you hear me; can you call me?; let's go; let me know; no worries; never mind; idk maybe later; btw sam is coming; i can't find it; they don't have it; got it; ok see you there
-        i need to go; we need to talk; i need help; what do you want for dinner?; when are you coming home; why is this list a chat; haha this is funny; did sam leave?
+        chicken is not needed; you are needed at home; i need to go; we need to talk; i need help; what do you want for dinner?; when are you coming home; why is this list a chat; haha this is funny; did sam leave?
         cool, i'll text you in a few; when we get there call me; hey happy birthday; sounds good; have a nice day; running behind :)
     """).filterNot(::isChat).joinToString("\n"))
 
     /** Taking an item for chat could leave it at the store, so these matter most. */
     @Test fun thingsToBuyAreNotTalk() = assertEquals("", lines("""
         disposable cups; red cups; party hats; ice; chips; dip; milk?; oat milk or almond?; can of beans; can of beans?; cans of tomatoes; eggs!!; milk please; milk lol
-        we need milk; we need gochugaru; i need eggs; get milk; please get milk; can you get milk; can you get milk?; can you pick up napkins?; don't forget the eggs; need to buy cups; get more ice
+        chicken is needed; more chicken needed; we need milk; we need gochugaru; i need eggs; get milk; please get milk; can you get milk; can you get milk?; can you pick up napkins?; don't forget the eggs; need to buy cups; get more ice
         milk if they have it; the yogurt i like; the oolong i like; the oolong we always get; bread you like; that cheese she likes; whatever fruit is cheap; eggs if they are on sale; milk for sam; something for the bbq
         thank you cards; good luck balloon; get well soon card; happy birthday banner; i love you card; lol surprise doll; hello kitty stickers; for him gift set
         i can't believe it's not butter; who gives a crap toilet paper; hello toothpaste; good night tea; yes to face wash; love beauty and planet shampoo; cool whip; nice biscuits; hi-chew; hi-c; so delicious ice cream

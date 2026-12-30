@@ -20,20 +20,29 @@ private val yes = Regex("^(?:(?:yes+|yea+h*|yep|yup|yess+|ya+s*|sure(?: thing)?|
 /** Says yes only when the rest is talk: "nice biscuits" and "good culture" are things to buy. */
 private val praise = Regex("^(?:please|pls|perfect|great|love|sounds|good|nice|yum+y?|mm+|same|me too|im (?:down|in|good with)|cool|fine|works|lets|id (?:like|love)|awesome|amazing|100|go for|get (?:it|them|both|some)|do it|ooh+|that(?:d| would) be|that (?:works|sounds)|i (?:like|love|want) (?:it|that|them|those)|i would)\\b")
 /** Yes on its own, though nothing about it looks like talk. */
-private val goAhead = Regex("^(?:go for it|(?:lets )?do it|me(?: too| please)?|(?:lets )?get (?:it|them|both|some)|im (?:down|in)|same(?: here)?)$")
+private val goAhead = Regex("^(?:go for it|(?:lets )?do it|me(?: too| please)?|(?:lets )?get (?:it|them|both|some)|im (?:down|in)|same(?: here)?|(?:much |really |def |definitely )?needed)$")
 private val no = Regex("^(?:no+|nope|nah+|never ?mind|nvm|forget (?:it|that)|pass|ew+|yuck|gross|rather not|not (?:really|that|for me|a fan|now|this time)|maybe not|dont (?:get|buy|bring|need|want|like)|i (?:dont|do not)|we (?:dont|do not)|skip|hate|i hate|too (?:much|expensive|many))\\b")
 private val aside = Regex("^(?:(?:actually|oh|ooh+|omg|well|hm+|honestly|wait|i think|i guess|tbh|haha|lol)\\b ?)+")
-private val against = Regex("\\b(?:no|not|dont|never|skip|without|hate|awful|gross|enough|instead of|allergic|cant)\\b")
-private val haveNone = Regex("\\b(?:(?:have|got|theres|there is|are|were|were all|im) (?:no|out of|low on)|ran out of|run(?:ning)? (?:out of|low on)|out of|low on|(?:dont|do not) have (?:any |enough )?)\\s*")
+private val against = Regex("\\b(?:no|not|dont|never|skip|without|hate|awful|gross|enough|instead of|allergic|cant|isnt|arent)\\b")
+private val haveNone = Regex("\\b(?:(?:have|got|theres|there is|are|were|were all|im) (?:no|out of|low on)|ran out of|run(?:ning)? (?:out of|low on)|out of|low on|(?:dont|do not) have (?:any |enough )?|there(?:s| is| are)? ?(?:isnt|arent|not) (?:any|enough)(?: more)?)\\s*")
 private val haveSome = Regex("\\b(?:(?:i|we) (?:already |still )?(?:have|got|bought|grabbed|picked up|brought|ordered)|already (?:have|got|bought|ordered)|(?:ive|weve) (?:already )?(?:got|bought)|(?:im|ill|i will|i can) (?:bring|bringing)|(?:is|are) (?:covered|sorted|taken care of))\\b(?! to\\b)")
 private val isThere = Regex("^(?:do|did) (?:$PEOPLE) (?:still |already )?(?:have|got|get|buy|bring|grab)\\b|^(?:is|are) there\\b|^any\\b(?=.*\\bleft\\b)")
 private val proposal = Regex("^(?:(?:should|shall|can|could) (?:we|i|us) (?:also |maybe |just )?(?:$GET)|(?:do|does|would) (?:$PEOPLE) (?:also |even |still )?(?:want|need|like)(?: to (?:$GET))?|(?:what|how) (?:about|bout)|(?:does )?(?:anyone|anybody|everyone|you|u|yall)(?: guys)? (?:want|need|like|for)|(?:want|wanna)(?: to)?(?: (?:$GET))?|maybe(?: (?:we (?:should|could|can)))?(?: (?:$GET)\\b)?|thoughts on|is .* (?:ok|okay|fine|good)$)\\b")
-private val request = Regex("^(?:.*\\b)?(?:need|want|get|grab|buy|pick ?up|bring|order|forget|add|lets do|lets have|craving|id like|id love)(?: (?:to|the|some) (?=(?:$GET)\\b))?(?: (?:$GET)\\b)?(?: (?:me|us|him|her|them|everyone)\\b)?")
-private val elsewhere = Regex("\\b(?:need|want|going|have) to (?!(?:$GET|restock)\\b)|\\b(?:last (?:night|week|time)|yesterday)\\b|^same (?:for|with|goes|as)\\b")
+private val request = Regex("^(?:.*\\b)?(?:needs?|wants?|get|grab|buy|pick ?up|bring|order|forget|add|lets do|lets have|craving|id like|id love)\\b(?: (?:to|the|some) (?=(?:$GET)\\b))?(?: (?:$GET)\\b)?(?: (?:me|us|him|her|them|everyone)\\b)?")
+private const val SOON = "(?: (?:too|also|asap|now|please|pls|badly|urgently|soon|again|already|tonight|today|tomorrow|(?:for|by|at|before) .*))*$"
+/** "chicken is needed" and "chicken has to be bought": what is needed comes first. */
+private val isNeeded = Regex("^(?:(?:is|are) (?=.*\\b(?:needed|required|necessary)\\b))?(.+?)(?: (?:(?:is|are|will be|still|also|really|badly|urgently|definitely|def|much|very)\\b ?)*(?:needed|required|necessary|a must|a necessity|a must have|what (?:we|i) need)| (?:(?:needs?|has|have|got) to|should|must|gotta) (?:also |really )?(?:be|get) (?:bought|gotten|picked up|ordered|restocked|replaced|added))$SOON")
+/** "milk is gone" and "we're missing milk". Only for products: "the party is over" and "sam is missing" are talk. */
+private val hasRunOut = Regex("^(?!my .*missing)(.+?) (?:(?:is|are|has|have|just|already|completely|totally|basically) )*(?:(?:all |almost |nearly |about )?(?:ran out|run out|running (?:low|out)|low|finished|gone|empty|used up|missing)|(?:all|almost|nearly|about|completely) out)$SOON")
+private val couldUse = Regex("^(?:(?:we|i|were|we are|im) )?(?:(?:really|still|also) )?(?:must have|could (?:really |also )?use|missing) (?!been\\b)(.+)$")
+private val putOn = Regex("^(?:(?:can|could) (?:you|u|someone) )?(?:please |pls )?put (?=.* on (?:the|our|this|my) (?:shopping |grocery )?list\\b)")
+/** Needed, but not from a store. */
+private val noProduct = Regex("^(?:(?:a|an|the|some|any|more|your|my|our|much|lots of|little|bit of) )*(?:help|hand|break|nap|space|patience|advice|answers?|reply|replies|confirmation|payment|address|luck|work|effort|changes?|info|update|vacation|holiday|love|hugs?|quiet|silence|volunteers?|id|password)$")
+private val elsewhere = Regex("\\b(?:need|want|going|have) to (?!(?:$GET|restock)\\b)|\\b(?:last (?:night|week|time)|yesterday)\\b|^same (?:for|with|goes|as)\\b|^i needed\\b|\\bmissing (?:you|u|out)\\b")
 /** Names no product: "something to drink". */
 private val vague = Regex("^(?:something|anything|stuff|things?|everything|nothing|it|that|this|them|those|these|one|ones|some|more|food|snacks? ideas?|what|both|either|all|other(?:s| stuff| things)?|to (?:eat|drink|go|snack))\\b(?! (?:bagels?|bars?|seasoning))")
 private val lead = Regex("^(?:(?:and|so|also|but|oh|ooh|btw|please|pls|lol|haha|then|just|maybe|like|or|plus|even|definitely|babe|guys|dude|some|more|a few|a couple(?: of)?|a lot of|lots of|any|the|a|an|another|extra(?= (?:chips|ice|cups|napkins))|actually|with|for) )+")
-private val tail = Regex("(?: (?:please|pls|plz|too|also|as well|lol|haha+|instead|then|maybe|tho|though|btw|tonight|tomorrow|today|now|again|right|left|yall|guys|babe|if (?:you|they|u|theres|there|we|possible|its|theyre).*|for (?:me|us|you|everyone|tonight|tomorrow|today|sure|later|now|the (?:party|night|weekend|trip|table))|(?:would|will|could) be (?:\\w+ ?){1,3}|sounds? (?:\\w+ ?){1,2}|(?:is|are) (?:good|great|fine|ok|okay|perfect|nice)|(?:when|while|on) (?:you|ur|your|the way|we).*|when.*))+$")
+private val tail = Regex("(?: (?:please|pls|plz|too|also|as well|lol|haha+|instead|then|maybe|tho|though|btw|tonight|tomorrow|today|now|again|right|left|yall|guys|babe|if (?:you|they|u|theres|there|we|possible|its|theyre).*|(?:on|to|onto) (?:the|our|this|my) (?:shopping |grocery )?list|for (?:me|us|you|everyone|breakfast|lunch|dinner|tonight|tomorrow|today|sure|later|now|the (?:party|night|weekend|trip|table))|(?:would|will|could) be (?:\\w+ ?){1,3}|sounds? (?:\\w+ ?){1,2}|(?:is|are) (?:good|great|fine|ok|okay|perfect|nice)|(?:when|while|on) (?:you|ur|your|the way|we).*|when.*))+$")
 private val flavours = Regex("\\bsalt and (?:vinegar|pepper)\\b|\\bblack and white\\b|\\b(?:sour cream|cream) and\\b|\\bfish and chips\\b|\\bhead and shoulders\\b")
 private val yesFace = Regex("[\\x{1F44D}\\x{2764}\\x{1F60D}\\x{1F64C}\\x{1F44C}\\x{1F4AF}\\x{1F525}\\x{1F60B}\\x{1F924}\\x{2705}\\x{1F970}\\x{1F389}\\x{1F929}]")
 private val noFace = Regex("[\\x{1F44E}\\x{1F922}\\x{1F92E}\\x{274C}\\x{1F645}]")
@@ -261,6 +270,21 @@ internal fun readChat(chat: List<Said>): Reading {
             if (Regex("['’]s\\W*$").containsMatchIn(match.value) && productAt(said) == null) continue
             said = said.replace(aside, "").ifEmpty { said }
             if (said.isEmpty()) continue
+            said = said.replace(putOn, "add ")
+            val lacking = isNeeded.find(said) ?: (hasRunOut.find(said) ?: couldUse.find(said))?.takeIf { productAt(it.groupValues[1]) != null }
+            if (lacking != null) {
+                if (against.containsMatchIn(said)) {
+                    mentioned(said).forEach { it.stand = Stand.Refused }
+                    continue
+                }
+                val what = lacking.groupValues[1]
+                // "is chicken needed?" waits for a yes, like any other question.
+                if (asking) ideas.forEach { it.current = false }
+                if (!notThings.containsMatchIn(what) && !noProduct.matches(what)) {
+                    things(what, asking, true).map { note(line, it, asking) }.let { if (it.isNotEmpty()) recent = it }
+                }
+                continue
+            }
             val calling = call.find(said)
             val offering = if (asking) offer.find(said) else null
             if (calling != null || offering != null) {
