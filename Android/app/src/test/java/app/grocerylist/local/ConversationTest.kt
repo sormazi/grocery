@@ -239,6 +239,34 @@ class ConversationTest {
         screen.onNodeWithText("fold up").assertIsDisplayed()
     }
 
+    @Test fun aMessageWithACommaIsOneMessage() {
+        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "me too", "u1" to "sounds good")
+        val box = screen.onNode(hasSetTextAction())
+        for (text in listOf("OK, see you at 8", "chips, salsa, ice")) {
+            box.performTextInput(text)
+            box.performImeAction()
+            until { !app.inventoryBusy && app.items.any { it.name == text.lowercase() } }
+        }
+        settle()
+        assertEquals(6, app.items.size)
+        screen.onNodeWithContentDescription("you: ok, see you at 8").assertIsDisplayed()
+        // What it asks for is still three things.
+        assertEquals(setOf("chips", "salsa", "ice"), app.chatPicks.map { it.name }.toSet())
+        act { makeList(chatPicks) }
+        settle()
+        assertEquals(9, app.items.size)
+        folded.assertContentDescriptionContains("3 to get", substring = true)
+    }
+
+    /** In a plain list a comma still separates items, also in a shared one. */
+    @Test fun aPlainListStillSplits() {
+        start("u2" to "milk", "u1" to "eggs")
+        val box = screen.onNode(hasSetTextAction())
+        box.performTextInput("chips, salsa, ice")
+        box.performImeAction()
+        until { !app.inventoryBusy && app.items.size == 5 }
+    }
+
     /** A message that puts something on the list used to stay below the edge of a long chat. */
     @Test fun yourMessageShowsInALongChat() {
         val talk = (1..14).flatMap { listOf("u1" to "where are you now $it?", "u2" to "on my way") }

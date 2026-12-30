@@ -716,7 +716,9 @@ class GroceryActivity : ComponentActivity() {
             formattedItems(text) != null -> "formatted"
             else -> "typed"
         }
-        addNames(splitItems(text, spoken), source)
+        // A comma in a message is only a comma. What it asks for is read from the whole of it.
+        val talking = household.house != null && chat.isConversation(items)
+        addNames(if (talking && formattedItems(text) == null) text.lines().map { it.trim().lowercase() }.filter(String::isNotEmpty) else splitItems(text, spoken), source)
     }
 
     private fun addNames(names: List<String>, source: String) {
