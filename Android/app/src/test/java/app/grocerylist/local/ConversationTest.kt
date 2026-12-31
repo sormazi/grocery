@@ -234,9 +234,11 @@ class ConversationTest {
         assertEquals(listOf("birthday candles for mum"), namedIn("birthday candles for mum"))
         assertEquals(listOf("hot dogs"), namedIn("hot dogs"))
         assertEquals(listOf("milk", "eggs"), namedIn("get milk and eggs on the way"))
+        for (name in listOf("zorblax", "rice", "zorbo flakes")) assertEquals(listOf(name), namedIn("we need $name"))
+        for (name in listOf("first aid kit", "cooking oil")) assertEquals(listOf(name), namedIn(name))
         // Only talk, so the window has nothing to put on the list.
         for (text in listOf("Leaving in 10 mins, see you soon!", "leaving in 10 mins", "where are you?", "on my way", "movie at 8?", "meeting moved to 3pm", "flight lands at 9:40",
-            "omw, be there in 5", "traffic is terrible, running late", "sounds good", "it's mir-ium", "no it's perfect", "did you feed the dog?", "see you at the bar", "dog is sick", "remind me later")) {
+            "omw, be there in 5", "traffic is terrible, running late", "sounds good", "it's mir-ium", "no it's perfect", "did you feed the dog?", "see you at the bar", "dog is sick", "remind me later", "we need help", "don't get lost", "want to come over", "bring a friend")) {
             assertEquals(text, emptyList<String>(), namedIn(text))
         }
     }

@@ -114,6 +114,7 @@ private class Idea(var name: String, val by: String?, var stand: Stand, val miss
 internal fun chatPicks(chat: List<Said>): List<ChatPick> = readChat(chat).picks
 
 private val us = setOf("i", "me", "you", "we", "us")
+private val needed = Regex("\\b(?:need|want|get|buy|grab|bring|out of)(?: (?:some|more|a|an|the))* ([^ ]+(?: [^ ]+)?)$")
 private val clock = Regex("\\b(?:\\d{1,2}:\\d\\d|\\d+ ?(?:am|pm|mins?|minutes?|hrs?|hours?|days?|weeks?))\\b")
 
 /**
@@ -127,7 +128,14 @@ internal fun namedIn(text: String): List<String> =
     }.ifEmpty {
         // "only if there's chips" ends in it.
         val words = normalized(text).trimEnd('?', '!', '.', ' ').split(" ")
-        val talk = isMessage(text) || clock.containsMatchIn(normalized(text)) || nameWords(normalized(text)).let { all -> all.isEmpty() || all[0] in chatter || isTalkWord(all[0]) || all.any(us::contains) }
+        // "we need zorblax" is about zorblax, whatever that is.
+        needed.find(words.joinToString(" "))?.groupValues?.get(1)?.takeIf { name ->
+            !noProduct.matches(name) && !clock.containsMatchIn(name) && name.split(" ").none { it in chatter || isTalkWord(it) || isCommonWord(it) }
+        }?.let { return@ifEmpty listOf(it) }
+        // "first aid kit" and "cooking oil" are names, whatever their words look like.
+        val name = words.joinToString(" ")
+        val short = words.size < 4 && !isMessage(text) && (productAt(name) == 0 || words.size == 2 && namesAProduct(name))
+        val talk = !short && !isJustAProduct(name) && (isMessage(text) || clock.containsMatchIn(normalized(text)) || nameWords(normalized(text)).let { all -> all.isEmpty() || all[0] in chatter || isTalkWord(all[0]) || all.any(us::contains) })
         listOfNotNull(if (talk) words.indices.map { words.drop(it).joinToString(" ") }.firstOrNull { isJustAProduct(it) && it.substringBefore(" ") !in chatter } else normalized(text))
     }
 
