@@ -206,12 +206,13 @@ internal fun Conversation(
     canEdit: (ChatMessage) -> Boolean,
     canDelete: (ChatMessage) -> Boolean,
     modifier: Modifier = Modifier,
-    now: Long? = null,
+    clock: () -> Long = System::currentTimeMillis,
     zone: ZoneId = ZoneId.systemDefault(),
     place: @Composable (String) -> Int? = { null }
 ) {
     // Messages arrive oldest first; reverseLayout expects newest first at index 0.
-    val currentNow = now ?: remember { System.currentTimeMillis() }
+    // Read again for every new message. One time kept for as long as the chat is open would hide the time of what comes later.
+    val currentNow = remember(messages) { clock() }
     val dayList = remember(messages, currentNow, zone) { days(messages, currentNow, zone) }
     val byId = remember(messages) { messages.associateBy(ChatMessage::id) }
     val seenSeq = remember(byId, seenId) { seenId?.let { byId[it]?.seq } }
