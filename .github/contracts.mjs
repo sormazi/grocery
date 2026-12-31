@@ -93,13 +93,13 @@ if (eventName === 'pull_request') {
 
 const fingerprintSources = [
   ['invites/worker.mjs', text => {
-    const single = text.match(/const\s+fingerprint\s*=\s*['"]([^'"]+)['"]/)
-    return hex64(single ? single[1] : text)
+    const value = text.match(/const\s+fingerprints?\s*=\s*(\[[\s\S]*?\]|['"][^'"]+['"])/)
+    return hex64(value ? value[1] : '')
   }],
   ['relay/wrangler.jsonc', wranglerFingerprints],
   ['stores/wrangler.jsonc', wranglerFingerprints],
   ['supabase/functions/gmail/gmail.mjs', text => {
-    const apps = text.match(/export\s+const\s+APPS\s*=\s*\[([\s\S]*?)\]/)
+    const apps = text.match(/export\s+const\s+APPS\s*=\s*(\[[\s\S]*?\]|['"][^'"]+['"])/)
     return hex64(apps ? apps[1] : '')
   }]
 ]

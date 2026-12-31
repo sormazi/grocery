@@ -4,14 +4,35 @@ import font from './font.mjs'
 import { codePage, listPage } from './page.mjs'
 import { policyPage } from './policy.mjs'
 
+const HEX = /^[0-9a-f]{64}$/i
+function fingerprintList(value) {
+  let items
+  if (Array.isArray(value)) items = value
+  else if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text) return []
+    if (text.startsWith('[')) {
+      try { items = JSON.parse(text) } catch { return [] }
+    } else if (text.includes(',')) items = text.split(',').map(part => part.trim())
+    else items = [text]
+  } else return []
+  if (!Array.isArray(items) || !items.length) return []
+  if (!items.every(item => typeof item === 'string' && HEX.test(item))) return []
+  return items.map(item => item.toLowerCase())
+}
+
 // Only publish the fingerprint of the existing pilot APK. Add the Play signer at release.
+// One plain SHA-256 hex value or a list of them; today's setting stays one plain value.
 const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
-  .toUpperCase().match(/../g).join(':')
-const android = [{
-  relation: ['delegate_permission/common.handle_all_urls'],
-  target: { namespace: 'android_app', package_name: 'app.grocerylist.local',
-            sha256_cert_fingerprints: [fingerprint] }
-}]
+export function assetLinks(value = fingerprint) {
+  const list = fingerprintList(value)
+  return [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'app.grocerylist.local',
+              sha256_cert_fingerprints: list.map(hex => hex.toUpperCase().match(/../g).join(':')) }
+  }]
+}
+const android = assetLinks()
 const headers = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',

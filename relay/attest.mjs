@@ -12,6 +12,25 @@ const roots = new Set([
 ]);
 function requireValid(ok) { if (!ok) throw Error('invalid attestation'); }
 
+const HEX = /^[0-9a-f]{64}$/i;
+
+/** One SHA-256 fingerprint as plain hex, or a list of them. Any broken entry makes the whole list empty. */
+export function fingerprints(value) {
+  let items;
+  if (Array.isArray(value)) items = value;
+  else if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return [];
+    if (text.startsWith('[')) {
+      try { items = JSON.parse(text); } catch { return []; }
+    } else if (text.includes(',')) items = text.split(',').map(part => part.trim());
+    else items = [text];
+  } else return [];
+  if (!Array.isArray(items) || !items.length) return [];
+  if (!items.every(item => typeof item === 'string' && HEX.test(item))) return [];
+  return items.map(item => item.toLowerCase());
+}
+
 // Read only the signed Android key description, after X.509 verification.
 function fields(bytes) {
   const result = [];
@@ -48,7 +67,8 @@ function description(cert) {
 }
 
 export async function attestedKey(header, signer, trusted = roots) {
-  requireValid(header.length <= 24000 && /^[0-9a-f]{64}$/.test(signer));
+  const signers = fingerprints(signer);
+  requireValid(header.length <= 24000 && signers.length > 0);
   const parts = header.split(',');
   requireValid(parts.length >= 2 && parts.length <= 7);
   const chain = parts.map(s => new X509Certificate(Buffer.from(s,'base64')));
@@ -66,7 +86,7 @@ export async function attestedKey(header, signer, trusted = roots) {
   const app = children(software).find(n => n.tag === 709);
   const [packages, digests] = sequence(children(app)[0].data);
   requireValid(children(packages).length === 1 && children(children(packages)[0])[0].data.toString() === 'app.grocerylist.local');
-  requireValid(children(digests).length === 1 && children(digests)[0].data.toString('hex') === signer);
+  requireValid(children(digests).length === 1 && signers.includes(children(digests)[0].data.toString('hex')));
   // Workers throw on redirect:'error'. With 'manual' a redirect is not ok, so it still fails.
   const response = await fetch('https://android.googleapis.com/attestation/status',
     { redirect:'manual', signal:AbortSignal.timeout(4000), cf:{cacheEverything:true,cacheTtl:1800} });
