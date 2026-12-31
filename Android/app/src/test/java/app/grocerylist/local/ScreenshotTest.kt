@@ -1,0 +1,220 @@
+package app.grocerylist.local
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
+
+/**
+ * Screenshots of the main screens at 320 dp, with normal text and 1.5x text, in every theme the app has.
+ *
+ * Roborazzi draws with Robolectric on the machine that runs it, so a picture from a Mac is not the same as one
+ * from GitHub. The tests only run in the screenshots workflow on GitHub Actions, never on a laptop. Reference
+ * images live in app/src/test/screenshots. Record the first set on GitHub after PR 61 (shared lists) is on main,
+ * then let Avi approve them before they are committed.
+ *
+ * The app has one theme: the black one in GroceryScreen.kt. Add another name here when a theme is added, and
+ * every screen is captured in it too.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w320dp-h640dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val screen = createEmptyComposeRule()
+    private var controller: ActivityController<GroceryActivity>? = null
+    private val app get() = controller!!.get()
+    private val context get() = Fixture.context
+    private val house get() = context.getSharedPreferences("house", 0)
+    private val ui get() = context.getSharedPreferences("grocery_ui", 0)
+    private val themes = listOf("black")
+    private val shared = "shared-u1-l1.db"
+    private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
+    private var sharingServer: SharingServer? = null
+
+    /** The factory keeps the first Application of the process, which belongs to another test. */
+    @Before fun freshFactory() {
+        val type = ViewModelProvider.AndroidViewModelFactory::class.java
+        val field = type.declaredFields.single { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == type }
+        field.isAccessible = true
+        field.set(null, null)
+        Fixture.offline()
+        Fixture.reset()
+        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
+            context.getSharedPreferences(it, 0).edit().clear().commit()
+        }
+        ui.edit().onboarded().commit()
+        context.getSharedPreferences("GroceryActivity", 0).edit()
+            .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+        sharingServer = Sharing.server
+        Sharing.server = object : SharingServer {
+            override fun call(function: String, body: JSONObject) = Unit
+        }
+    }
+
+    @After fun clean() {
+        controller?.run { pause().stop().destroy() }
+        Memory.queue.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+        Sharing.server = sharingServer
+        Fixture.reset()
+        Fixture.online()
+        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
+            context.getSharedPreferences(it, 0).edit().clear().commit()
+        }
+    }
+
+    private fun row(seq: Int, actor: String, op: JSONObject) =
+        JSONObject().put("seq", seq).put("actor", actor).put("payload", op)
+
+    private fun add(item: Item) = listOperation(listOf(Change(item, "add", "typed")))
+
+    /** A shared list with two members, three open items and one checked item, so the real list is drawn. */
+    private fun seedSharedList() {
+        val milk = Item("milk", id = "i-milk")
+        val bread = Item("bread", id = "i-bread")
+        val eggs = Item("eggs", id = "i-eggs")
+        val tea = Item("tea", id = "i-tea")
+        val changes = JSONArray()
+            .put(row(1, "u1", add(milk)))
+            .put(row(2, "u2", add(bread)))
+            .put(row(3, "u2", add(eggs)))
+            .put(row(4, "u1", add(tea)))
+            .put(row(5, "u1", listOperation(listOf(Change(tea.copy(done = true), "check", "manual")))))
+        Memory(context, shared).use { it.writableDatabase.receive(changes) }
+        house.edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+            .putString("names", """{"u1":"maya","u2":"sam"}""")
+            .putString("lists", """[{"id":"l1","name":"friday shop","temporary":false,"owner":"u1"}]""").commit()
+    }
+
+    private fun launch(intent: Intent? = null) {
+        controller = if (intent == null) Robolectric.buildActivity(GroceryActivity::class.java)
+        else Robolectric.buildActivity(GroceryActivity::class.java, intent)
+        controller!!.setup()
+        screen.waitUntil(20_000) {
+            Memory.queue.submit {}.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            screen.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.waitForIdle()
+    }
+
+    private fun settle() {
+        repeat(3) {
+            Memory.queue.submit {}.get()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            screen.waitForIdle()
+        }
+    }
+
+    private fun until(done: () -> Boolean) = screen.waitUntil(20_000) {
+        Memory.queue.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+        done()
+    }
+
+    /** Make an invite screen draw without a server, for its picture only. */
+    private fun forceConfigured(household: Household) {
+        val apiField = Household::class.java.getDeclaredField("api").apply { isAccessible = true }
+        val api = apiField.get(household)
+        val configured = api.javaClass.getDeclaredField("configured").apply { isAccessible = true }
+        configured.setBoolean(api, true)
+    }
+
+    /** Draws one screen at one text size in one theme and captures it. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shot(ground: String, text: String, scale: Float) {
+        // Screenshots are recorded and compared on GitHub's Linux machine only.
+        assumeTrue("Screenshots run in the screenshots workflow on GitHub Actions only",
+            System.getenv("GITHUB_ACTIONS") == "true" && System.getenv("GROCERY_SCREENSHOTS") == "1")
+        RuntimeEnvironment.setFontScale(scale)
+        for (theme in themes) {
+            when (ground) {
+                "list" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    app.runOnUiThread { app.household.members = listOf("u1" to "maya", "u2" to "sam") }
+                    screen.onNodeWithText("milk").assertIsDisplayed()
+                }
+                "item-window" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    screen.onNodeWithText("milk").performClick()
+                    screen.onNodeWithText("edit item").assertIsDisplayed()
+                }
+                "share" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    screen.onNodeWithText("settings").performClick()
+                    screen.onNodeWithText("> help grocery improve · off").performClick()
+                    screen.onNodeWithText("help grocery get better?").assertIsDisplayed()
+                }
+                "invite" -> {
+                    seedSharedList()
+                    launch(Intent(Intent.ACTION_VIEW, Uri.parse("$INVITE_URL$inviteCode")))
+                    forceConfigured(app.household)
+                    app.runOnUiThread {
+                        app.household.card = InviteCard("friday party", "maya", 3, 4, null)
+                        app.household.cardState = InviteState.Ready
+                    }
+                    screen.waitForIdle()
+                    screen.onNodeWithText("invited you to", substring = true).assertIsDisplayed()
+                }
+                "settings" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    screen.onNodeWithText("settings").performClick()
+                    screen.onNodeWithText("> account").assertIsDisplayed()
+                }
+                else -> error("unknown screen $ground")
+            }
+            settle()
+            captureScreenRoboImage("$theme/$ground-320dp-$text.png")
+            controller?.run { pause().stop().destroy() }
+            controller = null
+            Memory.queue.submit {}.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            Fixture.reset()
+            listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
+                context.getSharedPreferences(it, 0).edit().clear().commit()
+            }
+            ui.edit().onboarded().commit()
+            context.getSharedPreferences("GroceryActivity", 0).edit()
+                .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+        }
+    }
+
+    @Test fun listNormal() = shot("list", "normal", 1f)
+    @Test fun listLarge() = shot("list", "1.5x", 1.5f)
+    @Test fun itemWindowNormal() = shot("item-window", "normal", 1f)
+    @Test fun itemWindowLarge() = shot("item-window", "1.5x", 1.5f)
+    @Test fun shareNormal() = shot("share", "normal", 1f)
+    @Test fun shareLarge() = shot("share", "1.5x", 1.5f)
+    @Test fun inviteNormal() = shot("invite", "normal", 1f)
+    @Test fun inviteLarge() = shot("invite", "1.5x", 1.5f)
+    @Test fun settingsNormal() = shot("settings", "normal", 1f)
+    @Test fun settingsLarge() = shot("settings", "1.5x", 1.5f)
+}
