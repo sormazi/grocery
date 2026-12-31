@@ -35,9 +35,24 @@ internal fun SQLiteDatabase.cursor() = rawQuery("SELECT coalesce(max(seq),0) FRO
     it.getLong(0)
 }
 
-internal fun SQLiteDatabase.pending() = rawQuery(
-    "SELECT payload FROM journal WHERE seq IS NULL ORDER BY rowid LIMIT 50",null
-).use { rows -> JSONArray().apply { while (rows.moveToNext()) put(JSONObject(rows.getString(0))) } }
+/** The most one request carries: 50 changes, as the server allows, and no more than a slow connection can finish in time. */
+private const val BATCH = 50
+private const val BATCH_LETTERS = 1_000_000
+
+/** Changes that still have to be sent, in order, in requests of a good size. Held ones are left out. */
+internal fun SQLiteDatabase.batches(): List<JSONArray> = rawQuery(
+    "SELECT payload FROM journal WHERE seq IS NULL AND held=0 ORDER BY rowid",null
+).use { rows -> buildList {
+    var letters = 0
+    while (rows.moveToNext()) {
+        val payload = rows.getString(0)
+        letters += payload.length
+        if (isEmpty() || last().length() == BATCH || letters > BATCH_LETTERS) { add(JSONArray()); letters = payload.length }
+        last().put(JSONObject(payload))
+    }
+} }
+
+internal fun SQLiteDatabase.pending() = batches().firstOrNull() ?: JSONArray()
 
 // Only replay after another phone has committed. Pending local changes follow server order.
 internal fun SQLiteDatabase.receive(changes: JSONArray): Boolean {
@@ -46,8 +61,8 @@ internal fun SQLiteDatabase.receive(changes: JSONArray): Boolean {
         val payload = row.getJSONObject("payload")
         val id = payload.getString("id")
         if (rawQuery("SELECT 1 FROM journal WHERE op=?",arrayOf(id)).use { !it.moveToFirst() }) remote = true
-        execSQL("INSERT OR REPLACE INTO journal(op,seq,actor,payload) VALUES(?,?,?,?)",
-            arrayOf<Any>(id,row.getLong("seq"),row.getString("actor"),payload.toString()))
+        execSQL("INSERT OR REPLACE INTO journal(op,seq,actor,payload,at) VALUES(?,?,?,?,?)",
+            arrayOf<Any?>(id,row.getLong("seq"),row.getString("actor"),payload.toString(),row.optLong("at").takeIf { it>0 }))
     }
     if (!remote) return false
     rebuild()
@@ -138,7 +153,8 @@ internal fun SQLiteDatabase.preview(file:String,data:JSONObject):PersonalImportP
 }
 
 internal data class Sale(val row:String,val name:String,val time:Long,val trip:String,val stock:String)
-private data class Bought(val item:Item,val before:Stock?,val after:Stock,val actor:String?,val copied:Boolean)
+/** [after] is null for a message, which is no use at home. */
+private data class Bought(val item:Item,val before:Stock?,val after:Stock?,val actor:String?,val copied:Boolean)
 
 internal class HouseholdState {
     val list = mutableListOf<Item>()
@@ -151,6 +167,8 @@ internal class HouseholdState {
     val copiedSales = mutableSetOf<String>()
     private val bought = mutableMapOf<String,List<Bought>>()
     private val seen = mutableSetOf<String>()
+    /** Messages. An older app can buy one, and it stays out of home and of what was bought. */
+    private val said = mutableSetOf<String>()
     /** Where each item belongs: the newest change first, and within it the order it was written. grocery_items sorts the same way. */
     private val places = mutableMapOf<String,Int>()
     private val aliases = mutableMapOf<String,String>()
@@ -177,7 +195,9 @@ internal class HouseholdState {
                     val key = row.getString("id")
                     val name = normalized(row.getString("name"))
                     val index = list.indexOfFirst { it.id == key }
-                    when (row.optString("action","add")) {
+                    val action = row.optString("action","add")
+                    if (action == "add" && row.optBoolean("say")) said.add(key)
+                    when (action) {
                         "add" -> if (seen.add(key) && (op.getString("kind") != "import" ||
                             (list+additions).none { normalized(it.name)==name })) additions.add(Item(name,row.optBoolean("done"),key))
                         "delete","undo" -> if (index>=0) list.removeAt(index)
@@ -207,6 +227,7 @@ internal class HouseholdState {
                     val index = list.indexOfFirst { it.id == row.getString("id") && it.done }
                     if (index<0) continue
                     val item = list.removeAt(index)
+                    if (item.id in said) { batch.add(Bought(item,null,null,actor,false)); continue }
                     val name = productName(item.name)
                     val prior = stock.values.of(item.name)
                     val updated = prior?.copy(level="have") ?: Stock(item.id,name,roomFor(name,learned),"have")
@@ -227,7 +248,7 @@ internal class HouseholdState {
                     val place = places[change.item.id] ?: 1
                     val below = list.indexOfFirst { (places[it.id] ?: 1) > place }
                     list.add(if (below<0) list.size else below,change.item)
-                    val key = change.after.id
+                    val key = change.after?.id ?: continue
                     sales.remove(trip + ":" + key)
                     if (stock[key] === change.after) {
                         if (change.before == null) stock.remove(key) else stock[key]=change.before

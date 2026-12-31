@@ -79,6 +79,6 @@ internal fun splitItems(text: String, spoken: Boolean): List<String> {
         Regex("(^|[,\\s])next(?=[,\\s.!?]|$)", RegexOption.IGNORE_CASE), "$1,"
     ) else text
     return normalized.split(',', '\n').map {
-        it.trim().let { name -> if (spoken) name.trimEnd('.', '!', '?').trimEnd() else name }.lowercase()
+        it.withoutControls(keep = "\t").trim().let { name -> if (spoken) name.trimEnd('.', '!', '?').trimEnd() else name }.lowercase()
     }.filter(String::isNotEmpty)
 }
