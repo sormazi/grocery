@@ -144,11 +144,14 @@ internal fun SQLiteDatabase.record(op: JSONObject, held: Boolean = false) {
     beginTransaction()
     try {
         enqueue(op)
-        if (held) execSQL("UPDATE journal SET held=1 WHERE op=? AND seq IS NULL", arrayOf(op.getString("id")))
+        if (held) hold(op.getString("id"))
         rebuild()
         setTransactionSuccessful()
     } finally { endTransaction() }
 }
+
+/** Keeps a change here that was saved just now. */
+internal fun SQLiteDatabase.hold(op: String) = execSQL("UPDATE journal SET held=1 WHERE op=? AND seq IS NULL", arrayOf(op))
 
 /** Lets held changes go out with the next sync. True when there were any. */
 internal fun SQLiteDatabase.release(): Boolean {
