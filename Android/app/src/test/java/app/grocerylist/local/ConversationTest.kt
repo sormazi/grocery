@@ -284,38 +284,57 @@ class ConversationTest {
     }
 
     @Test fun aTapOnAWordPutsItOnAndTakesItOff() {
-        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "we had red wine and takis last time")
-        val line = "maya: we had red wine and takis last time"
+        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "we had red wine and zorblax last time")
+        val line = "maya: we had red wine and zorblax last time"
         tap(line, "wine")
         assertEquals(listOf("red wine"), onPaper)
-        tap(line, "takis")
-        assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+        // It may be no product at all, so the message asks first.
+        tap(line, "zorblax")
+        assertEquals(listOf("red wine"), onPaper)
+        screen.onNodeWithText("> put on the list: zorblax").performClick()
+        until { !app.inventoryBusy && onPaper.size == 2 }
+        settle()
+        assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
         picture("tapped")
         // On, off and on again: a list takes each id only once.
         repeat(2) {
             tap(line, "red")
-            assertEquals(listOf("takis"), onPaper)
+            assertEquals(listOf("zorblax"), onPaper)
             tap(line, "wine")
-            assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+            assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
         }
         tap(line, "red")
-        screen.onNodeWithContentDescription(line).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "takis on the list"))
+        screen.onNodeWithContentDescription(line).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "zorblax on the list"))
         act { undo() }
         settle()
-        assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+        assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
         // The message is still there, and another word opens it.
         screen.onAllNodesWithText("message").assertCountEquals(1)
-        assertEquals(setOf("red wine", "takis"), Memory(app, shared).use { it.readableDatabase.listItems() }.map { it.name }.filter { it.length < 12 && "?" !in it }.toSet())
+        assertEquals(setOf("red wine", "zorblax"), Memory(app, shared).use { it.readableDatabase.listItems() }.map { it.name }.filter { it.length < 12 && "?" !in it }.toSet())
         tap(line, "last")
         screen.onNodeWithText("> delete").assertIsDisplayed()
+    }
+
+    @Test fun aRenamedThingIsNotPutOnTwice() {
+        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "we should have chips there")
+        val line = "maya: we should have chips there"
+        tap(line, "chips")
+        act { edit(items.first { it.name == "chips" }, "tortilla chips") }
+        settle()
+        val node = app.items.first { it.name == "we should have chips there" }.id
+        act { putOn("chips", node) }
+        assertEquals(listOf("tortilla chips"), onPaper)
+        assertEquals("tortilla chips is already on the list.", app.status)
     }
 
     @Test fun whatAWordIsAbout() {
         fun at(text: String, word: String) = wordAt(marked(text, emptyList(), false), text.indexOf(word))
         assertEquals(Word("red wine", false), at("bring red wine, and ice", "red"))
         assertEquals(Word("ice", false), at("bring red wine, and ice", "ice"))
-        assertEquals(Word("takis", false), at("takis or whatever", "takis"))
+        assertEquals(Word("zorblax", false, known = false), at("zorblax or whatever", "zorblax"))
         for (word in listOf("how", "about", "where", "see", "time", "message", "like")) assertNull(word, at("how about where you can see the time of each message like on whatsapp", word))
+        // Nothing goes on by itself for a word that is not a product we know.
+        for (text in listOf("the car broke down", "sam says it starts at 8", "grandma called", "way behind")) for (word in text.split(" ")) assertFalse(word, at(text, word)?.known ?: false)
         assertNull(at("see you at 8", "8"))
         assertNull(at("movie, wine", ","))
         assertNull(at("", "x"))

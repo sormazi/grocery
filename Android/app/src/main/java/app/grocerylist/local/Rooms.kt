@@ -502,7 +502,7 @@ internal fun productWith(words: List<String>, at: Int): String? = (minOf(LONGEST
         isJustAProduct(name) && ("and" !in name.split(" ") || oneWithAnd(name)) && name.split(" ").let { it.size == 1 || it.first() !in joining }
     }
 }
-private val joining = setOf("and", "or", "with", "some", "more", "the", "a", "an", "of", "for", "no")
+private val joining = setOf("and", "or", "with", "some", "more", "the", "a", "an", "of", "for", "no", "your", "my", "our", "their", "his", "her")
 /** Whether [word] is part of the language, and so not the name of something in a store: "how", but not "takis". */
 internal fun isCommonWord(word: String) = word in ordinary || stem(word) in ordinary
 

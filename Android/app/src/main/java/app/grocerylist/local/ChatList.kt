@@ -20,7 +20,6 @@ internal class ChatList(
     private val settled: Map<String, Int> = emptyMap(),
     /** What each line already gave, by product. A line can name more than went on the list. */
     private val taken: Set<Pair<String, String>> = emptySet(),
-    private val undone: Int = 0,
     /** What each item was called when it was added, by product. A tap on "i'll get this" holds however it is reworded. */
     private val keys: Map<String, String> = emptyMap(),
     /** Who last tapped "i'll get this" or took it back, by product. */
@@ -35,7 +34,7 @@ internal class ChatList(
     val exists get() = made.isNotEmpty()
 
     fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
-        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } }, undone,
+        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } },
         keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched)
 
     /** The product an item on the shopping list is, also after it was bought. */
@@ -111,7 +110,7 @@ internal class ChatList(
     }
 
     /** The list as it is right after a tap, before that is saved. */
-    fun tapped(item: Item, on: Boolean) = ChatList(made, bought, said, settled, taken, undone, keys,
+    fun tapped(item: Item, on: Boolean) = ChatList(made, bought, said, settled, taken, keys,
         taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched)
 
     /** What the chat agreed on that is not on the shopping list yet. */
@@ -130,7 +129,7 @@ internal class ChatList(
     }
 
     /** The list with [lines] just said on this phone, before they are saved. */
-    fun hearing(lines: List<Item>) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken, undone,
+    fun hearing(lines: List<Item>) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken,
         keys + lines.associate { it.id to productKey(it.name) }, taps, fetched)
 
     /**
@@ -147,13 +146,13 @@ internal class ChatList(
 
     /**
      * The changes that put [picks] on the list. Two phones that do this at the same moment give an item the same id, and
-     * a list takes each id once. After an undo the ids are new, and so they are for what is no longer in [items], so that
-     * it can be done again.
+     * a list takes each id once. Something that was on the list and no longer is in [items] gets the next id, so that it can
+     * be put back. Only this item counts for that: a phone may not have heard yet what happened to the others.
      */
     fun changes(picks: List<ChatPick>, list: String, items: List<Item>): List<Change> = picks.map { pick ->
         val here = items.mapTo(HashSet(), Item::id)
         val id = generateSequence(0) { it + 1 }.map { again ->
-            UUID.nameUUIDFromBytes("$list:${pick.lines.first()}:${productKey(pick.name)}:$undone${if (again == 0) "" else ":$again"}".toByteArray()).toString()
+            UUID.nameUUIDFromBytes("$list:${pick.lines.first()}:${productKey(pick.name)}:0${if (again == 0) "" else ":$again"}".toByteArray()).toString()
         }.first { it in here || it !in said && it !in made }
         Change(Item(normalized(pick.name), false, id), "add", "chat", from = pick.lines)
     }
@@ -174,7 +173,6 @@ internal fun SQLiteDatabase.chatList(): ChatList {
     val fetched = HashMap<String, Int>()
     /** What a trip settled about who gets what, so undoing it brings that back. */
     val before = HashMap<String, List<Triple<String, Int?, ChatList.Tap?>>>()
-    var undone = 0
     rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
         while (rows.moveToNext()) {
             val op = JSONObject(rows.getString(0))
@@ -192,7 +190,7 @@ internal fun SQLiteDatabase.chatList(): ChatList {
                         "edit" -> names[id] = row.getString("name")
                         // Versions from before this skip them.
                         "claim", "unclaim" -> taps[keys[id] ?: continue] = ChatList.Tap(rows.getString(1), row.getString("action") == "claim", said.size)
-                        "undo" -> if (made.remove(id) != null) { taken -= id; undone++ }
+                        "undo" -> if (made.remove(id) != null) taken -= id
                         "delete" -> if (id in made) settled[productKey(names[id] ?: continue)] = said.size
                     }
                 }
@@ -220,5 +218,5 @@ internal fun SQLiteDatabase.chatList(): ChatList {
             }
         }
     }
-    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), undone, keys, taps, fetched)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, taps, fetched)
 }

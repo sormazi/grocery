@@ -93,6 +93,7 @@ Never apply these mechanically.
 - In a conversation, what people agree on goes on the paper by itself, with one undo for the
   message and what it put there. A tap on a product in a message puts it on or takes it off.
   Other words, a long press and a screen reader open the message, where the same can be done.
+  A word we do not know is suggested there first, since it may be no thing to buy.
 - Only products we know are offered from a chat, or what someone says to buy. When it is
   wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
 - An offer names what it would add ("to buy: ice"), never only how many.

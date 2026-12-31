@@ -92,8 +92,8 @@ internal fun marked(text: String, names: List<String>, bought: Boolean): Annotat
 
 private const val ON_LIST = "on the list"
 
-/** A word of a message that someone tapped. [on] when it is on the list. */
-internal data class Word(val name: String, val on: Boolean)
+/** A word of a message that someone tapped. [on] when it is on the list, [known] when it is a product we know. */
+internal data class Word(val name: String, val on: Boolean, val known: Boolean = true)
 
 private val word = Regex("[\\p{L}\\p{N}\\p{M}'’%-]+")
 
@@ -113,7 +113,7 @@ internal fun wordAt(message: AnnotatedString, at: Int): Word? {
     if (index < 0) return null
     productWith(words.map { it.value.lowercase() }, index)?.let { return Word(it, false) }
     val alone = words[index].value.lowercase()
-    return Word(alone, false).takeIf { alone.length > 2 && alone.none(Char::isDigit) && '\'' !in alone && '’' !in alone && alone !in chatter && !isTalkWord(alone) && !isCommonWord(alone) }
+    return Word(alone, false, known = false).takeIf { alone.length > 2 && alone.none(Char::isDigit) && '\'' !in alone && '’' !in alone && alone !in chatter && !isTalkWord(alone) && !isCommonWord(alone) }
 }
 
 /** Where [name] is said in [text] as words of its own, so "ice" is not found in "nice". */

@@ -512,7 +512,9 @@ class GroceryActivity : ComponentActivity() {
     /** A tap on a word of a message puts it on the list. */
     internal fun putOn(name: String, line: String) {
         if (inventoryBusy) return
-        if (items.any { it.id in chat.made && !it.done && productKey(it.name) == productKey(name) }) say("$name is already on the list.")
+        // It can have another name by now: "chips" became "tortilla chips".
+        val there = items.firstOrNull { it.id in chat.made && !it.done && (productKey(it.name) == productKey(name) || chat.productOf(it.id) == productKey(name)) }
+        if (there != null) say("${there.name} is already on the list.")
         else makeList(listOf(ChatPick(name, listOf(line))))
     }
     /** A tap on a word that is on the list takes it off. The message stays. */

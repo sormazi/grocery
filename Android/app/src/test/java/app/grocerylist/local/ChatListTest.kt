@@ -75,6 +75,21 @@ class ChatListTest {
         assertEquals(listOf("chips", "wine", "ice"), shopping())
     }
 
+    /** One phone took "ice" off or back, the other hasn't heard, and both put "chips" on. */
+    @Test fun whatHappenedToOtherThingsMakesNoDouble() {
+        for (action in listOf("undo", "delete")) {
+            reset(); seq = 0
+            plan(); say("m", "sure")
+            val chips = chat.picks(items, "a").filter { it.name == "chips" }
+            arrives(listOperation(chat.changes(chat.picks(items, "a").filter { it.name == "ice" }, "list", items)), "a")
+            val late = listOperation(chat.changes(chips, "list", items))
+            change(row("ice"), action)
+            arrives(listOperation(chat.changes(chips, "list", items)), "a")
+            arrives(late, "m")
+            assertEquals(action, listOf("chips"), shopping())
+        }
+    }
+
     @Test fun undoingItOffersItAgain() {
         plan(); say("m", "sure"); make()
         arrives(listOperation(items.filter { it.id in chat.made }.map { Change(it, "undo", "manual") }), "a")

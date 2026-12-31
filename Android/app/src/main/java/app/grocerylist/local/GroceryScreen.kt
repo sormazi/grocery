@@ -264,6 +264,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val listInView = !setup && !tour && !home && !kitchen && !showStores && next == null
     LaunchedEffect(listInView, household.active, app.latest) { if (listInView) household.saw(app.latest) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The word that opened the message, when a tap on one did. */
+    var tappedWord by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(editId) { if (editId == null) tappedWord = null }
     var editName by rememberSaveable { mutableStateOf("") }
     /** The account page is open for signing in, so it closes once that worked. */
     var signingIn by rememberSaveable { mutableStateOf(false) }
@@ -435,7 +438,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         Conversation(messages, conversation, { id ->
                             app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name }
-                        }, { id, word -> if (word.on) app.takeOff(word.name, id) else app.putOn(word.name, id) }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
+                        }, { id, word ->
+                            // A word we don't know is only a suggestion in the message's window: "takis" and "broke" look the same from here.
+                            if (word.on) app.takeOff(word.name, id) else if (word.known) app.putOn(word.name, id)
+                            else app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name; tappedWord = word.name }
+                        }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
                         if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
@@ -619,8 +626,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Column {
                         if (theirs) Text(item.name)
                         else OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text(if (message) "message" else "item") })
-                        if (message && !item.done && app.chat.made.none { (id, from) -> item.id in from && (id in app.chat.bought || app.items.any { it.id == id }) }) {
-                            val names = remember(item.name) { namedIn(item.name) }
+                        if (message && !item.done && (tappedWord != null || app.chat.made.none { (id, from) -> item.id in from && (id in app.chat.bought || app.items.any { it.id == id }) })) {
+                            val names = remember(item.name, tappedWord) { tappedWord?.let(::listOf) ?: namedIn(item.name) }
                             // It says what goes on, since that can be less than what was said. A rewording is saved first.
                             TextButton(onClick = { app.makeList(names.map { ChatPick(it, listOf(item.id)) }); editId = null }, enabled = theirs || editName == item.name) {
                                 Text("> put on the list: ${names.joinToString()}")
