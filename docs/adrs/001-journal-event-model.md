@@ -18,7 +18,7 @@ A shared list is an ordered, append-only journal in `house_changes`. The server 
 - Cost grows with history. `grocery_items` took about 40 ms for 500 changes, 270 ms for 5,000 and 840 ms for 10,000 in PGlite on December 29, 2026. Live timing is `Unverified`. Snapshots will be needed.
 
 ## Known gaps
-- `journals.json` has five journals and none with `claim` or `unclaim`.
+- `journals.json` has 14 journals, and only one has `claim` and `unclaim`. None checks who holds an item (RFC 003).
 - An undone purchase puts each item back by when it was added, below anything newer. App versions before this rule put it back at its old row number, so their order can differ until they update.
 
 ## Changing it takes
