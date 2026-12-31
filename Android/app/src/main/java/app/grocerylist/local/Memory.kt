@@ -3,6 +3,8 @@ package app.grocerylist.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.Executors
 
 internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
@@ -59,7 +61,8 @@ internal class Memory(private val context: Context, private val file:String = ac
     }
 
     /** From what was bought in this list. Purchases copied in from a personal list don't count. */
-    fun suggestions(open: Set<String>, now: Long, started: Long, elsewhere: Set<String> = readableDatabase.copied().sales): List<Nudge> {
+    fun suggestions(open: Set<String>, now: Long, started: Long, elsewhere: Set<String> = readableDatabase.copied().sales,
+                    usual: Usual = Usual.of(context)): List<Nudge> {
         val history = mutableMapOf<String, Pattern>()
         val listed = open.mapTo(HashSet(), ::productKey)
         val home = readableDatabase.inventory().withoutChat().map(Stock::name).filterNot { productKey(it) in listed }.toSet()
@@ -80,12 +83,29 @@ internal class Memory(private val context: Context, private val file:String = ac
                 }
             }
         }
-        return history.mapNotNull { (name, pattern) -> if (pattern.shown < started && now - pattern.shown < DAY_MS) null else pattern.predict(name, now) }
-            .sortedByDescending { it.score }.take(3)
+        val ready = history.filterValues { it.shown >= started || now - it.shown >= DAY_MS }
+        val own = ready.mapNotNull { (name, pattern) -> pattern.predict(name, now) }
+        return (own + borrowed(history, ready.keys, own, open, now, usual)).sortedByDescending { it.score }.take(3)
+    }
+
+    /** For things bought only two or three times: how often other people buy them. One for each listed product at most. */
+    private fun borrowed(history: Map<String, Pattern>, ready: Set<String>, own: List<Nudge>, open: Set<String>, now: Long, usual: Usual): List<Nudge> {
+        val taken = (own.map(Nudge::name) + open).mapNotNullTo(HashSet(), usual::product)
+        return history.keys.groupBy(usual::product).mapNotNull { (product, names) ->
+            if (product == null || product in taken) return@mapNotNull null
+            // Once one of them has a rhythm of its own, that is the one that speaks.
+            if (names.any { history.getValue(it).days().size > 3 }) return@mapNotNull null
+            // "whole milk" isn't due when "organic milk" was bought yesterday.
+            val latest = names.mapNotNull { history.getValue(it).dates.lastOrNull() }.maxOrNull() ?: return@mapNotNull null
+            val name = names.first { history.getValue(it).dates.lastOrNull() == latest }
+            if (name in ready) history.getValue(name).borrow(name, now, usual.days(product)) else null
+        }
     }
 }
 
-internal data class Nudge(val name: String, val days: Int, val score: Double, val ago: Int = days)
+internal data class Nudge(val name: String, val days: Int, val score: Double, val ago: Int = days,
+    /** From how often other people buy it, so it must not say what this person usually does. */
+    val borrowed: Boolean = false)
 private const val DAY_MS = 86400000L
 
 internal class Pattern {
@@ -107,6 +127,20 @@ internal class Pattern {
         val score = .77 + .03 * (gaps.size-3) - variation * .65 -
             (age/typical - 1) * .12 + (if (early) -.08 else if (learned) .05 else 0.0)
         return if (score >= .60) Nudge(name, Math.round(typical).toInt(), score, Math.round(age).toInt()) else null
+    }
+
+    /** The different days it was bought on. */
+    fun days() = dates.map { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() }.distinct().sorted()
+
+    /** A first guess from the [usual] gap of other people, until there are four different days to learn from. Never ahead of a real pattern. */
+    fun borrow(name: String, now: Long, usual: Int): Nudge? {
+        val days = days()
+        if (days.size !in 2..3 || now - rejected < 7 * DAY_MS) return null
+        // Someone slower than others keeps their own pace.
+        val gap = maxOf(usual.toDouble(), days.zipWithNext { a,b -> b-a }.average())
+        val age = (now - dates.last()).toDouble()/DAY_MS
+        return if (age < gap * 1.2 || age > gap * 2.5) null
+            else Nudge(name, Math.round(gap).toInt(), .59, Math.round(age).toInt(), borrowed = true)
     }
 }
 
