@@ -48,7 +48,7 @@ Everything is an ordinary change with `kind: "list"`. No new `kind` and no new s
 
 **Not saved in the journal:** typing, unread counts, drafts, sounds. Unread is counted on the phone: rows with `say`, from others, after the last `seq` it saw. Sent and seen come from `seq` and `house_seen`, as today.
 
-**Notifications.** In `describe`, an `add` with `say` becomes "maya: " and the message, by the `text` rule, line breaks as spaces, cut at 200 characters. Several in one sync each get a line, oldest first, the newest three. Other changes in the same sync follow on their own line as today, except `from` rows, which add nothing beside their message. The whole text stays within 400. Every other row with `say` sends nothing in this version, and neither do rows with `source: "restore"`.
+**Notifications.** In `describe`, an `add` with `say` becomes "maya: " and the message, by the `text` rule, line breaks as spaces, cut at 200 characters. Several in one sync each get a line, oldest first, the newest three. Other changes in the same sync follow on their own line as today, except `from` rows, which add nothing beside their message. The whole text stays within 400. Every other row with `say` sends nothing in this version, and neither do rows with `source: "restore"`. A message deleted in the same sync is left out, and an edited one shows its new words.
 
 **Lists.** The new app never shows a `say` row on the paper, in home, in suggestions or in store alerts, and its replay makes no home item or purchase from one. Older apps do, as they do today.
 

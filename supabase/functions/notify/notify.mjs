@@ -9,52 +9,93 @@ const clip = (text, most) => {
 }
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
-const clipLetters = (text, most) => {
+const isHigh = code => code >= 0xD800 && code <= 0xDBFF
+const isLow = code => code >= 0xDC00 && code <= 0xDFFF
+const clipUtf16 = (text, most) => {
   const value = String(text ?? '')
-  const letters = segmenter ? Array.from(segmenter.segment(value), part => part.segment) : [...value]
-  return letters.length > most ? letters.slice(0, most - 1).join('') + '…' : value
+  if (value.length <= most) return value
+  let cut = Math.max(0, most - 1)
+  let boundary = 0
+  if (segmenter) {
+    for (const part of segmenter.segment(value)) {
+      const end = boundary + part.segment.length
+      if (end > cut) break
+      boundary = end
+    }
+  } else {
+    for (const letter of value) {
+      const end = boundary + letter.length
+      if (end > cut) break
+      boundary = end
+    }
+  }
+  if (boundary > 0) cut = boundary
+  if (cut > 0 && cut < value.length && isHigh(value.charCodeAt(cut - 1)) && isLow(value.charCodeAt(cut))) cut--
+  return value.slice(0, cut) + '…'
 }
 const normalize = text => String(text ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 const isRestored = row => row.source === 'restore'
-const isFrom = row => row.from !== undefined && row.from !== null
 const isMessage = row => row.say === true && (row.action ?? 'add') === 'add'
+const fromIds = row => Array.isArray(row.from) ? row.from : row.from == null ? [] : [row.from]
 
 function messageText(row) {
   const name = normalize(row.name)
   const text = typeof row.text === 'string' ? row.text : ''
   const shown = text.length > 0 && normalize(text) === name ? text : name
-  return clipLetters(shown.replace(lineBreaks, ' '), 200)
+  return clipUtf16(shown.replace(lineBreaks, ' '), 200)
 }
 
 /** What a member did, such as "added milk and eggs, checked off bread", or messages and other changes on their own lines. */
 export function describe(changes, who = '') {
   const actor = who || 'someone'
-  const messages = []
+  const sameSyncMessages = new Set()
+  for (const { kind, rows } of changes ?? []) {
+    if (kind !== 'list') continue
+    for (const row of rows ?? []) {
+      if (row && isMessage(row)) sameSyncMessages.add(row.id)
+    }
+  }
+  const messages = new Map()
+  const order = []
+  const seen = new Set()
+  for (const { kind, rows } of changes ?? []) {
+    if (kind !== 'list') continue
+    const list = rows ?? []
+    for (let i = list.length - 1; i >= 0; i--) {
+      const row = list[i]
+      if (!row || row.say !== true || isRestored(row)) continue
+      const action = row.action ?? 'add'
+      if (action === 'add') {
+        if (seen.has(row.id)) continue
+        seen.add(row.id)
+        order.push(row.id)
+        messages.set(row.id, { text: messageText(row) })
+      } else if (action === 'edit') {
+        const message = messages.get(row.id)
+        if (message) message.text = messageText(row)
+      } else if (action === 'delete') {
+        messages.delete(row.id)
+      }
+    }
+  }
   const items = new Map()
   const notes = []
   for (const { kind, rows } of changes ?? []) {
     if (kind === 'import') notes.push('copied in their personal list')
     if (kind === 'undo') notes.push('undid a purchase')
-    if (kind === 'list') {
-      const list = rows ?? []
-      for (let i = list.length - 1; i >= 0; i--) {
-        const row = list[i]
-        if (row && !isRestored(row) && isMessage(row)) messages.push(messageText(row))
-      }
-      for (const row of list) {
-        if (!row || isRestored(row) || row.say === true || isFrom(row)) continue
-        const { id, name, action } = row
-        const verb = verbs[action]
-        const before = items.get(id)?.verb
-        if (!verb) continue
-        // Cancelled out before anyone else saw it.
-        if (verb === 'removed' && before === 'added' || verb === 'unchecked' && before === 'checked off') items.delete(id)
-        else items.set(id, { verb: verb === 'changed' && before ? before : verb, name })
-      }
+    if (kind === 'list') for (const row of rows ?? []) {
+      if (!row || isRestored(row) || row.say === true || fromIds(row).some(id => sameSyncMessages.has(id))) continue
+      const { id, name, action } = row
+      const verb = verbs[action]
+      const before = items.get(id)?.verb
+      if (!verb) continue
+      // Cancelled out before anyone else saw it.
+      if (verb === 'removed' && before === 'added' || verb === 'unchecked' && before === 'checked off') items.delete(id)
+      else items.set(id, { verb: verb === 'changed' && before ? before : verb, name })
     }
     if (kind === 'buy') for (const row of rows ?? []) {
-      if (!row || isRestored(row) || row.say === true || isFrom(row)) continue
+      if (!row || isRestored(row) || row.say === true || fromIds(row).some(id => sameSyncMessages.has(id))) continue
       const { id, name } = row
       items.set(id, { verb:'bought', name })
     }
@@ -66,9 +107,22 @@ export function describe(changes, who = '') {
     const last = shown.pop()
     return `${verb} ${shown.length ? shown.join(', ') + ' and ' : ''}${last}`
   }).concat(new Set(notes).size ? [...new Set(notes)] : []).join(', ')
-  const lines = messages.slice(-3).map(text => `${actor}: ${text}`)
-  if (summary) lines.push(who ? `${who} ${summary}` : summary)
-  return clipLetters(lines.join('\n'), 400)
+  const messageLines = order
+    .map(id => messages.get(id))
+    .filter(Boolean)
+    .slice(-3)
+    .map(message => `${actor}: ${message.text}`)
+  const summaryLine = summary ? (who ? `${who} ${summary}` : summary) : ''
+  if (!messageLines.length) return clipUtf16(summaryLine, 400)
+  let kept = messageLines.slice()
+  const fits = lines => lines.join('\n').length <= 400
+  while (kept.length > 1 && !fits(summaryLine ? [...kept, summaryLine] : kept)) kept.shift()
+  let lines = summaryLine ? [...kept, summaryLine] : kept
+  if (!fits(lines)) {
+    lines = [kept[kept.length - 1]]
+    if (lines[0].length > 400) lines[0] = clipUtf16(lines[0], 400)
+  }
+  return lines.join('\n')
 }
 
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -118,7 +172,7 @@ export async function handle(request, env, send = fetch) {
     const what = describe(work?.changes, work?.who || 'someone')
     if (!what || !work.devices.length) return new Response(null, { status: 204 })
     const token = await googleToken(account, send)
-    const text = clipLetters(what, 400)
+    const text = clipUtf16(what, 400)
     const results = await Promise.allSettled(work.devices.map(async device => {
       const message = { token: device.token, android: { priority:'HIGH', ttl:'21600s' },
         data: { user: device.user, house: work.house, list: work.list, text } }
