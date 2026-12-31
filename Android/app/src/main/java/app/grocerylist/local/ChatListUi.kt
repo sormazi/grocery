@@ -175,7 +175,7 @@ private fun ItemAndGetter(getter: Adder?, modifier: Modifier = Modifier, name: @
     name()
     if (getter != null) Row(Modifier.clearAndSetSemantics { contentDescription = getter.isGetting }, verticalAlignment = Alignment.CenterVertically) {
         Text(" · ", color = muted)
-        if (getter.isYou) Text(getter.name, color = muted, maxLines = 1) else ElementTile(getter.symbol)
+        ElementTile(getter.symbol)
     }
 }
 
