@@ -14,7 +14,12 @@ import java.util.concurrent.Executors
 
 /** The author of every change made from a browser, as in supabase/guest/schema.sql. */
 internal const val GUEST = "00000000-0000-0000-0000-000000000000"
-internal data class Adder(val initial:String, val name:String)
+/** The last change this phone had on screen, by list. */
+private const val READ = "read-"
+internal data class Adder(val symbol:String, val name:String, val isYou:Boolean=false) {
+    /** For a screen reader, who hears the whole name. */
+    val isGetting get() = if (isYou) "you're getting it" else "$name is getting it"
+}
 
 internal class Household(private val app:GroceryActivity) : ListDirectory {
     private val prefs = app.getSharedPreferences("house",0)
@@ -39,10 +44,23 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     private var saw = 0L
     private var told = 0L
+    /** The last change that was on screen before the list was opened, or null when this phone never kept it. */
+    private var left:Long? = null
+    /**
+     * The changes that came while the list was not on screen: after the first, up to the second. Null until the list has
+     * caught up, and on a phone that sees this list for the first time, where everything would be new.
+     */
+    var missed by mutableStateOf<Pair<Long,Long>?>(null)
+        private set
+    private var opening = false
+    private class Turned(val house:String?, val left:Long?, val missed:Pair<Long,Long>?, val opening:Boolean)
+    /** Whoever answers has read it. */
+    fun caughtUp() { missed=null; opening=false }
     private var deaf = false
     /** Replaced in tests, which have no server. */
     internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
     internal var askSync:(String,Long,JSONArray)->JSONObject = { list,after,ops -> api.rpc("sync",list,after=after,ops=ops) }
+    internal var listen:(String,String,(Set<String>)->Unit,()->Unit,()->Unit,()->Unit)->WebSocket = api::subscribe
     private val lookAgain = Runnable { askWhoSaw() }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
@@ -94,6 +112,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         /** The shared list on screen. It updates live, so it needs no notifications. */
         @Volatile var visible:String? = null
             private set
+        /** What was new on the list before the phone was turned. It is still new after that. */
+        private var turned:Turned? = null
     }
     internal val push = Push(app.applicationContext)
 
@@ -102,6 +122,14 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     fun resume() {
         lastRefresh=0L
+        // Coming back from a permission question isn't opening the list again.
+        if (!active) {
+            val before=turned?.takeIf { it.house==house }
+            turned=null
+            left=if (before!=null) before.left else house?.let { prefs.getLong(READ+it,-1L) }?.takeIf { it>=0 }
+            missed=before?.missed
+            opening=before?.opening ?: true
+        }
         active = true
         deaf = false
         visible = house
@@ -125,7 +153,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         sync()
     }
 
-    fun pause() {
+    /** [turning] when Android only makes the screen again, such as after turning the phone. */
+    fun pause(turning:Boolean=false) {
+        turned=if (turning) Turned(house,left,missed,opening) else null
         active = false
         visible = null
         runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connections) }
@@ -147,6 +177,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun saw(seq:Long) {
         if (house==null || !active || seq<=saw) return
         saw=seq
+        prefs.edit().putLong(READ+house,seq).apply()
         lookSoon()
     }
     /** Changes come in bursts, and one answer covers them all. */
@@ -373,23 +404,32 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         prefs.edit().putString("names",JSONObject(known).toString()).apply()
     }
 
+    /** Members come in the order they joined. Kept for when they can't be loaded, so nobody is called something else offline. */
+    private val symbols by derivedStateOf {
+        if (members.isNotEmpty()) symbols(members.map { (id,name) -> id to name.ifBlank { id } },names)
+        else prefs.getString("symbols:$house",null)?.let { saved -> JSONObject(saved).run { keys().asSequence().associateWith(::getString) } }.orEmpty()
+    }
+    /** Two letters that stand for someone. When someone leaves, whoever wanted the same letters after them can get those. */
+    fun symbol(id:String):String = symbols[id] ?: symbols(listOf(id to names[id].orEmpty())).getValue(id)
+
     /** Who added an item, or null when it was you or the names are still loading. */
     fun adder(author:String?):Adder? = when {
         author==null || author==uid -> null
         author==GUEST -> Adder("?","someone with the link")
-        author in names -> names.getValue(author).let { Adder(it.take(1).uppercase(),it) }
+        author in names -> Adder(symbol(author),names.getValue(author))
         members.isEmpty() -> null
         else -> Adder("?","someone who left")
     }
 
     /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */
-    fun getter(by:String?):String? = when {
+    fun getter(by:String?):Adder? = when {
         by==null -> null
-        by==uid -> "you"
+        // The same tile as on everyone else's phone. Until the names are there, there are no letters to show.
+        by==uid -> Adder(if (by in names) symbol(by) else "you","you",isYou=true)
         // Browser guests have no name yet.
-        by==GUEST -> "someone"
+        by==GUEST -> Adder("?","someone")
         members.isNotEmpty() && members.none { it.first==by } -> null
-        else -> names[by] ?: "someone"
+        else -> names[by]?.let { Adder(symbol(by),it) } ?: Adder("?","someone")
     }
 
     fun run(command:String,arg:String?=null,email:String="") {
@@ -459,6 +499,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     }
                     linkOn=response.optBoolean("link")
                     remember(members)
+                    prefs.edit().putString("symbols:$house",JSONObject(symbols).toString()).apply()
                     if (command=="join") {
                         if (next!=null) {
                             prefs.edit().putString(LINK+arg,next).apply()
@@ -561,7 +602,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=askSync(current,cursor,pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
+                        val ws=listen(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
                                 // Someone who just opened the list needs a moment before they have seen it.
                                 if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
                                 present=it
@@ -617,6 +658,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                                     if (seen==null || saw>told || awaiting()) lookSoon()
                                     val repeat=again || more
                                     again=false
+                                    if (opening && !more) {
+                                        opening=false
+                                        missed=left?.let { it to response.getLong("revision") }
+                                    }
                                     if (repeat) sync()
                                 }.onFailure { message="sync failed"; reconnect() }
                             }

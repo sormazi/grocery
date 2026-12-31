@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,22 +47,29 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChatOffer(
-    count: Int,
+    names: List<String>,
     made: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shows what they are. Without a list yet, the button does that. */
+    onLook: (() -> Unit)? = null
 ) {
-    if (count <= 0) return
-    val text = if (made) "$count new to buy" else "$count to buy"
+    if (names.isEmpty()) return
+    val count = "${names.size} ${if (made) "new " else ""}to buy"
+    // Nobody can say yes to a number, so they are named. What does not fit is a tap away.
+    val text = if (made) "to buy: ${names.joinToString()}" else count
     val action = if (made) "add" else "make a list"
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
-        NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $text" }, onClick)
+        if (onLook == null) Text(text, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
+        else Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled, role = Role.Button, onClickLabel = "see them", onClick = onLook), contentAlignment = Alignment.CenterStart) {
+            Text("> $text", maxLines = 2, overflow = TextOverflow.Ellipsis, color = ink, style = MaterialTheme.typography.bodyMedium)
+        }
+        NoticeButton(action, enabled, Modifier.semantics { contentDescription = "$action, $count: ${names.joinToString()}" }, onClick)
     }
 }
 
@@ -72,7 +80,9 @@ private val ChatPick.key get() = "${lines.first()}:${productKey(name)}"
 @Composable
 internal fun ChatPreview(
     picks: List<ChatPick>,
-    getter: (String?) -> String?,
+    getter: (String?) -> Adder?,
+    made: Boolean,
+    onRefuse: (List<ChatPick>) -> Unit,
     onMake: (List<ChatPick>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -92,6 +102,8 @@ internal fun ChatPreview(
             picks = picks,
             getter = getter,
             enabled = !closing,
+            made = made,
+            onRefuse = onRefuse,
             onMake = { chosen ->
                 if (!closing) {
                     closing = true
@@ -108,7 +120,9 @@ internal fun ChatPreviewContent(
     onMake: (List<ChatPick>) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    getter: (String?) -> String? = { null }
+    getter: (String?) -> Adder? = { null },
+    made: Boolean = false,
+    onRefuse: ((List<ChatPick>) -> Unit)? = null
 ) {
     val untickedSaver = remember { listSaver<List<String>, String>(save = { it }, restore = { it }) }
     var unticked by rememberSaveable(stateSaver = untickedSaver) { mutableStateOf(emptyList<String>()) }
@@ -141,11 +155,15 @@ internal fun ChatPreviewContent(
         }
         Note("everyone on this list sees it. the chat stays.", quiet = true)
         NoticeButton(
-            "make a list",
+            if (made) "add" else "make a list",
             enabled = enabled && chosen.isNotEmpty(),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (enabled && chosen.isNotEmpty()) onMake(chosen)
+        }
+        // What was unticked is likely what is wrong. With everything ticked it is about all of them.
+        if (onRefuse != null) TextButton({ onRefuse(if (chosen.size < picks.size) picks - chosen.toSet() else picks) }, enabled = enabled) {
+            Text(if (chosen.size < picks.size) "> unticked aren't items" else if (picks.size == 1) "> this isn't an item" else "> these aren't items")
         }
     }
 }
@@ -153,22 +171,23 @@ internal fun ChatPreviewContent(
 /** [getter] is who is getting it. It goes below a long name instead of squeezing it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ItemAndGetter(getter: String?, modifier: Modifier = Modifier, name: @Composable () -> Unit) = FlowRow(modifier) {
+private fun ItemAndGetter(getter: Adder?, modifier: Modifier = Modifier, name: @Composable () -> Unit) = FlowRow(modifier) {
     name()
-    if (getter != null) Text(" · $getter", Modifier.clearAndSetSemantics {
-        contentDescription = if (getter == "you") "you're getting it" else "$getter is getting it"
-    }, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (getter != null) Row(Modifier.clearAndSetSemantics { contentDescription = getter.isGetting }, verticalAlignment = Alignment.CenterVertically) {
+        Text(" · ", color = muted)
+        ElementTile(getter.symbol)
+    }
 }
 
 /** Crossed out means bought. Until then a claimed item has a name on it. */
 @Composable
-internal fun ClaimedItem(name: String, done: Boolean, getter: String?) = ItemAndGetter(getter, Modifier.padding(vertical = 4.dp)) {
+internal fun ClaimedItem(name: String, done: Boolean, getter: Adder?) = ItemAndGetter(getter, Modifier.padding(vertical = 4.dp)) {
     ItemName(name, done, if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
 }
 
 /** Says what nobody is getting, once people have started to say who gets what. [getters] has one entry for each open item. */
 @Composable
-internal fun ToBuyHeading(getters: List<String?>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+internal fun ToBuyHeading(getters: List<Adder?>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     RoomHeading("to buy", Modifier.weight(1f))
     val free = getters.count { it == null }
     if (free < getters.size) Text(if (free == 0) "all taken" else "$free up for grabs", Modifier.padding(top = 10.dp),
@@ -177,11 +196,11 @@ internal fun ToBuyHeading(getters: List<String?>, modifier: Modifier = Modifier)
 
 /** In the item's window. [getter] is who is getting it now. */
 @Composable
-internal fun ClaimButton(getter: String?, onClaim: (Boolean) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
-    if (getter != null) Text(if (getter == "you") "you're getting this." else "$getter is getting this.",
+internal fun ClaimButton(getter: Adder?, onClaim: (Boolean) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
+    if (getter != null) Text(if (getter.isYou) "you're getting this." else "${getter.name} is getting this.",
         color = muted, style = MaterialTheme.typography.bodyMedium)
-    OutlineButton(when (getter) { null -> "i'll get this"; "you" -> "i can't get this"; else -> "i'll get this instead" },
-        modifier = Modifier.padding(top = 8.dp)) { onClaim(getter != "you") }
+    OutlineButton(when { getter == null -> "i'll get this"; getter.isYou -> "i can't get this"; else -> "i'll get this instead" },
+        modifier = Modifier.padding(top = 8.dp)) { onClaim(getter?.isYou != true) }
 }
 
 @Composable
