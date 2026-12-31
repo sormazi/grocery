@@ -263,7 +263,7 @@ final class RelaySigner {
         ]
         var item: CFTypeRef?
         if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item {
-            return item as? SecKey
+            return item as! SecKey
         }
         var privateAttrs: [String: Any] = [
             kSecAttrIsPermanent as String: true,

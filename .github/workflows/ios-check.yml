@@ -1,0 +1,252 @@
+name: ios-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-check:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'a4/G-220-ios-check'
+    name: ios-check
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Build for the simulator without signing
+        run: |
+          mkdir -p out
+          set +e
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > out/build.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "ok" > out/build.status
+            echo "::notice title=iOS build::BUILD SUCCEEDED (iOS Simulator, no signing)"
+          else
+            echo "failed" > out/build.status
+            grep -nE '(^|: )(error:|fatal error:)|BUILD FAILED' out/build.log | head -n 60 > out/build-errors.txt || true
+            if [ ! -s out/build-errors.txt ]; then
+              tail -n 60 out/build.log > out/build-errors.txt
+            fi
+            msg=$(python3 -c "import sys; print('%0A'.join(open('out/build-errors.txt').read().splitlines()[:60]).replace('%','%25'))")
+            echo "::error title=iOS build failed::$msg"
+            exit 1
+          fi
+      - name: Replay journals with Models.swift and Replay.swift
+        if: always()
+        run: |
+          mkdir -p out
+          if swiftc -O -o out/replay iOS/Grocery/Models.swift iOS/Grocery/Replay.swift .github/ios-check/main.swift > out/replay-build.log 2>&1; then
+            if ! out/replay supabase/tests/journals.json > out/replay.md 2> out/replay-error.log; then
+              printf '\nREPLAY RUN FAILED\n\n```\n' >> out/replay.md
+              cat out/replay-error.log >> out/replay.md
+              printf '\n```\n' >> out/replay.md
+            fi
+          else
+            printf 'Replay helper did not compile.\n\n```\n' > out/replay.md
+            cat out/replay-build.log >> out/replay.md
+            printf '\n```\n' >> out/replay.md
+          fi
+          msg=$(python3 - <<'PY'
+          import sys
+          text = open('out/replay.md').read()
+          if len(text) > 55000:
+              text = text[:55000] + "\n(truncated; full report is in the ios-check-output artifact)"
+          print(text.replace('%', '%25').replace('\n', '%0A'))
+          PY
+          )
+          echo "::notice title=Journals replay::$msg"
+      - name: Simulator screenshots
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ "$(cat out/build.status 2>/dev/null || true)" != "ok" ]; then
+            echo "Skipping screenshots because the build failed."
+            exit 0
+          fi
+          mkdir -p out/screenshots out/small
+          APP=build/Build/Products/Debug-iphonesimulator/Grocery.app
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          names = [d['udid'] for runtime in devices.values() for d in runtime if d.get('isAvailable') and 'iPhone' in d.get('name', '')]
+          print(names[0] if names else '')
+          ")
+          if [ -z "$UDID" ]; then
+            echo "No available iPhone simulator found."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+          APPROVAL="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/com.apple.launchservices.schemeapproval.plist"
+          mkdir -p "$(dirname "$APPROVAL")"
+          python3 - "$APPROVAL" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          try:
+              with open(path, "rb") as f:
+                  data = plistlib.load(f)
+          except Exception:
+              data = {}
+          data["com.apple.CoreSimulator.CoreSimulatorBridge-->grocerylist"] = "app.grocerylist.local"
+          data["com.apple.CoreSimulator.CoreSimulatorBridge-->app.grocerylist.local"] = "app.grocerylist.local"
+          with open(path, "wb") as f:
+              plistlib.dump(data, f, fmt=plistlib.FMT_BINARY)
+          PY
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          DATA=""
+          clean_install() {
+            xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
+            xcrun simctl uninstall "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
+            xcrun simctl install "$UDID" "$APP"
+            DATA=$(xcrun simctl get_app_container "$UDID" app.grocerylist.local data)
+          }
+          ready_defaults() {
+            mkdir -p "$DATA/Library/Preferences"
+            python3 - "$DATA/Library/Preferences/app.grocerylist.local.plist" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          try:
+              with open(path, "rb") as f:
+                  data = plistlib.load(f)
+          except Exception:
+              data = {}
+          data["walkthroughSeen"] = True
+          data["grocery.historyNoticeSeen"] = True
+          with open(path, "wb") as f:
+              plistlib.dump(data, f)
+          PY
+          }
+          seed_personal() {
+            local kind="$1"
+            mkdir -p "$DATA/Library/Application Support/Grocery"
+            python3 - "$kind" "$DATA/Library/Application Support/Grocery/personal.json" <<'PY'
+          import json, sys
+          kind, out = sys.argv[1], sys.argv[2]
+          def row(i, name, done=False, action="add"):
+              return {"id": "00000000-0000-4000-8000-%012d" % i, "name": name, "done": done, "action": action, "source": "typed"}
+          now = 1700000000000
+          if kind == "ten":
+              names = ["milk", "eggs", "bread", "bananas", "coffee", "pasta", "tomatoes", "soap", "toothpaste", "olive oil"]
+              rows = [row(i + 1, name) for i, name in enumerate(names)]
+              journal = [{"seq": 1, "payload": {"kind": "list", "id": "10000000-0000-4000-8000-000000000001", "time": now, "rows": rows}}]
+          elif kind == "edited":
+              rows = [row(1, "milk"), row(2, "eggs"), row(3, "bread")]
+              journal = [
+                  {"seq": 1, "payload": {"kind": "list", "id": "10000000-0000-4000-8000-000000000001", "time": now, "rows": rows}},
+                  {"seq": 2, "payload": {"kind": "list", "id": "10000000-0000-4000-8000-000000000002", "time": now + 1, "rows": [row(3, "sourdough bread", action="edit")]}}
+              ]
+          else:
+              journal = []
+          json.dump({"journal": journal, "feedback": [], "historyClearedAt": 0}, open(out, "w"))
+          PY
+          }
+          launch() {
+            xcrun simctl launch "$UDID" app.grocerylist.local
+          }
+          shot() {
+            local tmp="out/screenshots/$1.png"
+            local tries=0
+            while [ "$tries" -lt 8 ]; do
+              xcrun simctl io "$UDID" screenshot "$tmp" >/dev/null
+              if [ "$(wc -c < "$tmp")" -gt 60000 ]; then return 0; fi
+              sleep 3
+              tries=$((tries + 1))
+            done
+          }
+          captures() {
+            local size="$1"
+            clean_install
+            launch
+            sleep 5
+            shot "first-start-$size"
+            clean_install
+            ready_defaults
+            launch
+            sleep 4
+            shot "empty-list-$size"
+            clean_install
+            ready_defaults
+            seed_personal ten
+            launch
+            sleep 4
+            shot "ten-items-$size"
+            clean_install
+            ready_defaults
+            seed_personal edited
+            launch
+            sleep 4
+            shot "one-item-edited-$size"
+            clean_install
+            ready_defaults
+            seed_personal ten
+            launch
+            sleep 4
+            xcrun simctl openurl "$UDID" "grocerylist://join/00000000-0000-4000-8000-000000000099"
+            sleep 4
+            shot "settings-lists-$size"
+          }
+          xcrun simctl ui "$UDID" content_size large || true
+          captures normal
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large || xcrun simctl ui "$UDID" content_size extra-extra-extra-large
+          captures largest
+          for file in out/screenshots/*.png; do
+            base=$(basename "${file%.png}")
+            sips --resampleWidth 240 -s format jpeg -s formatOptions 32 "$file" --out "out/small/$base.jpg" >/dev/null
+            if [ "$(wc -c < "out/small/$base.jpg")" -gt 11000 ]; then
+              sips --resampleWidth 200 -s format jpeg -s formatOptions 28 "$file" --out "out/small/$base.jpg" >/dev/null
+            fi
+          done
+      - name: Upload screenshots as a workflow artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-check-screenshots
+          path: out/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload build log and replay report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-check-output
+          path: |
+            out/build.log
+            out/build-errors.txt
+            out/replay.md
+            out/replay-build.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Report normal-text screenshots (part 1)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py first-start-normal empty-list-normal
+      - name: Report normal-text screenshots (part 2)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py ten-items-normal one-item-edited-normal
+      - name: Report normal-text screenshots (part 3)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py settings-lists-normal
+      - name: Report largest-text screenshots (part 1)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py first-start-largest empty-list-largest
+      - name: Report largest-text screenshots (part 2)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py ten-items-largest one-item-edited-largest
+      - name: Report largest-text screenshots (part 3)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py settings-lists-largest
