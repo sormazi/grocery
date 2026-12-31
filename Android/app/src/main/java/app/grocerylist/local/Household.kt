@@ -105,7 +105,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         house?.let(push::clear)
         if (house!=null) sync()
         if (uid==null) refreshInactive() else if (!busy) run("status")
-        // Also runs after a dialog, when it is still registered and refuses a second time. Without it, the list still tries again by itself, only later.
+        // Can run twice before a pause. That is harmless: one unregister ends both, and the same connection twice is no news.
+        // Without it, the list still tries again by itself, only later.
         if (configured) runCatching { app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connections) }
     }
 

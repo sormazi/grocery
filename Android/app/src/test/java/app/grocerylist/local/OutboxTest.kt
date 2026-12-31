@@ -84,6 +84,16 @@ class OutboxTest {
         assertNotNull("it waits for a connection", job.requiredNetwork)
     }
 
+    /** Android still calls a running job pending, and that one may have looked at the list too early. */
+    @Test fun aChangeTypedWhileTheJobRunsPlansANewOne() {
+        type(files[0], "milk")
+        Outbox.schedule(context); idle()
+        val running = jobs.getPendingJob(Outbox.JOB)
+        type(files[0], "eggs")
+        Outbox.schedule(context); idle()
+        assertNotSame(running, jobs.getPendingJob(Outbox.JOB))
+    }
+
     @Test fun theJobSendsEverythingInOrder() {
         val many = List(120) { "item $it" }
         type(files[0], *many.toTypedArray())

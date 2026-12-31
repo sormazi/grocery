@@ -45,8 +45,8 @@ internal object Outbox {
             val waiting = runCatching { lists(context).any { (_, file) ->
                 Memory(context, file).use { it.readableDatabase.pending().length() > 0 }
             } }.getOrDefault(false)
-            val jobs = context.getSystemService(JobScheduler::class.java)
-            if (waiting && jobs.getPendingJob(JOB) == null) jobs.schedule(
+            // Also when one is planned: it may be running and have looked before the newest change was typed. This one replaces it.
+            if (waiting) context.getSystemService(JobScheduler::class.java).schedule(
                 JobInfo.Builder(JOB, ComponentName(context, SendJob::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }
