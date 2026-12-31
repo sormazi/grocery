@@ -119,7 +119,12 @@ internal fun SetupScreen(app: GroceryActivity) {
                     fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
                 if (step == Setup.Background) {
                     // Google Play asks for this, in these terms, before background location is requested.
-                    Text("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.")
+                    Text(
+                        if (Nearby.available)
+                            "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists."
+                        else
+                            "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store."
+                    )
                     Text("choose \"${app.allTheTime}\".", color = notice)
                 } else {
                     app.missingPermissions.forEach {
