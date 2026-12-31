@@ -2,6 +2,7 @@ package app.grocerylist.local
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,8 +56,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -249,18 +257,29 @@ internal fun OpenPaper(
     }
 }
 
+// Icons on a grid of 24, like the others in a conversation.
+private const val MIC = "M12 3.5a3 3 0 0 1 3 3V11a3 3 0 0 1-6 0V6.5a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V20.5"
+private const val STOP = "M7 7h10v10h-10z"
+private const val DOTS = "M6.5 12h.01M12 12h.01M17.5 12h.01"
+private val paperLight = Color(0xFFFFFBF1)
+
 /** Speaking to the paper. [note] is what happens with the audio, or how it went. [review] is what the service wasn't sure of. */
 internal class PaperVoice(val note: String, val recording: Boolean, val sending: Boolean, val review: List<String>, val onMic: () -> Unit, val onReview: (String, Boolean) -> Unit)
 
 /** At the left, since the corner of the paper is folded over at the right. */
 @Composable
-private fun Mic(voice: PaperVoice) = Row(Modifier.fillMaxWidth().padding(end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp).clickable(enabled = !voice.sending, role = Role.Button, onClick = voice.onMic).semantics {
+private fun Mic(voice: PaperVoice) = Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 24.dp).offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !voice.sending, role = Role.Button, onClick = voice.onMic).semantics {
         contentDescription = if (voice.sending) "Adding what you said" else if (voice.recording) "Stop recording" else "Dictate items"
-    }.padding(end = 12.dp), contentAlignment = Alignment.CenterStart) {
-        Text(if (voice.sending) "…" else if (voice.recording) "stop" else "mic", Modifier.clearAndSetSemantics {}, color = paperInk, textDecoration = if (voice.sending) null else TextDecoration.Underline)
+    }, contentAlignment = Alignment.Center) {
+        val icon = if (voice.sending) DOTS else if (voice.recording) STOP else MIC
+        val shape = remember(icon) { PathParser().parsePathString(icon).toPath() }
+        Canvas(Modifier.size(40.dp)) {
+            drawCircle(if (voice.sending) paperMuted else paperInk)
+            inset(10.dp.toPx()) { scale(size.width / 24, Offset.Zero) { drawPath(shape, paperLight, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
+        }
     }
-    Box(Modifier.weight(1f)) {
+    Box(Modifier.weight(1f).padding(start = 12.dp)) {
         Appearing(voice.note.takeIf { it.isNotEmpty() }) {
             Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = paperInk, style = MaterialTheme.typography.bodySmall)
         }

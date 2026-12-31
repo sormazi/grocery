@@ -3,10 +3,8 @@ package app.grocerylist.local
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +15,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,22 +57,20 @@ private fun choices(name: String): Sequence<String> = sequence {
     for (more in generateSequence(2, Int::inc)) yield("$first$more")
 }
 
-/** Someone's tile. [count] is how many things they are getting, and [name] is only there where it can be read. */
+/** Someone's tile. [count] is how many things they are getting. */
 @Composable
 internal fun ElementTile(
-    symbol: String, modifier: Modifier = Modifier, here: Boolean = false, count: Int = 0, name: String? = null,
+    symbol: String, modifier: Modifier = Modifier, here: Boolean = false, count: Int = 0,
     side: Dp = 24.dp, color: Color = ink, edge: Color = Color(0xFF8A8A8A), back: Color = charcoal
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(side / 4)
     val big = side >= 32.dp
     // The number's own line, as tall as its text, so large text doesn't put it on the letters.
     val corner = with(LocalDensity.current) { 11.sp.toDp() }
     Box(modifier.sizeIn(side, side).background(back, shape).border(if (here) 2.dp else 1.dp, if (here) notice else edge, shape), Alignment.Center) {
-        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = if (big) corner else 0.dp, bottom = if (big) 3.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(symbol, color = color, fontSize = if (big) 16.sp else 12.sp, lineHeight = if (big) 18.sp else 14.sp, fontWeight = if (big) FontWeight.Bold else null, maxLines = 1, softWrap = false)
-            if (name != null) Text(name, Modifier.widthIn(max = 44.dp), color = muted, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (big && count > 0) Text("$count", Modifier.align(Alignment.TopStart).padding(top = 1.dp, start = 4.dp), color = muted, fontSize = 10.sp, lineHeight = 12.sp)
+        // The same room above and below, so the letters are in the middle with and without a number.
+        Text(symbol, Modifier.padding(horizontal = 4.dp, vertical = if (big) corner else 0.dp), color = color, fontSize = if (big) 16.sp else 12.sp, lineHeight = if (big) 18.sp else 14.sp, fontWeight = if (big) FontWeight.Bold else null, maxLines = 1, softWrap = false)
+        if (big && count > 0) Text("$count", Modifier.align(Alignment.TopStart).padding(top = 2.dp, start = 6.dp), color = muted, fontSize = 10.sp, lineHeight = 12.sp)
     }
 }
 

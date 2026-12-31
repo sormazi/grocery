@@ -419,8 +419,9 @@ class ConversationTest {
         act { makeList(chatPicks) }
         settle()
         picture("elements")
-        // Two people with the same name are two people: "My" is at the top and beside what they said.
-        assertEquals(2, screen.onAllNodesWithText("My", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Two people with the same name are two people: "My" is beside what one of them said, and "Ma" is the other.
+        assertEquals(1, screen.onAllNodesWithText("My", useUnmergedTree = true).fetchSemanticsNodes().size)
+        screen.onNodeWithText("+2", useUnmergedTree = true).assertIsDisplayed()
         for (symbol in listOf("Ma", "My", "Mk")) assertTrue(symbol, screen.onAllNodesWithText(symbol, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         folded.performClick()
         settle()
@@ -436,6 +437,15 @@ class ConversationTest {
         settle()
         picture("elements-small")
         folded.assertIsDisplayed()
+    }
+
+    @Test fun aTapOnTheTilesSaysWhoTheyAre() {
+        evening()
+        app.runOnUiThread { app.household.members = listOf("u1" to "avi", "u2" to "maya", "u3" to "alexandra") }
+        settle()
+        screen.onNodeWithContentDescription("with maya, alexandra", substring = true).assertIsDisplayed().performClick()
+        settle()
+        screen.onNodeWithText("alexandra").assertIsDisplayed()
     }
 
     @Test fun markedWords() {
