@@ -6,7 +6,11 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
-/** The merged manifest is what actually ships to Android, including libraries' services. */
+/**
+ * Reads the debug merged manifest, which is what the Android unit tests build; the release manifest is merged from
+ * the same source manifest and dependencies (including libraries' services). Fails if a location foreground service
+ * appears, the target API changes from 36, or location permissions change.
+ */
 class LocationManifestTest {
     private fun mergedManifest(): File {
         val candidates = generateSequence(File("").absoluteFile) { it.parentFile }
