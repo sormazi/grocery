@@ -184,7 +184,10 @@ jobs:
           captures largest
           for file in out/screenshots/*.png; do
             base=$(basename "${file%.png}")
-            sips --resampleWidth 280 -s format jpeg -s formatOptions 40 "$file" --out "out/small/$base.jpg" >/dev/null
+            sips --resampleWidth 240 -s format jpeg -s formatOptions 32 "$file" --out "out/small/$base.jpg" >/dev/null
+            if [ "$(wc -c < "out/small/$base.jpg")" -gt 11000 ]; then
+              sips --resampleWidth 200 -s format jpeg -s formatOptions 28 "$file" --out "out/small/$base.jpg" >/dev/null
+            fi
           done
       - name: Upload screenshots as a workflow artifact
         if: always()
@@ -206,36 +209,21 @@ jobs:
             out/replay-build.log
           if-no-files-found: ignore
           retention-days: 7
-      - name: Report normal-text screenshots
+      - name: Report normal-text screenshots (part 1)
         if: always()
-        run: |
-          if [ ! -d out/small ] || [ -z "$(ls -A out/small 2>/dev/null)" ]; then
-            echo "::notice title=Screenshots::No screenshots were captured."
-            exit 0
-          fi
-          for name in first-start-normal empty-list-normal ten-items-normal one-item-edited-normal settings-lists-normal; do
-            if [ -f "out/small/$name.jpg" ]; then
-              python3 - "$name" <<'PY'
-          import base64, sys
-          label = sys.argv[1]
-          data = base64.b64encode(open('out/small/' + label + '.jpg', 'rb').read()).decode()
-          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%%0A%s" % (label, label, len(data), data))
-          PY
-            fi
-          done
-      - name: Report largest-text screenshots
+        run: python3 .github/ios-check/emit_screenshots.py first-start-normal empty-list-normal
+      - name: Report normal-text screenshots (part 2)
         if: always()
-        run: |
-          if [ ! -d out/small ] || [ -z "$(ls -A out/small 2>/dev/null)" ]; then
-            exit 0
-          fi
-          for name in first-start-largest empty-list-largest ten-items-largest one-item-edited-largest settings-lists-largest; do
-            if [ -f "out/small/$name.jpg" ]; then
-              python3 - "$name" <<'PY'
-          import base64, sys
-          label = sys.argv[1]
-          data = base64.b64encode(open('out/small/' + label + '.jpg', 'rb').read()).decode()
-          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%%0A%s" % (label, label, len(data), data))
-          PY
-            fi
-          done
+        run: python3 .github/ios-check/emit_screenshots.py ten-items-normal one-item-edited-normal
+      - name: Report normal-text screenshots (part 3)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py settings-lists-normal
+      - name: Report largest-text screenshots (part 1)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py first-start-largest empty-list-largest
+      - name: Report largest-text screenshots (part 2)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py ten-items-largest one-item-edited-largest
+      - name: Report largest-text screenshots (part 3)
+        if: always()
+        run: python3 .github/ios-check/emit_screenshots.py settings-lists-largest
