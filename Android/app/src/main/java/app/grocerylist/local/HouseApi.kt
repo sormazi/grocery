@@ -48,7 +48,10 @@ private const val LOOKED = "seen"
 internal fun WebSocket.sayLooked(house:String) = send(JSONObject().put("topic","realtime:house-$house").put("event","broadcast")
     .put("payload",JSONObject().put("type","broadcast").put("event",LOOKED).put("payload",JSONObject())).put("ref",LOOKED).toString())
 
-internal class AccountError(val display:String): Exception()
+internal class AccountError(val display:String,private val code:Int=0): Exception() {
+    /** The server is having trouble, so the same request may work later. */
+    val passing get() = code==429 || code>=500
+}
 
 internal class HouseApi(context:Context) : BackupServer {
     private val prefs = context.getSharedPreferences("house",0)
@@ -59,6 +62,9 @@ internal class HouseApi(context:Context) : BackupServer {
     var expires = 0L
     private val client = OkHttpClient.Builder().followRedirects(false)
         .callTimeout(15,TimeUnit.SECONDS).build()
+
+    /** Notices within a minute that a connection has died without saying so. Until then nothing new would arrive. */
+    private val live by lazy { client.newBuilder().pingInterval(25,TimeUnit.SECONDS).build() }
 
     private fun cipherKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -111,7 +117,7 @@ internal class HouseApi(context:Context) : BackupServer {
                 path.contains("verify") -> "invalid or expired sign-in link or code"
                 path.contains("token?") || it.code==401 -> "sign in again"
                 else -> "could not complete request · try again"
-            })
+            },it.code)
             return if (response.isBlank() || response=="null") JSONObject() else JSONObject(response)
         }
     }
@@ -176,7 +182,7 @@ internal class HouseApi(context:Context) : BackupServer {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()
         val presence = Presence()
-        return client.newWebSocket(req,object: WebSocketListener() {
+        return live.newWebSocket(req,object: WebSocketListener() {
             // Reports this phone as active. Losing this must never cost the list its live updates.
             private fun track(webSocket:WebSocket) {
                 val payload = JSONObject().put("type","presence").put("event","track").put("payload",JSONObject())
