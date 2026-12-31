@@ -17,6 +17,18 @@ class ChatPicksTest {
         cases.joinToString("\n") { (said, wanted) -> "$said => $wanted" }, cases.joinToString("\n") { (said, _) -> "$said => ${picks(said)}" }
     )
 
+    @Test fun aBarOfSomethingIsAThingToBuyAndTheBarIsNot() {
+        fun agreed(name: String) = chatPicks(listOf(Said("1", "a", "$name?"), Said("2", "b", "yes"))).map(ChatPick::name)
+        for (name in listOf("snack bars", "chocolate bar", "candy bar", "cereal bars", "soap bar", "ice cream bars", "shampoo for dog", "dog food", "hot dogs")) {
+            assertEquals(listOf(name), agreed(name))
+            assertTrue(name, isJustAProduct(name))
+        }
+        for (name in listOf("the bar", "the dog", "my cat")) {
+            assertEquals(name, emptyList<String>(), agreed(name))
+            assertFalse(name, isJustAProduct(name))
+        }
+    }
+
     @Test fun thePlanFromARealList() {
         val said = chat("a: same for medicines | a: like cream sunscreen | a: toothpaste | a: shampoo | a: chips? | m: chips | a: something to drink? wine? | a: savugnon blanc? | m: whichever you want | m: hii")
         assertEquals(listOf("cream sunscreen", "toothpaste", "shampoo", "chips", "wine", "savugnon blanc"), chatPicks(said).map { it.name })

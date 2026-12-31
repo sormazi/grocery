@@ -742,7 +742,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         if (message && !item.done && (tappedWord != null || app.chat.made.none { (id, from) -> item.id in from && (id in app.chat.bought || app.items.any { it.id == id }) })) {
                             val names = remember(item.name, tappedWord) { tappedWord?.let(::listOf) ?: namedIn(item.name) }
                             // It says what goes on, since that can be less than what was said. A rewording is saved first.
-                            TextButton(onClick = { app.makeList(names.map { ChatPick(it, listOf(item.id)) }); editId = null }, enabled = theirs || editName == item.name) {
+                            if (names.isNotEmpty()) TextButton(onClick = { app.makeList(names.map { ChatPick(it, listOf(item.id)) }); editId = null }, enabled = theirs || editName == item.name) {
                                 Text("> put on the list: ${names.joinToString()}")
                             }
                         }
