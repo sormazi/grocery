@@ -235,6 +235,7 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Flags.start(applicationContext)
         // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
         val black = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(black, black)
