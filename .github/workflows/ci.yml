@@ -1,0 +1,134 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ''
+      SUPABASE_PUBLISHABLE_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            Android/**/*.gradle*
+            Android/gradle/wrapper/gradle-wrapper.properties
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test and build
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest checkTour lintDebug assembleDebug assembleRelease
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-test-report
+          path: |
+            Android/app/build/reports/tests/testDebugUnitTest
+            Android/app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 7
+
+  server:
+    name: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14.11'
+      - name: Install test dependencies
+        run: |
+          npm install --no-save --no-package-lock @electric-sql/pglite@0.6.4
+          python3 -m pip install --disable-pip-version-check duckdb==1.4.5
+      - name: Node tests
+        run: |
+          node --test relay/*.test.mjs stores/*.test.mjs invites/*.test.mjs supabase/tests/*.test.mjs
+          node --test supabase/tests/*.cjs sharing/sharing.test.cjs
+      - name: SQL schema rollback and replay
+        run: |
+          node <<'NODE'
+          const { PGlite } = require('@electric-sql/pglite');
+          const fs = require('node:fs');
+          const read = path => fs.readFileSync(path, 'utf8');
+          (async () => {
+            const db = new PGlite();
+            await db.exec(`create role anon; create role authenticated; create role service_role;
+              create schema auth; grant usage on schema auth to authenticated, anon;
+              create table auth.users(id uuid primary key, email text);
+              create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid', true), '')::uuid$$;
+              create publication supabase_realtime;`);
+            const apply = async files => {
+              for (const file of files) await db.exec(read(file));
+            };
+            const migrations = [
+              'supabase/migrations/202612150001_household.sql',
+              'supabase/migrations/202612240002_lists.sql',
+              'supabase/migrations/202612270003_notifications.sql'
+            ];
+            const schemas = [
+              'supabase/guest/schema.sql',
+              'supabase/group/schema.sql',
+              'supabase/invite/schema.sql',
+              'supabase/seen/schema.sql',
+              'supabase/backup/schema.sql',
+              'supabase/functions/gmail/schema.sql'
+            ];
+            const rollbacks = [
+              'supabase/backup/rollback.sql',
+              'supabase/seen/rollback.sql',
+              'supabase/invite/rollback.sql',
+              'supabase/group/rollback.sql',
+              'supabase/guest/rollback.sql',
+              'supabase/rollback/117.sql',
+              'supabase/rollback/116.sql'
+            ];
+            await apply(migrations);
+            await apply(schemas);
+            await db.exec('drop function public.gmail_nonce(text); drop table public.gmail_nonces;');
+            await apply(rollbacks);
+            await apply(migrations.slice(1));
+            await apply(schemas);
+            await db.close();
+
+            const sharing = new PGlite();
+            await sharing.exec('create role anon; create role authenticated;');
+            const sharingSql = [read('sharing/schema.sql'), read('sharing/products.sql')];
+            for (const sql of sharingSql) await sharing.exec(sql);
+            await sharing.exec(read('sharing/rollback.sql'));
+            for (const sql of sharingSql) await sharing.exec(sql);
+            await sharing.close();
+            console.log('schemas applied, rolled back and applied again');
+          })().catch(error => { console.error(error); process.exit(1); });
+          NODE
+      - name: Python tests
+        run: python3 stores/overture_test.py
