@@ -1,0 +1,79 @@
+name: screenshots
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ''
+      SUPABASE_PUBLISHABLE_KEY: ''
+      # Only this workflow runs the screenshot tests, and only on GitHub's machine.
+      GROCERY_SCREENSHOTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            Android/**/*.gradle*
+            Android/gradle/wrapper/gradle-wrapper.properties
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0'
+      - name: Check for reference images
+        id: refs
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || find Android/app/src/test/screenshots -name '*.png' -print -quit | grep -q .; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Screenshots are set up, but not recorded yet"
+              echo "No reference images are committed. Record the first set with this workflow on main after PR 61 (shared lists) is on main. Avi approves the first set before the PNGs are committed."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Record screenshots
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain recordRoborazziDebug
+      - name: Compare screenshots
+        if: github.event_name != 'workflow_dispatch' && steps.refs.outputs.ready == 'true'
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain verifyRoborazziDebug
+      - name: Upload screenshots and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: screenshots
+          path: |
+            Android/app/src/test/screenshots
+            Android/app/build/outputs/roborazzi
+            Android/app/build/reports/roborazzi
+            Android/app/build/reports/tests/testDebugUnitTest
+            Android/app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Recording summary
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          {
+            echo "### Screenshots recorded on GitHub"
+            echo "Download the **screenshots** artifact. Avi approves the first set before the PNGs in \`Android/app/src/test/screenshots\` are committed in a pull request."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application' version '8.9.1'
     id 'org.jetbrains.kotlin.android' version '2.1.20'
     id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
+    // Screenshot tests. Build-time only; the libraries below are on the test classpath.
+    id 'io.github.takahirom.roborazzi' version '1.60.0'
 }
 android {
     namespace 'app.grocerylist.local'
@@ -87,6 +89,9 @@ dependencies {
     testImplementation 'androidx.test:core:1.6.1'
     // Taps and swipes the real screens. Test classpath only, at the app's Compose version.
     testImplementation 'androidx.compose.ui:ui-test-junit4:1.7.0'
+    // Screenshot tests. Test classpath only.
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi:1.60.0'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi-compose:1.60.0'
     // Carries an invite through a Play install.
     implementation 'com.android.installreferrer:installreferrer:2.2'
     // Google confirming a Gmail address on the phone. Only the 1.7 previews can ask for it.
@@ -117,4 +122,9 @@ afterEvaluate {
     if (!project.hasProperty('skipTourCheck')) ['packageRelease', 'packageReleaseBundle'].each { name ->
         tasks.named(name) { dependsOn tour }
     }
+}
+
+// Reference images live with the tests, not in build output.
+roborazzi {
+    outputDir.set(file('src/test/screenshots'))
 }
