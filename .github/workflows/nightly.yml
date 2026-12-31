@@ -1,0 +1,345 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/nightly.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ''
+      SUPABASE_PUBLISHABLE_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            Android/**/*.gradle*
+            Android/gradle/wrapper/gradle-wrapper.properties
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Build release APK
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain assembleRelease
+      - name: Sign with a key made for this run only
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          KEY="$RUNNER_TEMP/nightly.jks"
+          PASS="$(openssl rand -hex 24)"
+          trap 'rm -f "$KEY"' EXIT
+          rm -rf nightly-artifacts && mkdir -p nightly-artifacts
+          cp Android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unsigned.apk"
+          zip -q -d "$RUNNER_TEMP/unsigned.apk" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' || true
+          keytool -genkeypair -keystore "$KEY" -storepass "$PASS" -keypass "$PASS" \
+            -alias nightly-smoke -keyalg RSA -keysize 4096 -validity 1 \
+            -dname "CN=nightly smoke" -noprompt
+          "$BT/zipalign" -f -p 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KEY" --ks-key-alias nightly-smoke \
+            --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
+            --min-sdk-version 29 --v2-signing-enabled true --v3-signing-enabled true \
+            --out nightly-artifacts/grocery-release.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs nightly-artifacts/grocery-release.apk | tee "$RUNNER_TEMP/cert.txt"
+          grep -q "Signer #1 certificate DN: CN=nightly smoke" "$RUNNER_TEMP/cert.txt"
+          if grep -qi "Android Debug" "$RUNNER_TEMP/cert.txt"; then
+            echo "The APK is still signed with the debug key."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          cp Android/app/build/outputs/mapping/release/mapping.txt nightly-artifacts/mapping.txt
+          RETRACE="$(find "$HOME/.gradle/caches" \( -name 'r8-*.jar' -o -name 'builder-*.jar' \) -type f 2>/dev/null | while read -r j; do
+            if unzip -l "$j" 2>/dev/null | grep -q 'com/android/tools/r8/retrace/Retrace.class'; then echo "$j"; break; fi
+          done)"
+          if [ -n "$RETRACE" ]; then cp "$RETRACE" nightly-artifacts/retrace.jar; fi
+          ls -l nightly-artifacts
+      - name: Upload release APK and mapping
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-apk
+          path: nightly-artifacts/
+          retention-days: 7
+
+  emulator:
+    name: API ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            image: system-images;android-29;default;x86_64
+          - api: 36
+            image: system-images;android-36;google_apis;x86_64
+    env:
+      SUPABASE_URL: ''
+      SUPABASE_PUBLISHABLE_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK and emulator image
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools emulator ${{ matrix.image }}'
+      - name: Download release APK and mapping
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: release-apk
+          path: nightly-artifacts
+      - name: Run release smoke on API ${{ matrix.api }}
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          export PATH="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 2 -type d -name bin | head -1):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          AVD="nightly-${{ matrix.api }}"
+          API="${{ matrix.api }}"
+          OUT="$GITHUB_WORKSPACE/nightly-out"
+          EMU_LOG="$RUNNER_TEMP/emulator.log"
+          mkdir -p "$OUT"
+          cat > "$RUNNER_TEMP/smoke.py" <<'PY'
+          import os, re, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+
+          ADB = os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools", "adb")
+          if not os.path.exists(ADB):
+              ADB = "adb"
+          PKG = "app.grocerylist.local"
+
+          def adb(*args, timeout=30, check=True):
+              r = subprocess.run([ADB, *args], capture_output=True, timeout=timeout)
+              if check and r.returncode != 0:
+                  raise RuntimeError("adb " + " ".join(args) + " failed: " + r.stderr.decode(errors="replace"))
+              return r
+
+          def shell(*args, timeout=30, check=True):
+              return adb("shell", *args, timeout=timeout, check=check)
+
+          def dump():
+              shell("uiautomator", "dump", "/sdcard/window.xml", check=False)
+              r = shell("cat", "/sdcard/window.xml", check=False)
+              text = r.stdout.decode("utf-8", errors="replace")
+              start = text.find("<?xml")
+              if start < 0:
+                  return []
+              try:
+                  root = ET.fromstring(text[start:])
+              except ET.ParseError:
+                  return []
+              nodes = []
+              for n in root.iter("node"):
+                  a = n.attrib
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", a.get("bounds", ""))
+                  if not m:
+                      continue
+                  x1, y1, x2, y2 = map(int, m.groups())
+                  node = dict(a)
+                  node["x"] = (x1 + x2) // 2
+                  node["y"] = (y1 + y2) // 2
+                  nodes.append(node)
+              return nodes
+
+          def find_any(pred, timeout=0):
+              end = time.time() + timeout
+              while True:
+                  for n in dump():
+                      if pred(n):
+                          return n
+                  if time.time() >= end:
+                      return None
+                  time.sleep(0.4)
+
+          def find(pred, timeout=30, label=""):
+              end = time.time() + timeout
+              last = []
+              while time.time() < end:
+                  last = dump()
+                  for n in last:
+                      if pred(n):
+                          return n
+                  time.sleep(0.4)
+              texts = [n.get("text", "") for n in last if n.get("text")]
+              descs = [n.get("content-desc", "") for n in last if n.get("content-desc")]
+              raise AssertionError("not found " + label + "; text=" + repr(texts[:30]) + " desc=" + repr(descs[:30]))
+
+          def tap(n):
+              adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
+              time.sleep(0.5)
+
+          def text_is(value):
+              return lambda n: (n.get("text") or "").strip() == value
+
+          def text_has(value):
+              return lambda n: value in (n.get("text") or "")
+
+          def desc_has(value):
+              return lambda n: value in (n.get("content-desc") or "")
+
+          def wait_text(value, timeout=30):
+              return find(text_is(value), timeout, "text " + repr(value))
+
+          def wait_desc(value, timeout=30):
+              return find(desc_has(value), timeout, "description containing " + repr(value))
+
+          def hide_keyboard():
+              shown = shell("dumpsys", "input_method", check=False).stdout.decode(errors="replace")
+              if "mInputShown=true" in shown or "isInputViewShown=true" in shown:
+                  adb("shell", "input", "keyevent", "4")
+                  time.sleep(0.5)
+
+          adb("wait-for-device")
+          adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
+          find(lambda n: text_has("· add items")(n) or text_is("add an item")(n), 60, "the tutorial or the list")
+
+          # Finish the tutorial: next through every lesson, then done.
+          for _ in range(20):
+              button = find_any(lambda n: (n.get("text") or "").strip() in ("next", "done"), timeout=2)
+              if button is None:
+                  break
+              label = (button.get("text") or "").strip()
+              tap(button)
+              time.sleep(0.7)
+              if label == "done":
+                  break
+          wait_text("add an item", 30)
+          end = time.time() + 10
+          while time.time() < end:
+              if not any((n.get("text") or "").strip() in ("next", "done", "skip") for n in dump()):
+                  break
+              time.sleep(0.4)
+
+          # Add an item.
+          tap(wait_text("add an item"))
+          time.sleep(0.4)
+          adb("shell", "input", "text", "milk")
+          time.sleep(0.3)
+          adb("shell", "input", "keyevent", "66")
+          wait_desc("Check milk", 20)
+          hide_keyboard()
+
+          # Check it.
+          tap(wait_desc("Check milk"))
+          wait_desc("Uncheck milk", 20)
+          hide_keyboard()
+
+          # Switch lists: make a private list and open it.
+          tap(wait_desc("change or edit lists"))
+          tap(wait_text("> new list", 20))
+          tap(wait_text("list name", 20))
+          time.sleep(0.3)
+          adb("shell", "input", "text", "nightly")
+          time.sleep(0.3)
+          adb("shell", "input", "keyevent", "66")
+          wait_desc("nightly", 30)
+          wait_text("nothing here yet.", 30)
+          hide_keyboard()
+
+          # Switch back to the personal list.
+          tap(wait_desc("change or edit lists"))
+          tap(wait_desc("personal list", 20))
+          wait_desc("personal list", 30)
+          wait_desc("Uncheck milk", 30)
+          hide_keyboard()
+
+          # Close and reopen the app.
+          adb("shell", "am", "force-stop", PKG)
+          time.sleep(1.0)
+          if shell("pidof", PKG, check=False).stdout.strip():
+              raise AssertionError("the app still runs after force-stop")
+          adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
+          wait_desc("personal list", 60)
+          wait_desc("Uncheck milk", 30)
+          if find_any(text_is("next"), timeout=1) or find_any(text_is("skip"), timeout=1):
+              raise AssertionError("the tutorial came back after reopening")
+          if not shell("pidof", PKG, check=False).stdout.strip():
+              raise AssertionError("the app is not running after reopening")
+          print("release smoke passed")
+          PY
+          echo no | avdmanager create avd --force --name "$AVD" --package "${{ matrix.image }}" --device pixel_5
+          emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto -wipe-data > "$EMU_LOG" 2>&1 &
+          EMU_PID=$!
+          cleanup() {
+            status=$?
+            trap - EXIT
+            adb logcat -d -v threadtime > "$OUT/logcat-api$API.txt" 2>/dev/null || true
+            adb logcat -d -b crash -v threadtime > "$OUT/crash-api$API.txt" 2>/dev/null || true
+            adb exec-out screencap -p > "$OUT/screenshot-api$API.png" 2>/dev/null || true
+            cp "$EMU_LOG" "$OUT/emulator-api$API.log" 2>/dev/null || true
+            kill "$EMU_PID" 2>/dev/null || true
+            wait "$EMU_PID" 2>/dev/null || true
+            exit $status
+          }
+          trap cleanup EXIT
+          adb wait-for-device
+          for i in $(seq 1 180); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
+          adb shell input keyevent 82 || true
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install -r -g nightly-artifacts/grocery-release.apk
+          for p in RECORD_AUDIO POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
+            adb shell pm grant app.grocerylist.local android.permission.$p 2>/dev/null || true
+          done
+          python3 "$RUNNER_TEMP/smoke.py"
+          if adb logcat -d -b crash | grep -q "app.grocerylist.local"; then
+            echo "The release app crashed."
+            cat "$OUT/crash-api$API.txt" || true
+            exit 1
+          fi
+      - name: Retrace crash with mapping.txt
+        if: failure()
+        run: |
+          set -euo pipefail
+          API="${{ matrix.api }}"
+          CRASH="nightly-out/crash-api$API.txt"
+          if [ ! -f "$CRASH" ] || ! grep -q "app.grocerylist.local" "$CRASH"; then
+            echo "No app crash found to retrace."
+            exit 0
+          fi
+          awk '/FATAL EXCEPTION/{flag=1} flag' "$CRASH" > "nightly-out/stack-api$API.txt" || true
+          if [ -f nightly-artifacts/retrace.jar ] && [ -s "nightly-out/stack-api$API.txt" ]; then
+            java -cp nightly-artifacts/retrace.jar com.android.tools.r8.retrace.Retrace nightly-artifacts/mapping.txt "nightly-out/stack-api$API.txt" | tee "nightly-out/retrace-api$API.txt"
+            echo "App frames after retrace:"
+            grep -E 'at app\.grocerylist' "nightly-out/retrace-api$API.txt" | head -5 || true
+          else
+            echo "Cannot retrace: retrace.jar or stack trace missing."
+            cat "$CRASH" || true
+          fi
+      - name: Upload screenshot, log and retrace output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nightly-api-${{ matrix.api }}
+          path: nightly-out/
+          if-no-files-found: warn
+          retention-days: 7
