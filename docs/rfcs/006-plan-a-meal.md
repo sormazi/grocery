@@ -11,10 +11,13 @@
 | Moment | Words |
 |---|---|
 | You wrote about a meal | Above your message box, only for you: "plan tacos for friday?" with **plan it** and a way to dismiss it. Also always in the list's menu: "plan a meal" |
-| The questions | "making", "for" (people), "when", and **draft the list** |
-| The draft, only for you | Things with amounts on the paper list. Tap to cross out, type to add. **share with everyone** |
-| No draft came back, or offline | "couldn't draft this. add things yourself." The rest works |
-| In the chat | "tacos for 5, friday 7 pm. who's getting what?" and "6 of 10 taken" |
+| The questions | "making", "for" (people), "when", and **draft the list**. Under that button: "google's gemini gets what you're making and for how many, never the chat. people at google may read it." |
+| The draft, only for you | Things with amounts on the paper list. Tap to cross out, type to add. "only you see this until you share it", **share with everyone** |
+| While it is written | "writing the list…" |
+| No draft came back, or offline | "couldn't draft this. add things yourself." with **try again**. The rest works |
+| Closed before sharing | The offer line says "your tacos list" with **open** |
+| In the chat | "tacos for 5, friday 7 pm. who's getting what?", "6 of 10 taken" and **pick something**, which opens the paper with open things first |
+| Everything is taken | "all 10 taken", "you're bringing 6 limes and 2 bags ice" if you hold something, and **see the list** |
 | Each open thing | **i'll get this**, as in RFC 003 |
 | The evening before | "tacos tomorrow: limes, ice and cheese still need someone" |
 | The day itself | "tacos tonight: you're bringing limes" ("tacos today" for a meal before 5 pm) |
@@ -43,6 +46,9 @@ An RFC 005 message with one more optional field, and its things as ordinary rows
 
 ### The offer
 Worked out on the phone, only from a message its owner just sent: a meal word or a dish, and a day or time. It never reads other people's messages, never sends anything, and shows once for each message. Dismissing is remembered on this phone only.
+
+### The draft before sharing
+Kept on this phone only, one for each list, until it is shared, dismissed or its time has passed. It is not in the backup and no one else is told. Changing the meal or the number of people never asks Google again by itself: it needs another tap on **draft the list**, which replaces the drafted things and keeps the ones the person typed. Changing the time sends nothing. While an undo is showing, the offer line waits for it.
 
 ### Drafting
 `POST /draft` on the voice server (`relay/`), same phone check as `/infer`:
