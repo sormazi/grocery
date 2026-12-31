@@ -91,14 +91,24 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
+          xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+          APPROVAL="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/com.apple.launchservices.schemeapproval.plist"
+          mkdir -p "$(dirname "$APPROVAL")"
+          python3 - "$APPROVAL" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          try:
+              with open(path, "rb") as f:
+                  data = plistlib.load(f)
+          except Exception:
+              data = {}
+          data["com.apple.CoreSimulator.CoreSimulatorBridge-->grocerylist"] = "app.grocerylist.local"
+          data["com.apple.CoreSimulator.CoreSimulatorBridge-->app.grocerylist.local"] = "app.grocerylist.local"
+          with open(path, "wb") as f:
+              plistlib.dump(data, f, fmt=plistlib.FMT_BINARY)
+          PY
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->grocerylist" -string app.grocerylist.local || true
-          xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->app.grocerylist.local" -string app.grocerylist.local || true
-          xcrun simctl shutdown "$UDID"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          sleep 10
           DATA=""
           clean_install() {
             xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
