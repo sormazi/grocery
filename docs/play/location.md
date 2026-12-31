@@ -57,7 +57,7 @@ Record two clips on the same fresh install of the build you will submit, then jo
 
 - **0:00–0:03** — Open Grocery for the first time. The permissions screen is showing "precise location" and what it is for: "save or find stores. finding sends your rough location to a map service." Tap **continue**.
 - **0:03–0:07** — Android's foreground location prompt appears. Choose while using the app (allow precise location).
-- **0:07–0:11** — The next screen is headed "store alerts" and shows the prominent explanation: "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store." Hold on this screen so the words are readable. Tap **continue**.
+- **0:07–0:11** — The next screen is headed "store alerts" and shows the prominent explanation: "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists." (A build without the stores server shows the shorter sentence ending "…at a saved store.") Hold on this screen so the words are readable. Tap **continue**.
 - **0:11–0:13** — Android's background location prompt appears (on Android 11+ this may be the system location screen; show the choice such as "allow all the time"). Choose it.
 
 **Clip 2 — same install, saved store and closed-app alert (about 14 seconds):**
@@ -75,7 +75,7 @@ Grocery uses background location to alert you when you arrive at a store you sav
 
 ## What Avi does by hand
 
-1. Record the video on a real phone: two clips on the same fresh install, using an invented test store saved beforehand **by address**, then join them into one video of 30 seconds or less. Show the explanation, the Android prompts, the app closed and the alert arriving. Do not save the test store with "save my location" for the video; it stays silent until the next visit.
+1. Record the video on a real phone: two clips on the same fresh install, using an invented test store saved beforehand **by address**, then join them into one video of 30 seconds or less. Show the explanation (the sentence naming nearby stores in a build with the stores server), the Android prompts, the app closed and the alert arriving. Do not save the test store with "save my location" for the video; it stays silent until the next visit.
 2. Open the privacy policy link and check that it shows the **Location and stores** section. The policy page is already public; no secrets to set.
 3. In Play Console, submit the background location declaration: select the background location use, enter the one-feature answer **"alerts when you arrive at a store you saved"** (paste the form answer above), add the video link, and point to the privacy policy URL.
 4. In Play Console, submit the precise-location (Minimum Scope) declaration: select **Area specific actions** (and **Other** for saving the store you are at if the form allows another use case) and paste the Question 2 justification. This declaration is due January 27, 2027 for apps requesting `ACCESS_FINE_LOCATION`, even while the app targets API 36.
