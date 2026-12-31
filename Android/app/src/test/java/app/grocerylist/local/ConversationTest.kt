@@ -248,6 +248,7 @@ class ConversationTest {
     private fun tap(message: String, word: String) {
         val node = screen.onNode(
             hasAnyAncestor(hasContentDescription(message, substring = true)) and
+                hasText(word, substring = true) and
                 SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
             useUnmergedTree = true
         )
