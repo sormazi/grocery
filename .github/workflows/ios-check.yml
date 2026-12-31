@@ -98,6 +98,7 @@ jobs:
           xcrun simctl shutdown "$UDID"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
+          sleep 10
           DATA=""
           clean_install() {
             xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
@@ -149,7 +150,14 @@ jobs:
             xcrun simctl launch "$UDID" app.grocerylist.local
           }
           shot() {
-            xcrun simctl io "$UDID" screenshot "out/screenshots/$1.png" >/dev/null
+            local tmp="out/screenshots/$1.png"
+            local tries=0
+            while [ "$tries" -lt 8 ]; do
+              xcrun simctl io "$UDID" screenshot "$tmp" >/dev/null
+              if [ "$(wc -c < "$tmp")" -gt 60000 ]; then return 0; fi
+              sleep 3
+              tries=$((tries + 1))
+            done
           }
           captures() {
             local size="$1"
