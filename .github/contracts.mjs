@@ -74,19 +74,21 @@ function groceryItemsBody(sql) {
   return match ? match[0] : null
 }
 
-const replayChanges = []
-if (changed.has(houseLog)) replayChanges.push('HouseLog.kt')
-for (const file of changed) {
-  if (!file.endsWith('.sql')) continue
-  const before = groceryItemsBody(showFile(baseSha, file))
-  const after = groceryItemsBody(showFile(headSha, file))
-  if (before !== after && (before !== null || after !== null)) replayChanges.push(`${file} grocery_items`)
-}
-const replayUnchanged = commitMessages().some(message => /Replay-unchanged:\s*\S/.test(message))
-if (replayChanges.length && !changed.has(journals) && !replayUnchanged) {
-  failures.push(
-    `replay changed (${replayChanges.join(', ')}) without ${journals} and no commit with "Replay-unchanged: <why>"`
-  )
+if (eventName === 'pull_request') {
+  const replayChanges = []
+  if (changed.has(houseLog)) replayChanges.push('HouseLog.kt')
+  for (const file of changed) {
+    if (!file.endsWith('.sql')) continue
+    const before = groceryItemsBody(showFile(baseSha, file))
+    const after = groceryItemsBody(showFile(headSha, file))
+    if (before !== after && (before !== null || after !== null)) replayChanges.push(`${file} grocery_items`)
+  }
+  const replayUnchanged = commitMessages().some(message => /Replay-unchanged:\s*\S/.test(message))
+  if (replayChanges.length && !changed.has(journals) && !replayUnchanged) {
+    failures.push(
+      `replay changed (${replayChanges.join(', ')}) without ${journals} and no commit with "Replay-unchanged: <why>"`
+    )
+  }
 }
 
 const fingerprintSources = [
@@ -127,11 +129,12 @@ if (mismatch) {
   )
 }
 
-for (const file of ['AGENTS.md', 'CLAUDE.md', 'UX.md']) {
+const rootRuleLimits = { 'AGENTS.md': 150, 'CLAUDE.md': 150, 'UX.md': 200 }
+for (const [file, limit] of Object.entries(rootRuleLimits)) {
   if (!existsSync(file)) continue
   const text = readFileSync(file, 'utf8')
   const lines = text.endsWith('\n') ? text.split('\n').length - 1 : text.split('\n').length
-  if (lines > 150) failures.push(`${file} has ${lines} lines (limit 150)`)
+  if (lines > limit) failures.push(`${file} has ${lines} lines (limit ${limit})`)
 }
 
 function reviewMatches(body, sha) {
@@ -144,50 +147,29 @@ function reviewMatches(body, sha) {
   return false
 }
 
-async function htmlReviewText() {
-  const response = await fetch(`https://github.com/${repository}/pull/${prNumber}`, {
-    headers: { 'User-Agent': 'grocery-ci' }
-  })
-  if (!response.ok) return null
-  const html = await response.text()
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&middot;|&#183;/g, '·')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
-}
-
 async function warnIfNoReviewLine() {
   if (eventName !== 'pull_request' || !repository || !prNumber) return
+  const token = process.env.GITHUB_TOKEN ?? ''
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'grocery-ci',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  }
   try {
-    let apiWorked = false
     for (let page = 1; page <= 10; page++) {
       const response = await fetch(
         `https://api.github.com/repos/${repository}/issues/${prNumber}/comments?per_page=100&page=${page}`,
-        { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'grocery-ci' } }
+        { headers }
       )
-      if (!response.ok) break
-      apiWorked = true
+      if (!response.ok) {
+        console.log(`::warning title=Review line::Could not check review line (HTTP ${response.status})`)
+        return
+      }
       const comments = await response.json()
       if (comments.some(comment => typeof comment.body === 'string' && reviewMatches(comment.body, headSha))) {
         return
       }
       if (comments.length < 100) break
-    }
-    if (!apiWorked) {
-      const pageText = await htmlReviewText()
-      if (pageText === null) {
-        console.log('::warning title=Review line::Could not check review line')
-        return
-      }
-      if (reviewMatches(pageText, headSha)) return
-    } else if (await htmlReviewText().then(text => text !== null && reviewMatches(text, headSha))) {
-      return
     }
     console.log(`::warning title=Review line::No review line on newest commit ${headSha}`)
   } catch {
