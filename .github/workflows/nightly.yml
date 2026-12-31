@@ -114,7 +114,7 @@ jobs:
           name: release-apk
           path: nightly-artifacts
       - name: Run release smoke on API ${{ matrix.api }}
-        timeout-minutes: 25
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           export PATH="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 2 -type d -name bin | head -1):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -213,9 +213,11 @@ jobs:
                   adb("shell", "input", "keyevent", "4")
                   time.sleep(0.5)
 
+          print("== waiting for app", flush=True)
           adb("wait-for-device")
           adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
           find(lambda n: text_has("· add items")(n) or text_is("add an item")(n), 60, "the tutorial or the list")
+          print("== finishing tutorial", flush=True)
 
           # Finish the tutorial: next through every lesson, then done.
           for _ in range(20):
@@ -235,6 +237,7 @@ jobs:
               time.sleep(0.4)
 
           # Add an item.
+          print("== adding item", flush=True)
           tap(wait_text("add an item"))
           time.sleep(0.4)
           adb("shell", "input", "text", "milk")
@@ -244,11 +247,13 @@ jobs:
           hide_keyboard()
 
           # Check it.
+          print("== checking item", flush=True)
           tap(wait_desc("Check milk"))
           wait_desc("Uncheck milk", 20)
           hide_keyboard()
 
           # Switch lists: make a private list and open it.
+          print("== switching lists", flush=True)
           tap(wait_desc("change or edit lists"))
           tap(wait_text("> new list", 20))
           tap(wait_text("list name", 20))
@@ -261,6 +266,7 @@ jobs:
           hide_keyboard()
 
           # Switch back to the personal list.
+          print("== switching back", flush=True)
           tap(wait_desc("change or edit lists"))
           tap(wait_desc("personal list", 20))
           wait_desc("personal list", 30)
@@ -268,6 +274,7 @@ jobs:
           hide_keyboard()
 
           # Close and reopen the app.
+          print("== closing and reopening", flush=True)
           adb("shell", "am", "force-stop", PKG)
           time.sleep(1.0)
           if shell("pidof", PKG, check=False).stdout.strip():
@@ -281,27 +288,51 @@ jobs:
               raise AssertionError("the app is not running after reopening")
           print("release smoke passed")
           PY
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          command -v adb
+          command -v emulator
+          command -v avdmanager
+          ls -l /dev/kvm || true
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm || true; fi
+          echo "== create avd"
           echo no | avdmanager create avd --force --name "$AVD" --package "${{ matrix.image }}" --device pixel_5
+          echo "== start emulator"
           emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto -wipe-data > "$EMU_LOG" 2>&1 &
           EMU_PID=$!
           cleanup() {
             status=$?
             trap - EXIT
-            adb logcat -d -v threadtime > "$OUT/logcat-api$API.txt" 2>/dev/null || true
-            adb logcat -d -b crash -v threadtime > "$OUT/crash-api$API.txt" 2>/dev/null || true
-            adb exec-out screencap -p > "$OUT/screenshot-api$API.png" 2>/dev/null || true
+            timeout 15 adb logcat -d -v threadtime > "$OUT/logcat-api$API.txt" 2>/dev/null || true
+            timeout 15 adb logcat -d -b crash -v threadtime > "$OUT/crash-api$API.txt" 2>/dev/null || true
+            timeout 15 adb exec-out screencap -p > "$OUT/screenshot-api$API.png" 2>/dev/null || true
             cp "$EMU_LOG" "$OUT/emulator-api$API.log" 2>/dev/null || true
             kill "$EMU_PID" 2>/dev/null || true
             wait "$EMU_PID" 2>/dev/null || true
             exit $status
           }
           trap cleanup EXIT
-          adb wait-for-device
-          for i in $(seq 1 180); do
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          if ! timeout 60 adb wait-for-device; then
+            echo "adb did not find the emulator"
+            cat "$EMU_LOG" || true
+            exit 1
+          fi
+          for i in $(seq 1 150); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "the emulator exited before boot"
+              cat "$EMU_LOG" || true
+              exit 1
+            fi
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
+          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+            echo "the emulator did not finish booting"
+            cat "$EMU_LOG" || true
+            exit 1
+          fi
+          echo "== emulator ready"
           adb shell input keyevent 82 || true
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
@@ -310,7 +341,7 @@ jobs:
           for p in RECORD_AUDIO POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
             adb shell pm grant app.grocerylist.local android.permission.$p 2>/dev/null || true
           done
-          python3 "$RUNNER_TEMP/smoke.py"
+          python3 -u "$RUNNER_TEMP/smoke.py"
           if adb logcat -d -b crash | grep -q "app.grocerylist.local"; then
             echo "The release app crashed."
             cat "$OUT/crash-api$API.txt" || true
