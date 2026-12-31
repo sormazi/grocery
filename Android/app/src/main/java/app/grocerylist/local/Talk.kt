@@ -19,6 +19,7 @@ internal class Talk(private val app: GroceryActivity) {
     var deleted by mutableStateOf<ChatMessage?>(null)
         private set
     private var held: String? = null
+    private var offers = 0
     private var said: String? = null
 
     /** Said by others while this list was not on screen. What arrives while someone is looking isn't missed. */
@@ -47,7 +48,7 @@ internal class Talk(private val app: GroceryActivity) {
         household.caughtUp()
         val put = landing.changes.map(Change::item)
         // One undo takes back both. A message that put nothing on the list is deleted like any other.
-        app.update(put + line + app.items, landing.changes, if (put.isEmpty()) emptySet() else (put + line).mapTo(HashSet(), Item::id), op = op)
+        app.update(listOf(line) + put + app.items, landing.changes, if (put.isEmpty()) emptySet() else (put + line).mapTo(HashSet(), Item::id), op = op)
         messages = messages + ChatMessage(line.id, clean, true, household.uid, null, op.getLong("time"), re?.id)
         app.landed(landing)
         return true
@@ -72,15 +73,24 @@ internal class Talk(private val app: GroceryActivity) {
         // Lets go of the one before.
         app.update(app.items.filterNot { it.id == now.id }, emptyList(), op = op, held = true)
         messages = messages - now
-        deleted = now
-        held = op.getString("id")
-        app.window.decorView.postDelayed({ if (held == op.getString("id")) settle() }, app.readingTime())
+        offerUndo(now, op.getString("id"))
+    }
+    private fun offerUndo(message: ChatMessage, op: String) {
+        deleted = message
+        held = op
+        val turn = ++offers
+        app.window.decorView.postDelayed({ if (held == op && turn == offers) settle() }, app.readingTime())
     }
 
     fun undoDelete() {
         val op = held ?: return
+        val message = deleted ?: return
         forget()
-        app.reread({ takeBack(op) }) { back -> if (!back) app.say("too late to undo.") }
+        app.reread({ takeBack(op) }) { back ->
+            if (back == false) app.say("too late to undo.")
+            // Still held back. Another delete meanwhile has let it go.
+            else if (back == null && held == null && household.active) offerUndo(message, op)
+        }
     }
 
     /** The undo line goes away, and the delete goes to the others. */

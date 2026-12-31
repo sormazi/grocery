@@ -55,6 +55,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     var missed by mutableStateOf<Pair<Long,Long>?>(null)
         private set
     private var opening = false
+    private class Turned(val house:String?, val left:Long?, val missed:Pair<Long,Long>?, val opening:Boolean)
     /** Whoever answers has read it. */
     fun caughtUp() { missed=null; opening=false }
     private var deaf = false
@@ -113,6 +114,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         /** The shared list on screen. It updates live, so it needs no notifications. */
         @Volatile var visible:String? = null
             private set
+        /** What was new on the list before the phone was turned. It is still new after that. */
+        private var turned:Turned? = null
     }
     internal val push = Push(app.applicationContext)
 
@@ -123,9 +126,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         lastRefresh=0L
         // Coming back from a permission question isn't opening the list again.
         if (!active) {
-            left=house?.let { prefs.getLong(READ+it,-1L) }?.takeIf { it>=0 }
-            missed=null
-            opening=true
+            val before=turned?.takeIf { it.house==house }
+            turned=null
+            left=if (before!=null) before.left else house?.let { prefs.getLong(READ+it,-1L) }?.takeIf { it>=0 }
+            missed=before?.missed
+            opening=before?.opening ?: true
         }
         active = true
         deaf = false
@@ -150,7 +155,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         sync()
     }
 
-    fun pause() {
+    /** [turning] when Android only makes the screen again, such as after turning the phone. */
+    fun pause(turning:Boolean=false) {
+        turned=if (turning) Turned(house,left,missed,opening) else null
         active = false
         visible = null
         runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connections) }

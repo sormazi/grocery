@@ -346,7 +346,7 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
-        household.pause()
+        household.pause(isChangingConfigurations)
         talk.forget()
         nearby.refresh() // the list may now need another kind of store
         CloudBackup.schedule(applicationContext)
@@ -629,6 +629,8 @@ class GroceryActivity : ComponentActivity() {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "last change wasn't saved. try again."
+                    // The undo line makes way for this, so what it held back goes out.
+                    talk.settle()
                     deleted = null
                     removedStock = null
                     if (op?.getString("kind") == "buy") sharing.undone(op.getString("id"))
@@ -636,7 +638,6 @@ class GroceryActivity : ComponentActivity() {
                         items = restored.first
                         stock = restored.second
                         talk.read(restored.third)
-                        talk.forget()
                         chat = shown.first
                         getters = shown.second
                         canUndo = items.any { it.id in addedIds }
@@ -795,7 +796,8 @@ class GroceryActivity : ComponentActivity() {
         val landing = landing(added, list)
         val asked = landing.changes
         changes += asked
-        val all = asked.map(Change::item) + added
+        // In the order they are saved, or the list on screen and the saved one differ and a purchase is refused.
+        val all = added + asked.map(Change::item)
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
         landed(landing)
         val now = before.singleOrNull()?.let { old -> list.first { it.id == old.id }.name }
@@ -949,8 +951,8 @@ class GroceryActivity : ComponentActivity() {
             runOnUiThread { if (!isDestroyed) household.sync() }
         }
     }
-    /** Changes the history itself, then shows the list as it is after that. */
-    internal fun reread(change: SQLiteDatabase.() -> Boolean, done: (Boolean) -> Unit) {
+    /** Changes the history itself, then shows the list as it is after that. [done] gets null when it couldn't be saved. */
+    internal fun reread(change: SQLiteDatabase.() -> Boolean, done: (Boolean?) -> Unit) {
         val file = listFile
         val expected = revision
         Memory.queue.execute {
@@ -958,7 +960,7 @@ class GroceryActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed || file != Memory.activeFile(this)) return@runOnUiThread
                 result.onSuccess { (changed, list) -> remote(list, expected); done(changed) }
-                    .onFailure { status = "couldn't undo that. try again." }
+                    .onFailure { status = "couldn't undo that. try again."; done(null) }
             }
         }
     }

@@ -209,7 +209,7 @@ class TalkTest {
         talk.delete(message("Oops")); idle()
         controller!!.pause().stop(); idle()
         assertNull(talk.deleted)
-        controller!!.start().resume(); idle()
+        controller!!.restart().start().resume(); idle()
         assertEquals(1, sent("delete").size)
     }
 
@@ -260,7 +260,7 @@ class TalkTest {
         assertEquals(0, talk.unread)
         controller!!.pause().stop(); idle()
         val first = maya("Missed one"); maya("Missed two")
-        controller!!.start().resume(); idle()
+        controller!!.restart().start().resume(); idle()
         assertEquals(2, talk.unread)
         assertEquals(first, talk.firstUnread)
         maya("Live"); app.household.sync(); idle()
@@ -281,5 +281,59 @@ class TalkTest {
         app.add("On my way, Maya"); idle()
         assertTrue(talk.messages.isEmpty())
         assertFalse("and nothing new is written", log.last().second.getJSONArray("rows").getJSONObject(0).has("text"))
+    }
+
+    /** The list on screen and the saved one have to agree, or the purchase is refused. */
+    @Test fun whatAMessagePutOnTheListCanBeBought() {
+        maya("Where are you?"); maya("lol, on my way"); open()
+        log += "u1" to saying("mine", "I'm on my way")!!; app.household.sync(); idle()
+        talk.send("We need Ice"); idle()
+        app.toggle(app.items.single { it.name == "ice" }); idle()
+        app.confirmPurchases(); idle()
+        assertEquals("1 item moved home.", app.moved)
+        assertTrue(app.stock.any { it.name == "ice" })
+        assertTrue("We need Ice" in words())
+    }
+
+    @Test fun aFailedSaveDoesNotKeepADeleteFromTheOthers() {
+        maya("Hi")
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        Memory(context, shared).use { it.writableDatabase.execSQL("CREATE TRIGGER broken BEFORE INSERT ON journal WHEN NEW.payload LIKE '%reaction%' BEGIN SELECT RAISE(ABORT,'full'); END") }
+        talk.react(message("Hi"), "👍"); idle()
+        assertEquals("last change wasn't saved. try again.", app.status)
+        assertTrue("it isn't shown as saved", message("Hi").reactions.isEmpty())
+        assertNull(talk.deleted)
+        assertEquals(1, sent("delete").size)
+        assertEquals(listOf("Hi"), words())
+    }
+    @Test fun anUndoThatCouldNotBeSavedCanBeTriedAgain() {
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        val stop = "CREATE TRIGGER broken BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'full'); END"
+        Memory(context, shared).use { it.writableDatabase.execSQL(stop) }
+        talk.undoDelete(); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        Memory(context, shared).use { it.writableDatabase.execSQL("DROP TRIGGER broken") }
+        talk.undoDelete(); idle()
+        assertEquals(listOf("Oops"), words())
+        pass(60)
+        assertTrue(sent("delete").isEmpty())
+    }
+
+    @Test fun turningThePhoneKeepsWhatIsNew() {
+        maya("Before")
+        open()
+        controller!!.pause().stop(); idle()
+        val first = maya("Missed")
+        controller!!.restart().start().resume(); idle()
+        assertEquals(first, talk.firstUnread)
+        controller!!.recreate(); idle()
+        assertEquals(first, talk.firstUnread)
+        close()
+        open()
+        assertEquals("opened again, it was read", 0, talk.unread)
     }
 }

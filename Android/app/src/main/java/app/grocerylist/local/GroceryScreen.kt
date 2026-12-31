@@ -216,7 +216,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (app.chat.exists) {
             // Someone else's message doesn't take the shopping list away from under a finger.
             if (first == null || !app.justAdded(first)) return@SideEffect
-            if (first in app.chat.made) return@SideEffect listState.requestScrollToItem(0)
+            if (app.items.any { it.id in app.chat.made && app.justAdded(it.id) }) return@SideEffect listState.requestScrollToItem(0)
         }
         val at = lines.indexOf(first) + if (app.review.isEmpty()) 0 else 1
         val shown = listState.layoutInfo.visibleItemsInfo
