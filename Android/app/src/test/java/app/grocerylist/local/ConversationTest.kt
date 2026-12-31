@@ -458,4 +458,113 @@ class ConversationTest {
         screen.onNodeWithText("done shopping").assertIsDisplayed()
         picture("small-open")
     }
+
+    private val chatLines get() = Memory(Fixture.context, shared).use { it.writableDatabase.conversation("u1").map(ChatMessage::text) }
+    private fun hears(vararg clear: String, unsure: List<String> = emptyList()) { act { heard(Inference(clear.toList(), unsure)) }; settle() }
+    private val audio get() = screen.onAllNodesWithText("audio goes to google gemini", substring = true, useUnmergedTree = true)
+
+    @Test fun whatIsSpokenGoesOnThePaperAndNotInTheChat() {
+        made()
+        val said = chatLines
+        val before = onPaper
+        hears("milk", "eggs")
+        assertEquals(before.toSet() + setOf("milk", "eggs"), onPaper.toSet())
+        assertEquals("nothing was said", said, chatLines)
+        screen.onNodeWithContentDescription("milk", substring = true).assertDoesNotExist()
+        // The other phones read the same from what is sent.
+        Memory(Fixture.context, shared).use { assertTrue(it.readableDatabase.chatList().made.keys.containsAll(app.items.filter { row -> row.name in setOf("milk", "eggs") }.map(Item::id))) }
+        act { undo() }
+        assertEquals("one undo for what was said at once", before.toSet(), onPaper.toSet())
+        assertEquals(said, chatLines)
+    }
+
+    @Test fun aRepeatChangesTheAmountAndAMessageIsNoRepeat() {
+        made()
+        act { add("ice?") }
+        hears("milk", "ice?")
+        assertTrue("$onPaper", "ice?" in onPaper)
+        hears("2 milk")
+        assertEquals(listOf("2 milk"), onPaper.filter { "milk" in it })
+        act { heard(Inference(listOf("milk"), emptyList())) } // it goes away by itself
+        assertEquals(listOf("2 milk"), onPaper.filter { "milk" in it })
+        assertEquals("2 milk is already on the list.", app.status)
+    }
+
+    @Test fun aSpokenThingPutBackStaysOnThePaper() {
+        made()
+        val said = chatLines
+        hears("milk")
+        act { delete(items.first { it.name == "milk" }) }
+        assertFalse("milk" in onPaper)
+        act { undo() }
+        assertTrue("milk" in onPaper)
+        assertEquals(said, chatLines)
+    }
+
+    @Test fun thePhonesOwnDictationGoesOnThePaperToo() {
+        made()
+        val said = chatLines
+        act { add("milk next eggs", spoken = true) }
+        assertTrue("$onPaper", onPaper.containsAll(listOf("milk", "eggs")))
+        assertEquals(said, chatLines)
+    }
+
+    @Test fun speakingToTheOpenPaper() {
+        made()
+        folded.performClick()
+        settle()
+        val mic = screen.onAllNodesWithContentDescription("Dictate items")
+        mic.onLast().assertIsDisplayed()
+        picture("mic")
+        val voice = Voice()
+        app.runOnUiThread { app.currentVoice = voice }
+        settle()
+        audio.onLast().assertIsDisplayed()
+        picture("mic-listening")
+        screen.onAllNodesWithContentDescription("Stop recording").onLast().performClick()
+        settle()
+        assertTrue("done speaking, so it is sent", voice.stopped && !voice.cancelled)
+        screen.onAllNodesWithContentDescription("Adding what you said").onLast().assertIsNotEnabled()
+        // Folded up while it is being read: it still lands.
+        screen.onNodeWithText("fold up").performClick()
+        settle()
+        assertFalse(voice.cancelled)
+    }
+
+    @Test fun foldingThePaperOrLeavingStopsTheRecording() {
+        made()
+        for (leave in listOf<() -> Unit>({ screen.onNodeWithText("fold up").performClick() }, { app.onBackPressedDispatcher.onBackPressed() }, { controller!!.pause().stop() })) {
+            folded.performClick()
+            settle()
+            val voice = Voice()
+            app.runOnUiThread { app.currentVoice = voice }
+            settle()
+            assertFalse(voice.cancelled)
+            app.runOnUiThread(leave)
+            settle()
+            assertTrue("nothing is sent", voice.cancelled && !voice.stopped)
+            app.runOnUiThread { app.currentVoice = null }
+            settle()
+        }
+        controller!!.start().resume()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    fun whatWasNotClearIsAskedOnThePaper() {
+        made()
+        folded.performClick()
+        settle()
+        hears(unsure = listOf("cilantro", "leeks"))
+        screen.onAllNodesWithContentDescription("Add cilantro").onLast().assertIsDisplayed()
+        app.runOnUiThread { app.currentVoice = Voice() }
+        settle()
+        audio.onLast().assertIsDisplayed()
+        picture("mic-small")
+        app.runOnUiThread { app.currentVoice = null }
+        screen.onAllNodesWithContentDescription("Add cilantro").onLast().performClick()
+        until { !app.inventoryBusy && "cilantro" in onPaper }
+        screen.onAllNodesWithContentDescription("Dismiss leeks").onLast().performClick()
+        settle()
+        assertTrue(app.review.isEmpty() && "leeks" !in onPaper && "cilantro" !in chatLines)
+    }
 }

@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -217,7 +218,8 @@ internal fun FloatingPaper(title: String, lines: List<PaperLine>, place: PaperPl
 @Composable
 internal fun OpenPaper(
     title: String, lines: List<PaperLine>, enabled: Boolean, undo: String?,
-    onCheck: (Item) -> Unit, onEdit: (Item) -> Unit, onUndo: () -> Unit, onDone: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier
+    onCheck: (Item) -> Unit, onEdit: (Item) -> Unit, onUndo: () -> Unit, onDone: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
+    voice: PaperVoice
 ) {
     BackHandler(onBack = onClose)
     // Beside the paper is the conversation, so a tap there goes back to it. Fold up says the same to a screen reader.
@@ -229,15 +231,50 @@ internal fun OpenPaper(
                         Text(title, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() }, color = paperInk, fontFamily = pixel, fontSize = 14.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         TextButton(onClose) { Text("fold up", color = paperInk, textDecoration = TextDecoration.Underline) }
                     }
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    val scroll = rememberScrollState()
+                    val asks = voice.review.isNotEmpty()
+                    LaunchedEffect(asks) { if (asks) scroll.animateScrollTo(0, gliding()) }
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                        if (asks) PaperChoices(voice)
                         lines.forEach { line -> OpenLine(line, { onCheck(line.item) }, { onEdit(line.item) }) }
                     }
+                    Mic(voice)
                 }
             }
             Appearing(undo) { TextButton(onUndo, enabled = enabled) { Text(it) } }
             Appearing(Unit.takeIf { lines.any { it.item.done } }) {
                 NoticeButton("done shopping", enabled, Modifier.padding(top = 8.dp).fillMaxWidth(), onDone)
             }
+        }
+    }
+}
+
+/** Speaking to the paper. [note] is what happens with the audio, or how it went. [review] is what the service wasn't sure of. */
+internal class PaperVoice(val note: String, val recording: Boolean, val sending: Boolean, val review: List<String>, val onMic: () -> Unit, val onReview: (String, Boolean) -> Unit)
+
+/** At the left, since the corner of the paper is folded over at the right. */
+@Composable
+private fun Mic(voice: PaperVoice) = Row(Modifier.fillMaxWidth().padding(end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp).clickable(enabled = !voice.sending, role = Role.Button, onClick = voice.onMic).semantics {
+        contentDescription = if (voice.sending) "Adding what you said" else if (voice.recording) "Stop recording" else "Dictate items"
+    }.padding(end = 12.dp), contentAlignment = Alignment.CenterStart) {
+        Text(if (voice.sending) "…" else if (voice.recording) "stop" else "mic", Modifier.clearAndSetSemantics {}, color = paperInk, textDecoration = if (voice.sending) null else TextDecoration.Underline)
+    }
+    Box(Modifier.weight(1f)) {
+        Appearing(voice.note.takeIf { it.isNotEmpty() }) {
+            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = paperInk, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PaperChoices(voice: PaperVoice) = Column(Modifier.fillMaxWidth().perforated().padding(vertical = 8.dp)) {
+    Text("did you mean", color = paperInk)
+    voice.review.forEach { name ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), color = paperInk)
+            for ((word, says, yes) in listOf(Triple("add", "Add $name", true), Triple("dismiss", "Dismiss $name", false)))
+                TextButton({ voice.onReview(name, yes) }, Modifier.semantics { contentDescription = says }) { Text(word, color = paperInk, textDecoration = TextDecoration.Underline) }
         }
     }
 }

@@ -167,7 +167,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     // The items load after the phone was turned, and the paper stays open then.
     val hadPaper = remember { booleanArrayOf(false) }
     LaunchedEffect(paper.isEmpty()) { if (paper.isNotEmpty()) hadPaper[0] = true else if (hadPaper[0]) paperOpen = false }
-    LaunchedEffect(unfolded) { if (!unfolded) unchecked.clear() }
+    LaunchedEffect(unfolded) { if (!unfolded) { unchecked.clear(); app.stopListening() } }
     val paperPlace = remember(currentList.id) { PaperPlace(uiPrefs, currentList.id.orEmpty()) }
     val groups = remember(active, app.stock, app.chat, app.claimLines, talking) {
         when {
@@ -543,7 +543,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             Modifier.padding(top = 12.dp), onLook = { previewing = true }.takeIf { app.chat.exists || conversing })
                     }
                     Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
-                    Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
+                    Appearing((if (app.listening) AUDIO_NOTE else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                     // In a row of its own, so the buttons below never move aside for it.
@@ -604,7 +604,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 }
                 if (unfolded) OpenPaper(
                     currentList.name, paper, !app.inventoryBusy, app.undoLabel, { if (it.done && it.id !in app.chat.made) unchecked += it.id; check(it) }, { editId = it.id; editName = it.name }, app::undo,
-                    onDone = { paperOpen = false; app.confirmPurchases() }, onClose = { paperOpen = false }, Modifier.safeDrawingPadding()
+                    onDone = { paperOpen = false; app.confirmPurchases() }, onClose = { paperOpen = false }, Modifier.safeDrawingPadding(),
+                    voice = PaperVoice(if (app.listening) AUDIO_NOTE else app.status, app.currentVoice != null, app.sending, app.review, app::dictate, app::reviewItem)
                 )
                 val lastStep = remember { intArrayOf(0) }
                 if (tour) lastStep[0] = tourStep.coerceIn(lessons.indices)
@@ -937,6 +938,9 @@ private fun StoreFinderPanel(app: GroceryActivity) {
         }
     }
 }
+
+/** What happens with a recording, said wherever one is made. */
+private const val AUDIO_NOTE = "audio goes to google gemini to find items."
 
 @Composable
 private fun Choices(title: String, names: List<String>, choose: (String, Boolean) -> Unit) {

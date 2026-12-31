@@ -33,8 +33,8 @@ internal class ChatList(
     /** Someone made the list, so new things from the chat are offered one by one from now on. */
     val exists get() = made.isNotEmpty()
 
-    fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
-        taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } },
+    fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from.orEmpty() }, bought, said, settled,
+        taken + changes.flatMap { new -> new.from.orEmpty().map { it to productKey(new.item.name) } },
         keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched)
 
     /** The product an item on the shopping list is, also after it was bought. */
