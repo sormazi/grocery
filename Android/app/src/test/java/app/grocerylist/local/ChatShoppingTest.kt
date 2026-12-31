@@ -98,6 +98,17 @@ class ChatShoppingTest {
         until { "wine" in shopping }
     }
 
+    /** The list on screen and the saved one have to agree, or the purchase is refused. */
+    @Test fun whatAMessagePutOnTheListCanBeBought() {
+        evening()
+        act { makeList(chatPicks) }
+        act { add("we need milk") }
+        act { toggle(items.single { it.name == "milk" }) }
+        act { confirmPurchases() }
+        until { app.stock.any { it.name == "milk" } }
+        assertNotEquals("last change wasn't saved. try again.", app.status)
+    }
+
     @Test fun whatIsRemembered() {
         val prefs = Fixture.context.getSharedPreferences("house", 0)
         val known = ChatPick("apple", listOf("l1"))
