@@ -46,6 +46,9 @@ class MessagesTest {
     @Test fun nothingTheDatabaseRefusesIsSaved() {
         assertEquals("ab\nc\td", typed("a\u0000b\r\nc\td\u0007"))
         assertEquals(listOf("milk", "eggs"), splitItems("mi\u0000lk,eggs\u0000", false))
+        assertEquals("words stay apart", listOf("milk", "eggs", "tea"), splitItems("milk\u000Beggs\rtea", false))
+        assertEquals("a pasted list too", listOf("milk", "eggs"), splitItems("- milk\n- eg\u0000gs", false))
+        assertEquals("milk\neggs", typed("milk\u000Beggs"))
         assertEquals(2_000, typed("a".repeat(2_500)).length)
         // Joined emoji such as families stay whole on a phone too, but Java's own rules split them.
         assertEquals("never half an emoji", "a".repeat(1_999), typed("a".repeat(1_999) + "🎉"))
@@ -53,7 +56,7 @@ class MessagesTest {
     }
 
     @Test fun onlyARealEditIsSaved() {
-        val message = Message("m1", "ok", true, "u1", 1, 0)
+        val message = ChatMessage("m1", "ok", true, "u1", 1, 0)
         assertNull(editing(message, " ok "))
         assertNull(editing(message, " "))
         assertEquals("OK", editing(message, "OK")!!.row().getString("text"))
@@ -110,8 +113,8 @@ class MessagesTest {
         val all = db { it.conversation("u1") }
         assertEquals(listOf(now - 2 * day, now - 3 * day, now - 5, null), all.map { it.shownTime(now) })
         assertEquals(listOf(-2L, -2L, -1L, -1L).map { LocalDate.ofEpochDay(20_000 + it) }, days(all, now, ZoneOffset.UTC))
-        assertEquals(listOf("old server"), unread(all, "u1", 3).map(Message::text))
-        assertEquals("not my own", listOf("ahead", "old server"), unread(all, "u1", 0).map(Message::text))
+        assertEquals(listOf("old server"), unread(all, "u1", 3).map(ChatMessage::text))
+        assertEquals("not my own", listOf("ahead", "old server"), unread(all, "u1", 0).map(ChatMessage::text))
     }
 
     @Test fun aBackupKeepsTheConversation() {
@@ -133,6 +136,21 @@ class MessagesTest {
         assertEquals(listOf("First, Hi" to 1_000L, "Second" to 2_000L), back.all.filter { it.said }.map { it.text to it.time })
         assertTrue("nobody is named", back.all.all { it.by == null })
         assertTrue(unread(back.all, "u1", 0).isEmpty())
+    }
+
+    @Test fun aDeletedMessageIsNotInABackup() {
+        signIn()
+        val secret = Item("secret", true, "m1")
+        db {
+            it.receive(got(1, "u1", saying("m1", "Secret")!!))
+            it.receive(got(2, "u2", listOperation(listOf(Change(secret, "check", "manual"), Change(Item("milk", false, "i1"), "add", "typed")))))
+            it.receive(got(3, "u2", operation("buy").put("id", "t1").put("rows", JSONArray().put(secret.json()))))
+            it.receive(got(4, "u1", deleting(ChatMessage("m1", "Secret", true, "u1", 1, 0))))
+            it.receive(got(5, "u2", operation("undo").put("trip", "t1")))
+        }
+        val data = sharedCopies(context, null).single().data
+        assertEquals(listOf("i1"), JSONObject(data).getJSONArray("rows").objects().map { it.getString("id") })
+        assertFalse("secret" in data.lowercase())
     }
 
     @Test fun aLongConversationIsRestoredInParts() {

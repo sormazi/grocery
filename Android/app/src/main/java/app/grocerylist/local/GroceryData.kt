@@ -74,11 +74,12 @@ internal fun formattedItems(text: String): List<String>? {
 }
 
 internal fun splitItems(text: String, spoken: Boolean): List<String> {
-    if (!spoken) formattedItems(text)?.let { return it }
-    val normalized = if (spoken) text.replace(
+    val clean = text.withoutControls()
+    if (!spoken) formattedItems(clean)?.let { return it }
+    val normalized = if (spoken) clean.replace(
         Regex("(^|[,\\s])next(?=[,\\s.!?]|$)", RegexOption.IGNORE_CASE), "$1,"
-    ) else text
+    ) else clean
     return normalized.split(',', '\n').map {
-        it.withoutControls(keep = "\t").trim().let { name -> if (spoken) name.trimEnd('.', '!', '?').trimEnd() else name }.lowercase()
+        it.trim().let { name -> if (spoken) name.trimEnd('.', '!', '?').trimEnd() else name }.lowercase()
     }.filter(String::isNotEmpty)
 }

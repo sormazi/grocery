@@ -168,7 +168,7 @@ internal class HouseholdState {
     private val bought = mutableMapOf<String,List<Bought>>()
     private val seen = mutableSetOf<String>()
     /** Messages. An older app can buy one, and it stays out of home and of what was bought. */
-    private val said = mutableSetOf<String>()
+    val said = mutableSetOf<String>()
     /** Where each item belongs: the newest change first, and within it the order it was written. grocery_items sorts the same way. */
     private val places = mutableMapOf<String,Int>()
     private val aliases = mutableMapOf<String,String>()

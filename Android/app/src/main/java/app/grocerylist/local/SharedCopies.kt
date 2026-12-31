@@ -20,21 +20,24 @@ private fun houseCall(command: String, house: String?, after: Long = 0, ops: JSO
     JSONObject().put("options", options).put("command", command).put("house", house).put("after_seq", after).put("ops", ops)
 
 /** Messages come from the conversation, because an older app may have bought one off the list. Newest first, like every change. */
-private fun HouseholdState.content(conversation: List<Message>) = JSONObject()
+private fun HouseholdState.content(conversation: List<ChatMessage>) = JSONObject()
     .put("rows", JSONArray(rows(conversation).map { it.put("action", "add").put("source", RESTORED) }))
     // Copied from a personal list, and still not a reason to suggest them after a restore.
     .put("stock", JSONArray(stock.values.map { it.json().apply { if (it.id in copied) put("copied", true) } }))
     .put("sales", JSONArray(sales.map { (key, it) -> JSONObject().put("row", it.row).put("time", it.time).put("stock", it.stock).put("trip", it.trip)
         .apply { if (key in copiedSales) put("copied", true) } }))
 
-private fun HouseholdState.rows(conversation: List<Message>): List<JSONObject> {
-    val messages = conversation.filter(Message::said).asReversed()
-    val said = messages.mapTo(HashSet(), Message::id)
+private fun HouseholdState.rows(conversation: List<ChatMessage>): List<JSONObject> {
+    val messages = conversation.filter(ChatMessage::said).asReversed()
+    val shown = messages.mapTo(HashSet(), ChatMessage::id)
+    val kept = conversation.mapTo(HashSet(), ChatMessage::id)
     val rest = ArrayDeque(messages)
-    fun Message.saved() = Item(normalized(text), false, id).json().put("say", true).put("text", text).put("at", time)
+    fun ChatMessage.saved() = Item(normalized(text), false, id).json().put("say", true).put("text", text).put("at", time)
     return buildList {
         for (item in list) {
-            if (item.id !in said) { add(item.json()); continue }
+            // Deleted, and back only because an older app bought it and undid that. It must not come back as an item.
+            if (item.id in said && item.id !in kept) continue
+            if (item.id !in shown) { add(item.json()); continue }
             // Those that are not on the list any more go where they were.
             while (rest.isNotEmpty() && rest.first().id != item.id) add(rest.removeFirst().saved())
             rest.removeFirstOrNull()?.let { add(it.saved().put("done", item.done)) }
@@ -140,8 +143,10 @@ internal fun bringBack(context: Context, server: BackupServer, copies: List<List
             }
         for ((part, content) in parts(JSONObject(copy.data)).withIndex()) {
             // The same ids each time, so the server takes each part once. The first is the one that versions before this gave the whole copy.
+            // The others go by what is in them, because a second try can be with a newer copy.
+            val key = if (part == 0) "" else ":${UUID.nameUUIDFromBytes(content.toString().toByteArray())}"
             val op = content.put("kind", "list").put("time", System.currentTimeMillis())
-                .put("id", UUID.nameUUIDFromBytes("${copy.id}:$list${if (part == 0) "" else ":$part"}".toByteArray()).toString())
+                .put("id", UUID.nameUUIDFromBytes("${copy.id}:$list$key".toByteArray()).toString())
             if (!server.call("grocery_v2", houseCall("sync", list, ops = JSONArray().put(op))).has("house")) throw AccountError("could not complete request · try again")
         }
         check(prefs.edit().putBoolean("backDone:${copy.id}", true).commit())

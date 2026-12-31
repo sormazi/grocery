@@ -16,12 +16,15 @@ private const val EMOJI = 32
 private const val AHEAD = 120_000L
 internal const val RESTORED = "restore"
 
+/** Other apps end a line with these too. */
+private val lineBreaks = Regex("\\r\\n|[\\r\\u000B\\u000C\\u0085]")
+
 /** Without control characters, which the database refuses. A refused change would hold up everything behind it. */
-internal fun String.withoutControls(keep: String = "") = filter { !it.isISOControl() || it in keep }
+internal fun String.withoutControls() = replace(lineBreaks, "\n").filter { !it.isISOControl() || it in "\n\t" }
 
 /** What someone typed, as it may be saved: nothing changed but the ends, control characters and the length. */
 internal fun typed(text: String): String {
-    val clean = text.replace("\r\n", "\n").replace('\r', '\n').withoutControls(keep = "\n\t").trim()
+    val clean = text.withoutControls().trim()
     if (clean.length <= LONGEST) return clean
     // Never half an emoji.
     val letters = BreakIterator.getCharacterInstance().apply { setText(clean) }
@@ -44,17 +47,17 @@ internal fun saying(id: String, text: String, re: String? = null, also: List<Cha
 }
 
 /** Null when nothing changed. A change of capitals only counts. */
-internal fun editing(message: Message, text: String): JSONObject? {
+internal fun editing(message: ChatMessage, text: String): JSONObject? {
     val clean = typed(text)
     if (normalized(clean).isEmpty() || clean == message.text) return null
     return operation("list").put("rows", JSONArray().put(row(message.id, normalized(clean), "edit").put("text", clean)))
 }
 
-internal fun deleting(message: Message) =
+internal fun deleting(message: ChatMessage) =
     operation("list").put("rows", JSONArray().put(row(message.id, normalized(message.text), "delete")))
 
 /** An empty [emoji] takes this person's reaction back. The name is a fixed word, so a reaction never copies a message. */
-internal fun reacting(message: Message, emoji: String) =
+internal fun reacting(message: ChatMessage, emoji: String) =
     operation("list").put("rows", JSONArray().put(row(message.id, "reaction", "react").put("emoji", emoji)))
 
 /**
@@ -62,7 +65,7 @@ internal fun reacting(message: Message, emoji: String) =
  * [by] is null when nobody can be named: a restored message.
  * [seq] is null until it is sent. [time] is from the sender's phone, and never later than when the server got it, if that is known.
  */
-internal data class Message(val id: String, val text: String, val said: Boolean, val by: String?, val seq: Long?, val time: Long,
+internal data class ChatMessage(val id: String, val text: String, val said: Boolean, val by: String?, val seq: Long?, val time: Long,
     val re: String? = null, val edited: Boolean = false, val reactions: Map<String, String> = emptyMap()) {
     /** Null while the sender's clock is ahead of this phone's. */
     fun shownTime(now: Long) = time.takeIf { it <= now + AHEAD }
@@ -70,7 +73,7 @@ internal data class Message(val id: String, val text: String, val said: Boolean,
 
 /** Reads the conversation from the changes, in their order. What older apps check off or buy stays in it: only a delete takes a message out. */
 internal class Conversation(private val me: String?) {
-    private val messages = LinkedHashMap<String, Message>()
+    private val messages = LinkedHashMap<String, ChatMessage>()
     /** Added once, so a repeated id never comes back. */
     private val ids = HashSet<String>()
     /** Oldest first. */
@@ -80,7 +83,7 @@ internal class Conversation(private val me: String?) {
     fun apply(op: JSONObject, actor: String?, seq: Long?, at: Long?) {
         if (op.getString("kind") !in setOf("list", "import")) return
         val time = op.getLong("time").let { if (at == null) it else minOf(it, at) }
-        val added = mutableListOf<Message>()
+        val added = mutableListOf<ChatMessage>()
         for (row in op.optJSONArray("rows")?.objects().orEmpty()) {
             val id = row.getString("id")
             val old = messages[id]
@@ -88,7 +91,7 @@ internal class Conversation(private val me: String?) {
                 "add" -> if (ids.add(id) && !row.has("from")) {
                     val said = row.optBoolean("say")
                     val restored = row.optString("source") == RESTORED
-                    added += Message(id, row.words(), said, if (restored) null else actor ?: me, seq,
+                    added += ChatMessage(id, row.words(), said, if (restored) null else actor ?: me, seq,
                         if (restored) row.optLong("at", time) else time, row.optString("re").ifEmpty { null })
                 }
                 "edit" -> if (old != null) row.words().let { if (it != old.text) messages[id] = old.copy(text = it, edited = true) }
@@ -113,7 +116,7 @@ internal class Conversation(private val me: String?) {
 }
 
 /** Oldest first. Lines the shopping list was made from are in it, and the items made from them are not. */
-internal fun SQLiteDatabase.conversation(me: String?): List<Message> {
+internal fun SQLiteDatabase.conversation(me: String?): List<ChatMessage> {
     val conversation = Conversation(me)
     rawQuery("SELECT payload,actor,seq,at FROM journal ORDER BY seq IS NULL,seq,rowid", null).use {
         while (it.moveToNext()) conversation.apply(JSONObject(it.getString(0)), it.getString(1),
@@ -123,7 +126,7 @@ internal fun SQLiteDatabase.conversation(me: String?): List<Message> {
 }
 
 /** The day each message stands under. A heading never goes back to an earlier day, and a time that isn't shown doesn't move it. */
-internal fun days(messages: List<Message>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<LocalDate?> {
+internal fun days(messages: List<ChatMessage>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<LocalDate?> {
     var day: LocalDate? = null
     return messages.map { message ->
         val own = message.shownTime(now)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
@@ -133,7 +136,7 @@ internal fun days(messages: List<Message>, now: Long, zone: ZoneId = ZoneId.syst
 }
 
 /** Messages from others after the last change this phone had [seen]. */
-internal fun unread(messages: List<Message>, me: String?, seen: Long) =
+internal fun unread(messages: List<ChatMessage>, me: String?, seen: Long) =
     messages.filter { it.said && it.by != null && it.by != me && (it.seq ?: 0) > seen }
 
 /** Saves a change of this phone and shows it. [held] keeps it here while it can still be undone. */
