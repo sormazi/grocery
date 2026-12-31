@@ -150,6 +150,45 @@ class TalkTest {
         assertNull("nothing landed, so there is nothing to undo", app.undoLabel)
     }
 
+    /** What was sent as a message is one, whatever its words look like. */
+    @Test fun plainSentencesKeepItAConversation() {
+        maya("Where are you?"); maya("lol, on my way"); open()
+        log += "u1" to saying("mine", "I'm on my way")!!; app.household.sync(); idle()
+        assertTrue(app.chat.isConversation(app.items))
+        for (line in listOf("Leo has the projector", "Door code 4411", "Parking behind the building", "Second floor", "Apartment 12", "Gate B", "Blue door")) {
+            talk.send(line)
+            assertTrue("$line, at once", app.chat.isConversation(app.items))
+            idle()
+            assertTrue("$line, saved", app.chat.isConversation(app.items))
+            maya("$line, got it".take(12)); app.household.sync(); idle()
+            assertTrue("$line, answered", app.chat.isConversation(app.items))
+        }
+        assertTrue(app.chat.made.isEmpty())
+        assertTrue("nobody shops for a message", app.chat.toBuy(app.items).isEmpty())
+        close(); open()
+        assertTrue("opened again", app.chat.isConversation(app.items))
+    }
+
+    @Test fun deletingAMessageDoesNotEndTheConversation() {
+        maya("Leo has the projector"); maya("Second floor"); open()
+        log += "u1" to saying("mine", "Door code 4411")!!; app.household.sync(); idle()
+        assertTrue(app.chat.isConversation(app.items))
+        talk.delete(message("Door code 4411"))
+        assertTrue("at once", app.chat.isConversation(app.items))
+        idle(); pass(60)
+        assertTrue("and once it is gone", app.chat.isConversation(app.items))
+    }
+
+    @Test fun aFewMessagesLeaveAGroceryListAList() {
+        maya("Leo has the projector"); maya("Second floor")
+        open()
+        app.add("milk, eggs, bread, rice, apples, butter, cheese, onions"); idle()
+        app.add("Where are you, Maya?"); idle()
+        assertEquals(3, talk.messages.count { it.said })
+        assertFalse(app.chat.isConversation(app.items))
+        assertEquals(8, app.chat.toBuy(app.items).size)
+    }
+
     @Test fun onlyYourOwnWordsChange() {
         maya("Movie at 8?")
         open()
@@ -209,7 +248,7 @@ class TalkTest {
         talk.delete(message("Oops")); idle()
         controller!!.pause().stop(); idle()
         assertNull(talk.deleted)
-        controller!!.start().resume(); idle()
+        controller!!.restart().start().resume(); idle()
         assertEquals(1, sent("delete").size)
     }
 
@@ -260,7 +299,7 @@ class TalkTest {
         assertEquals(0, talk.unread)
         controller!!.pause().stop(); idle()
         val first = maya("Missed one"); maya("Missed two")
-        controller!!.start().resume(); idle()
+        controller!!.restart().start().resume(); idle()
         assertEquals(2, talk.unread)
         assertEquals(first, talk.firstUnread)
         maya("Live"); app.household.sync(); idle()
@@ -281,5 +320,59 @@ class TalkTest {
         app.add("On my way, Maya"); idle()
         assertTrue(talk.messages.isEmpty())
         assertFalse("and nothing new is written", log.last().second.getJSONArray("rows").getJSONObject(0).has("text"))
+    }
+
+    /** The list on screen and the saved one have to agree, or the purchase is refused. */
+    @Test fun whatAMessagePutOnTheListCanBeBought() {
+        maya("Where are you?"); maya("lol, on my way"); open()
+        log += "u1" to saying("mine", "I'm on my way")!!; app.household.sync(); idle()
+        talk.send("We need Ice"); idle()
+        app.toggle(app.items.single { it.name == "ice" }); idle()
+        app.confirmPurchases(); idle()
+        assertEquals("1 item moved home.", app.moved)
+        assertTrue(app.stock.any { it.name == "ice" })
+        assertTrue("We need Ice" in words())
+    }
+
+    @Test fun aFailedSaveDoesNotKeepADeleteFromTheOthers() {
+        maya("Hi")
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        Memory(context, shared).use { it.writableDatabase.execSQL("CREATE TRIGGER broken BEFORE INSERT ON journal WHEN NEW.payload LIKE '%reaction%' BEGIN SELECT RAISE(ABORT,'full'); END") }
+        talk.react(message("Hi"), "👍"); idle()
+        assertEquals("last change wasn't saved. try again.", app.status)
+        assertTrue("it isn't shown as saved", message("Hi").reactions.isEmpty())
+        assertNull(talk.deleted)
+        assertEquals(1, sent("delete").size)
+        assertEquals(listOf("Hi"), words())
+    }
+    @Test fun anUndoThatCouldNotBeSavedCanBeTriedAgain() {
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        val stop = "CREATE TRIGGER broken BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'full'); END"
+        Memory(context, shared).use { it.writableDatabase.execSQL(stop) }
+        talk.undoDelete(); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        Memory(context, shared).use { it.writableDatabase.execSQL("DROP TRIGGER broken") }
+        talk.undoDelete(); idle()
+        assertEquals(listOf("Oops"), words())
+        pass(60)
+        assertTrue(sent("delete").isEmpty())
+    }
+
+    @Test fun turningThePhoneKeepsWhatIsNew() {
+        maya("Before")
+        open()
+        controller!!.pause().stop(); idle()
+        val first = maya("Missed")
+        controller!!.restart().start().resume(); idle()
+        assertEquals(first, talk.firstUnread)
+        controller!!.recreate(); idle()
+        assertEquals(first, talk.firstUnread)
+        close()
+        open()
+        assertEquals("opened again, it was read", 0, talk.unread)
     }
 }
