@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 /** Journals written by today's app, replayed by the last public release, 1.17-test8. */
 class OldAppReplayTest {
@@ -96,5 +97,32 @@ class OldAppReplayTest {
         val (todayItems, _) = replay(today(), ops)
         assertEquals(listOf(tea), oldItems)
         assertEquals(listOf(tea), todayItems)
+    }
+
+    @Test fun lastPublicReleaseReadsEveryJournalInJournalsJson() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "supabase/tests/journals.json") }.first(File::exists)
+        val journals = JSONArray(file.readText()).objects()
+        assertTrue("journals.json has the shared cases", journals.size >= 14)
+        journals.forEachIndexed { index, journal ->
+            val old = OldHouseholdState()
+            val today = HouseholdState()
+            journal.getJSONArray("ops").objects().forEach { op ->
+                val payload = op.getJSONObject("payload")
+                val actor = op.getString("actor")
+                old.apply(payload, actor)
+                today.apply(payload, actor)
+            }
+            val oldItems = old.list.toList()
+            val todayItems = today.list.toList()
+            val about = journal.optString("about").takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+            val label = "journal ${index + 1} of ${journals.size}$about"
+            if (index == 0 || index == 13) {
+                // 1.17-test8 puts undone purchases in a different place. The items are the same.
+                assertEquals("$label: same items without order", todayItems.sortedBy { it.id }, oldItems.sortedBy { it.id })
+            } else {
+                assertEquals("$label: same items in order", todayItems, oldItems)
+            }
+        }
     }
 }
