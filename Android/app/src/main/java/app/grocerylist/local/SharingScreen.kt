@@ -10,24 +10,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private const val UNDO_MS = 8_000L
-
-private val states = ("AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware," +
-    "DC Washington DC,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana," +
-    "ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada," +
-    "NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon," +
-    "PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia," +
-    "WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming").split(",").associate { it.take(2) to it.drop(3) }
 
 /**
  * The question, what happens after a yes, and stopping. Nothing is shared without a tap on share:
@@ -54,9 +44,9 @@ internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, 
             }
         }
         // Deliberately not one dominant button: consent rules want no to be as easy to give as yes.
-        if (question) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlineButton("no thanks", modifier = Modifier.weight(1f), onClick = leave)
-            OutlineButton("share", modifier = Modifier.weight(1f)) { sharing.accept() }
+        if (question) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlineButton("no thanks", modifier = Modifier.weight(1f).fillMaxHeight(), onClick = leave)
+            OutlineButton("share", modifier = Modifier.weight(1f).fillMaxHeight()) { sharing.accept() }
         }
     }
 }
@@ -73,41 +63,25 @@ internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, 
 
 @Composable
 private fun SharingQuestion() {
-    Title("share what you buy?")
-    Note("optional. grocery sends us common items you buy, to study shopping trends.")
-    Part("what we get", "the item and week, under a random id. your state, if you add it.")
-    Part("what we don't get", "your name, email or exact location. health items and uncommon items stay on this phone.")
-    Part("what we do with it", "study trends. we may publish or sell totals for groups of 20 or more, never your own purchases.")
-    Part("if you change your mind", "stop and delete in settings. totals already made stay. purchases are deleted after 24 months.")
+    Title("help grocery get better?")
+    Note("optional. grocery sends us common items you buy, and words you mark as \"not an item\".")
+    Part("what we get", "the item and week, under a random id. if you mark your own words as \"not an item\", those words, which can come from a chat.")
+    Part("what we don't get", "your name, email or location, the rest of a message, or words other people wrote. health items and uncommon items you buy stay on this phone.")
+    Part("what we do with it", "improve predictions and suggestions in the app. we never sell it, not even as totals.")
+    Part("if you change your mind", "stop and delete in settings, before you remove the app. usual gaps already worked out stay. purchases are deleted after 24 months, words after 90 days.")
     PolicyLink()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SharingOn(app: GroceryActivity, stop: () -> Unit) {
     val sharing = app.sharing
-    var choosing by rememberSaveable { mutableStateOf(false) }
     var history by remember { mutableStateOf(emptyList<PastPurchase>()) }
     LaunchedEffect(Unit) { app.loadPastPurchases { history = it } }
     val past = remember(history) { sharing.countPast(history) }
 
-    Title("purchase sharing is on")
-    Note("purchases are sent a day later. undo a trip and it isn't sent.")
+    Title("sharing is on")
+    Note("what you share is sent a day later. what you undo isn't sent. stop and delete before you remove the app.")
     Column {
-        TextButton(onClick = { choosing = !choosing },
-            modifier = Modifier.semantics { stateDescription = if (choosing) "expanded" else "collapsed" }) {
-            Text("> your state (optional) · ${sharing.state ?: "not set"}")
-        }
-        if (choosing) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (listOf(null) + states.keys).forEach { code ->
-                val chosen = sharing.state == code
-                val label = code ?: "not set"
-                TextButton(onClick = { sharing.choose(code); choosing = false },
-                    modifier = Modifier.semantics { selected = chosen; contentDescription = states[code] ?: label }) {
-                    Text(if (chosen) "[$label]" else label)
-                }
-            }
-        }
         if (sharing.pastAdded) {
             Note("past purchases added." + if (sharing.canUndoPast()) " they are sent after a day." else "")
             if (sharing.canUndoPast()) TextButton(onClick = { sharing.undoPast() }) { Text("undo") }
@@ -120,7 +94,7 @@ private fun SharingOn(app: GroceryActivity, stop: () -> Unit) {
 
 @Composable
 private fun SharingStopped(sharing: Sharing, undo: () -> Unit, again: () -> Unit) {
-    Title("purchase sharing is off")
+    Title("sharing is off")
     when {
         sharing.canUndoStop -> {
             Note("what you shared is about to be deleted.")
@@ -132,7 +106,7 @@ private fun SharingStopped(sharing: Sharing, undo: () -> Unit, again: () -> Unit
         }
         sharing.deleting -> Note("deleting what you shared…")
         else -> {
-            Note("what you shared is deleted. totals already made stay.")
+            Note("what you shared is deleted. usual gaps already worked out stay.")
             TextButton(onClick = again) { Text("> share again") }
         }
     }

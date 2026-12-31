@@ -76,7 +76,7 @@ require('node:test')('a browser guest sees and checks one list until the link en
  await db.close()
 })
 
-// HouseTest.kt checks the same file, so the app and the browser cannot drift apart.
+// InviteTest.kt checks the same file, so the app and the browser cannot drift apart.
 require('node:test')('works out the same list as the app',async()=>{
  const {db,a,as,rpc}=await open()
  const journals=JSON.parse(require('fs').readFileSync(process.env.JOURNALS??__dirname+'/journals.json','utf8'))
@@ -89,9 +89,7 @@ require('node:test')('works out the same list as the app',async()=>{
    select $1,n,(o->'payload'->>'id')::uuid,(o->>'actor')::uuid,o->'payload' from jsonb_array_elements($2::jsonb) with ordinality x(o,n)`,[house,JSON.stringify(ops)])
   const got=(await db.query('select public.grocery_items($1) r',[house])).rows[0].r
   const plain=list=>list.map(({id,name,done})=>({id,name,done}))
-  // An undone purchase goes back to where it was added, which can be a few rows from where the app puts it.
-  const tidy=list=>ops.some(o=>o.payload.kind==='undo')?plain(list).sort((x,y)=>x.id<y.id?-1:1):plain(list)
-  assert.deepEqual(tidy(got),tidy(items))
+  assert.deepEqual(plain(got),plain(items))
  }
  await db.close()
 })
@@ -237,5 +235,19 @@ require('node:test')('a sign-in request with Gmail counts once, and only for the
  await as(null,'service_role')
  assert.deepEqual([await use(),await use()],[true,false])
  for (const role of ['anon','authenticated']) { await as(a,role); await assert.rejects(use()); await assert.rejects(db.query('select * from public.gmail_nonces')) }
+ await db.close()
+})
+
+require('node:test')('a change says when the server got it, and a message keeps every field',async()=>{
+ const {db,a,b,as,rpc}=await open(...group)
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'home'})).house
+ const op={id:id(),kind:'list',time:4102444800000,rows:[{id:id(),name:'ok, see you at 8',text:'Ok,\nsee you at 8',say:true,re:id(),done:false,action:'add',source:'typed'}]}
+ const before=Date.now()
+ const [change]=(await rpc('sync',house,null,[op])).changes
+ assert.deepEqual(Object.keys(change).sort(),['actor','at','payload','seq'])
+ assert.ok(Number.isInteger(change.at) && Math.abs(change.at-before)<60000,'its own clock, and not the one of the phone')
+ assert.deepEqual(change.payload,op)
+ assert.equal((await rpc('sync',house,null,[op])).changes[0].at,change.at,'a repeat keeps the first time')
  await db.close()
 })
