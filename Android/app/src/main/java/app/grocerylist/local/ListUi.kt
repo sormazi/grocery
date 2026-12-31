@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -139,6 +141,8 @@ internal fun ListHeader(
             .clearAndSetSemantics {
                 contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
                     (if (household.busy) ", loading" else "") +
+                    // The tiles only have two letters. A tap opens the members with their tiles and whole names.
+                    (if (members.size > 1) ", with ${members.filter { it.first != household.uid && it.second.isNotBlank() }.joinToString { it.second }}" else "") +
                     if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now"
             },
         verticalAlignment = Alignment.CenterVertically
@@ -151,11 +155,11 @@ internal fun ListHeader(
         AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // People here now come first, so they are never hidden behind the count.
-                val names = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
+                val roomy = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
                 // The list's own name needs the room more on a small screen or with large text.
-                val shownTiles = if (names) 3 else 2
-                members.sortedByDescending { it in here }.take(shownTiles).forEach { (id, name) ->
-                    ElementTile(household.symbol(id), here = here.any { it.first == id }, count = app.getting(id), name = name.takeIf { names && it.isNotBlank() }, side = 40.dp)
+                val shownTiles = if (roomy && members.size <= 3) 3 else 2
+                members.sortedByDescending { it in here }.take(shownTiles).forEach { (id, _) ->
+                    ElementTile(household.symbol(id), here = here.any { it.first == id }, count = app.getting(id), side = 44.dp)
                 }
                 if (members.size > shownTiles) Text("+${members.size - shownTiles}", style = MaterialTheme.typography.bodyMedium)
             }
@@ -293,6 +297,8 @@ internal fun ListSheet(
                     }
                     Text(listOpenCountText(entry, current, activeOpen), style = MaterialTheme.typography.bodyMedium)
                 }
+                // Whose tiles those at the top are. The settings below say more about everyone.
+                if (current && entry.shared && household.members.size > 1 && !settings) People(household)
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
 
@@ -405,6 +411,19 @@ internal fun ListSheet(
                 TextButton(enabled = !household.busy, onClick = { confirm = "" }) { Text("cancel") }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun People(household: Household) = FlowRow(
+    Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    household.members.forEach { (id, name) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ElementTile(household.symbol(id), Modifier.clearAndSetSemantics {})
+            Text(name.ifBlank { id.take(8) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

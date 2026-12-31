@@ -94,6 +94,9 @@ Never apply these mechanically.
   message and what it put there. A tap on a product in a message puts it on or takes it off.
   Other words, a long press and a screen reader open the message, where the same can be done.
   A word we do not know is suggested there first, since it may be no thing to buy.
+- The mic of a conversation is on the open paper, because it hears things to buy and doesn't write down
+  what is said. What it hears goes on the paper and never becomes a message. Where the audio goes is said
+  there too. Folding the paper up while it records throws the recording away.
 - Only products we know are offered from a chat, or what someone says to buy. When it is
   wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
 - An offer names what it would add ("to buy: ice"), never only how many.
@@ -101,7 +104,7 @@ Never apply these mechanically.
   chats, on lists and at the top. Whoever would get the same letters gets another one of
   their own name ("Ma", "Mi", "Mk"), and never a number unless their
   name has no letters. The large tiles have how many things someone is getting in the corner. It is the same on every phone (`Elements.kt`). The
-  whole name is with the members, in the item's window, and in what a screen reader says.
+  whole name is one tap on the list's name away, in the item's window, and in what a screen reader says.
 - Who is getting an item is their tile after it ("wine · Ma"), yours too, from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.
