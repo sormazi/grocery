@@ -1,6 +1,6 @@
 # RFC 003: Browser guests with a name, who can say "i'll get this"
 
-**Status:** Draft | **Author:** A1 | **Built by:** A2 (page, app), A3 (Worker, staging) | **Avi approval:** needed for sections 2 and 7
+**Status:** Contract settled December 31, 2026. Accepted once Avi approves the words in sections 2 and 7 | **Author:** A1 | **Built by:** A2 (page, app), A3 (Worker, staging) | **Avi approval:** needed for sections 2 and 7
 
 ## 1. Problem and goal
 On a party list, most people come through the browser. They all show as "?" and "someone", they cannot see who is getting what, and cannot take an item. Goal: a guest gives a first name once, takes an item, and everyone sees "wine · leo". No account. It does not prove who they are.
@@ -48,11 +48,13 @@ grocery_guest(link uuid, known bigint default -1, item text default null, checke
 
 **Who holds an item.** New function `grocery_claims(list uuid)`, internal, apart from `grocery_items`, so the open-list contract does not change:
 
-> For each open item, look at `claim` and `unclaim` rows for its id, and for the ids in its `from`. The last one counts. A claim by someone who is no longer a member doesn't count.
+> For each open item, look at `claim` and `unclaim` rows for its id, for the ids in its `from`, and for the ids it had before (`was`). The last one counts. A purchase ends every claim on those ids, and undoing the purchase brings them back. A claim by someone who is no longer a member doesn't count.
 
-Undoing a delete makes a new id (ADR 003), so the claim is gone. The app claims the new item again only if it was the person's own.
+Undoing a delete makes a new id (ADR 003). The new `add` row carries `"was": "<deleted id>"`, so whoever was getting it still is. `was` is followed back through every earlier delete. It changes nothing in the open list, and older apps and `grocery_items` skip it.
 
-**Chat.** Today each phone reads "i'll get the wine" with its own English rules (`readChat`), so two versions can disagree, and SQL cannot do it at all. From now on the phone of the person who **wrote** the line adds the `claim` row to the same change. Interpreted once, when written, by the author's phone. `readChat` stays for older lines and older apps. An explicit row wins over a reading of the same line.
+**By item, not by product.** Two "milk" items have two claims. The app matches by product today and changes to this rule.
+
+**Chat.** Today each phone reads "i'll get the wine" with its own English rules (`readChat`), so two versions can disagree, and SQL cannot do it at all. From now on the phone of the person who **wrote** the line adds the `claim` row to the same change. Interpreted once, when written, by the author's phone. The row names the item or line that the message is about, or the message itself when there is none yet. `readChat` stays for older lines and older apps. An explicit row wins over a reading of the same line. The server never reads chat lines, so a claim made only in words by an older app looks free in the browser.
 
 ## 4. Replay and `journals.json`
 The open list does not change. Add journals with an optional `claims` answer (`item id → holder`), checked by both sides:
@@ -61,12 +63,13 @@ The open list does not change. Add journals with an optional `claims` answer (`i
 3. claim, buy, undo the purchase: the claim is back
 4. claim on a chat line, then an item made `from` it
 5. claim by a guest, with and without a name
-6. claim on a deleted item and on an unknown id
+6. claim on a deleted item, on an unknown id, and on an item that came back with `was`, twice
 7. claim and an ordinary check in one change
+8. two items with the same name, one of them claimed
 
-**To settle before Accepted:** taps are matched by product today (`taps` in `ChatList.kt`), so two "milk" items share a claim. Here they don't. A1 runs the existing `ChatList` tests against the id rule first.
+**Settled December 31, 2026:** the id rule was tried in `ChatList.kt` on main (b2a929d). 37 of 38 tests in `ChatListTest`, `OldAppReplayTest`, `BadConnectionsTest` and `ChatShoppingTest` passed unchanged. The one that failed was a deleted item coming back with its claim, and it passes with `was` (`ChatListTest` and `OldAppReplayTest` were run again with it). The trial is not merged. `was` has not been tried in SQL.
 
-The rule in section 3 gave the right answer for cases 1 to 6 in a PGlite trial on December 30, 2026. The Kotlin side was not tried.
+The rule in section 3 gave the right answer for cases 1 to 6 in a PGlite trial on December 30, 2026, before `was`.
 
 ## 5. Old clients
 
@@ -111,7 +114,7 @@ Policy text to publish first:
 ## 11. Work split
 | Slice | Owner | Can start |
 |---|---|---|
-| Journals and both claim replays | A1, checked by A4 | After the test in section 4 |
-| SQL function on staging | A3, reviewed by A1 | When Accepted |
+| Journals and the claim replay in Kotlin | A1, checked by A4 | After the open chat pull requests merge, they change the same file |
+| SQL functions and `guest.cjs`, on a local test database first | A3, reviewed by A1 | When Accepted |
 | Page | A2 | When Accepted, against a fake answer |
 | App reads names, writes chat claims | A2 | When Accepted |
