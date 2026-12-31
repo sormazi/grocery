@@ -622,7 +622,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
 private enum class Notice(val text: String, val action: String) {
     Restore("used grocery before?", "restore"),
     History("grocery uses your list history to spot restocks.", "ok"),
-    Sharing("share purchases for research? optional.", "details"),
+    Sharing("help grocery get better? optional.", "details"),
     Phrase("backup needs your recovery phrase.", "enter"),
     Backup("back up every day?", "set up")
 }
@@ -916,7 +916,7 @@ internal fun PolicyLink() {
 
 private const val ACCOUNT = "account"
 private const val BACKUP = "backup"
-private const val SHARING = "purchase sharing"
+private const val SHARING = "help grocery improve"
 
 /** [open] is the page inside settings, or empty. [direct] means the list opened it, so back goes there. */
 @Composable

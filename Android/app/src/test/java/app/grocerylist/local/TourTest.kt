@@ -368,7 +368,7 @@ class TourTest {
             // One-line offers above the list.
             "set up", "Dismiss")
         tap("settings")
-        check("settings", "back", "> sign in", "> account", "> backup", "> purchase sharing", "> how to use", "> privacy policy", "> erase history")
+        check("settings", "back", "> sign in", "> account", "> backup", "> help grocery improve", "> how to use", "> privacy policy", "> erase history")
         tap("back")
         tap("stores")
         tap("> alert settings")

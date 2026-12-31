@@ -237,3 +237,17 @@ require('node:test')('a sign-in request with Gmail counts once, and only for the
  for (const role of ['anon','authenticated']) { await as(a,role); await assert.rejects(use()); await assert.rejects(db.query('select * from public.gmail_nonces')) }
  await db.close()
 })
+
+require('node:test')('a change says when the server got it, and a message keeps every field',async()=>{
+ const {db,a,b,as,rpc}=await open(...group)
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'home'})).house
+ const op={id:id(),kind:'list',time:4102444800000,rows:[{id:id(),name:'ok, see you at 8',text:'Ok,\nsee you at 8',say:true,re:id(),done:false,action:'add',source:'typed'}]}
+ const before=Date.now()
+ const [change]=(await rpc('sync',house,null,[op])).changes
+ assert.deepEqual(Object.keys(change).sort(),['actor','at','payload','seq'])
+ assert.ok(Number.isInteger(change.at) && Math.abs(change.at-before)<60000,'its own clock, and not the one of the phone')
+ assert.deepEqual(change.payload,op)
+ assert.equal((await rpc('sync',house,null,[op])).changes[0].at,change.at,'a repeat keeps the first time')
+ await db.close()
+})

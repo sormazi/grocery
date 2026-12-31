@@ -1,6 +1,8 @@
 package app.grocerylist.local
 
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.*
@@ -45,6 +47,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     private var deaf = false
     /** Replaced in tests, which have no server. */
     internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
+    internal var askSync:(String,Long,JSONArray)->JSONObject = { list,after,ops -> api.rpc("sync",list,after=after,ops=ops) }
     private val lookAgain = Runnable { askWhoSaw() }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
@@ -85,6 +88,11 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             } else main.postDelayed(this,25000)
         }
     }
+    /** The connection in use since the app came to the front. */
+    private var connection:Network? = null
+    private val connections = object:ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network:Network) { main.post { connected(network) } }
+    }
     companion object {
         /** One queue for the whole process, shared with online backups, so sign-in tokens are never refreshed twice at once. */
         internal val network = Executors.newSingleThreadExecutor()
@@ -94,6 +102,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     }
     internal val push = Push(app.applicationContext)
 
+    // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
+    init { Memory.queue.execute { Outbox.release(app.applicationContext) } }
+
     fun resume() {
         lastRefresh=0L
         active = true
@@ -102,12 +113,30 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         house?.let(push::clear)
         if (house!=null) sync()
         if (uid==null) refreshInactive() else if (!busy) run("status")
+        // Can run twice before a pause. That is harmless: one unregister ends both, and the same connection twice is no news.
+        // Without it, the list still tries again by itself, only later.
+        if (configured) runCatching { app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connections) }
+    }
+
+    /** Back online, or from wi-fi to mobile data. The old socket is of no use then, and there is no reason to wait. */
+    internal fun connected(network:Network) {
+        if (!active || connection==network) return
+        val first=connection==null
+        connection=network
+        // Coming to the front already syncs.
+        if (house==null || first && !offline) return
+        disconnect()
+        retry=2000L
+        sync()
     }
 
     fun pause() {
         active = false
         visible = null
+        runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connections) }
+        connection=null
         disconnect()
+        Outbox.schedule(app.applicationContext)
     }
 
     private fun disconnect() {
@@ -392,8 +421,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             val result=runCatching {
                 if (command in listOf("leave","drop_list","delete","logout")) {
                     val files=if (command=="logout" || command=="delete") cacheNames(user) else listOf(local)
-                    if (files.any { path -> Memory(app.applicationContext,path).use { it.readableDatabase.pending().length()>0 } })
+                    if (files.any { path -> Memory(app.applicationContext,path).use { it.writableDatabase.release(); it.readableDatabase.pending().length()>0 } }) {
+                        main.post { sync() }
                         throw AccountError("sync pending changes first")
+                    }
                 }
                 when(command) {
                     "otp" -> { api.otp(email); JSONObject() }
@@ -542,7 +573,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             network.execute {
                 val result=runCatching {
                     val (cursor,pending)=snapshot.getOrThrow()
-                    val response=api.rpc("sync",current,after=cursor,ops=pending)
+                    val response=askSync(current,cursor,pending)
                     if (response.has("house") && socket==null && epoch==generation) {
                         val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
                                 // Someone who just opened the list needs a moment before they have seen it.
