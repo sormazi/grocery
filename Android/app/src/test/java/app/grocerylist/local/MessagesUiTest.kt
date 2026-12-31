@@ -193,7 +193,7 @@ class MessagesUiTest {
                 onWord = { _, _ -> },
                 canEdit = { it.by == "u1" },
                 canDelete = { true },
-                now = now,
+                clock = { now },
                 zone = zone
             )
         }
@@ -249,5 +249,26 @@ class MessagesUiTest {
         }
         compose.onNodeWithContentDescription("send").assertIsDisplayed()
         compose.onNodeWithContentDescription("cancel reply").assertIsDisplayed()
+    }
+
+    /** A chat can stay open for hours. */
+    @Test fun aMessageThatArrivesLaterShowsItsTime() {
+        var time = todayEarly
+        val first = ChatMessage("m1", "First", true, "u2", 1L, todayEarly, null)
+        val later = ChatMessage("m2", "Later", true, "u2", 2L, todayLater, null)
+        var messages by mutableStateOf(listOf(first))
+        host {
+            Conversation(messages = messages, linked = emptyMap(), me = "u1", by = { null }, seenId = null, firstUnread = null, unread = 0,
+                deleted = null, state = rememberLazyListState(), onOpen = {}, onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {},
+                onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> }, canEdit = { false }, canDelete = { false }, clock = { time }, zone = zone)
+        }
+        compose.runOnIdle {
+            time = todayLater
+            messages = listOf(first, later)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Later", substring = true) and hasContentDescription(formatBubbleTime(later, todayLater)!!, substring = true)).assertExists()
     }
 }
