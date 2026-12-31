@@ -351,10 +351,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     /** Members come in the order they joined. Kept for when they can't be loaded, so nobody is called something else offline. */
     private val symbols by derivedStateOf {
-        if (members.isNotEmpty()) symbols(members.map { (id,name) -> id to name.ifBlank { id } })
+        if (members.isNotEmpty()) symbols(members.map { (id,name) -> id to name.ifBlank { id } },names)
         else prefs.getString("symbols:$house",null)?.let { saved -> JSONObject(saved).run { keys().asSequence().associateWith(::getString) } }.orEmpty()
     }
-    /** Two letters that stand for someone. Whoever left doesn't change what the others have. */
+    /** Two letters that stand for someone. When someone leaves, whoever wanted the same letters after them can get those. */
     fun symbol(id:String):String = symbols[id] ?: symbols(listOf(id to names[id].orEmpty())).getValue(id)
 
     /** Who added an item, or null when it was you or the names are still loading. */

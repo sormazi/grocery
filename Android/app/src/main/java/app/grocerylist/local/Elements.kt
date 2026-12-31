@@ -30,11 +30,12 @@ private const val VOWELS = "aeiou"
 /**
  * The symbol of each of [people], ids and names in the order they joined. Whoever joined first gets the first two letters,
  * and someone who would get the same gets another letter of their own name, the way gold and silver did. It depends on
- * nothing else, so everyone sees the same ones, and someone new changes nobody's.
+ * nothing else, so everyone sees the same ones, and someone new changes nobody's. Whoever is only in [known] has left: what
+ * they said is still there, so they get what nobody on the list has.
  */
-internal fun symbols(people: List<Pair<String, String>>): Map<String, String> {
+internal fun symbols(people: List<Pair<String, String>>, known: Map<String, String> = emptyMap()): Map<String, String> {
     val taken = HashSet<String>()
-    return people.distinctBy { it.first }.associate { (id, name) -> id to choices(name).first(taken::add) }
+    return (people + known.toList().sortedBy { it.first }).distinctBy { it.first }.associate { (id, name) -> id to choices(name).first(taken::add) }
 }
 
 private fun choices(name: String): Sequence<String> = sequence {
