@@ -236,7 +236,9 @@ class SharingTest {
         listOf("tified", "o'brien gate", "one two three four five").forEach { assertEquals(it, it, sendable(it)) }
         listOf("call 555 1234", "sam@example.com", "www.example.com", "one two three four five six", "x".repeat(41), "", "café",
             "ibuprofen", "my insulin", "pregnancy test", "tampons for sam",
-            "hemorrhoid cream", "yeast infection", "antidepressants", "chemo", "rehab", "my therapist", "period stuff").forEach { assertNull(it, sendable(it)) }
+            "hemorrhoid cream", "yeast infection", "antidepressants", "chemo", "rehab", "my therapist", "period stuff",
+            "self-harm", "self harm", "cutting again", "mental breakdown", "psych ward", "iud", "morning after", "uti", "biopsy", "dialysis",
+            "lupus", "crohn's", "crohns", "parkinson's", "suboxone", "cocaine", "weed", "aa meeting", "test results", "dr's note", "anti depressants").forEach { assertNull(it, sendable(it)) }
     }
 
     @Test fun purchasesAndCorrectionsNeverTravelTogether() {
@@ -248,6 +250,22 @@ class SharingTest {
         repeat(3) { settle() }
         assertEquals(listOf(setOf("secret", "purchases"), setOf("secret", "corrections")), server.calls.map { it.second.keys().asSequence().toSet() })
         assertEquals(0, sharing.waiting)
+    }
+
+    @Test fun aStopReachesEveryOpenScreen() {
+        Sharing.server = server
+        try {
+            val first = Sharing.of(Robolectric.buildActivity(GroceryActivity::class.java).get())
+            val second = Robolectric.buildActivity(GroceryActivity::class.java).get().sharing
+            assertSame(first, second)
+            first.accept(now)
+            first.stop(); settle()
+            second.bought("t1", listOf("milk"), now)
+            second.corrected("a", "tified", ChatRule.Named, true, now)
+            second.flush(now + 25 * HOUR); settle()
+            assertEquals(0, second.waiting)
+            assertTrue(server.calls.isEmpty())
+        } finally { Sharing.server = null }
     }
 
     @Test fun noCorrectionIsKeptWithoutAYesOrAfterAnUndo() {

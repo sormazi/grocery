@@ -82,22 +82,38 @@ internal enum class ChatRule { Needed, Called, Missing, Proposed, Requested, Nam
 private val plainWords = Regex("[a-z]+(?:[ '-][a-z]+){0,4}")
 /** Bathroom holds tampons and the like, and baby holds breast pads. Leaving out too much only costs us a word. */
 private val privateRooms = setOf("medicine", "self-care", "bathroom", "baby")
-/** Rooms know products, not conditions. This list can't be complete, which the consent text says. */
+/** Rooms know products, not conditions. No list is complete, which the privacy policy says. Two words are also looked up as one. */
 private val healthWords by lazy { """
     health medical doctor dr nurse hospital clinic surgery surgeon operation therapy therapist psychiatrist psychologist counseling counselor rehab detox
     sick illness disease disorder syndrome infection infected virus std sti hiv aids herpes chlamydia hepatitis covid flu fever cancer chemo chemotherapy
     tumor tumour radiation diabetes diabetic insulin asthma epilepsy seizure stroke heart cardiac cholesterol thyroid kidney liver arthritis hemorrhoid haemorrhoid
     ulcer hernia eczema psoriasis acne rash wart fungal fungus yeast thrush lice scabies constipation diarrhea diarrhoea nausea vomit migraine headache
     pain ache injury wound allergy allergic anemia dementia alzheimer autism adhd depression depressed antidepressant anxiety anxious bipolar panic trauma ptsd
-    suicide suicidal overdose addiction addict alcoholic sober methadone withdrawal anorexia bulimia
+    suicide suicidal overdose addiction addict addicted alcoholic alcoholism sober sobriety methadone suboxone naloxone narcan withdrawal relapse anorexia bulimia
+    selfharm cutting breakdown psych psychotic psychosis schizophrenia schizophrenic ocd mental mentally insomnia lithium counsellor counselling
+    cocaine heroin meth weed marijuana cannabis thc cbd ketamine opioid fentanyl oxycodone oxycontin vape aameeting narcotic
+    biopsy dialysis lupus crohn colitis ibs parkinson sclerosis leukemia lymphoma melanoma tumour benign malignant metastasis transplant
+    uti bladder prostate gout anaemia fibromyalgia celiac coeliac endometriosis pcos cyst fibroid polyp gallstone appendix appendicitis pneumonia bronchitis
+    tuberculosis shingles measles malaria strep sepsis mrsa concussion fracture sprain bruise swelling swollen bleeding bleed fainting dizzy palpitation
+    testresult labresult labwork results result diagnosis diagnosed symptom appointment checkup scan mri xray ultrasound mammogram pap screening specialist
+    oncologist oncology cardiologist dermatologist gynecologist obgyn urologist neurologist pediatrician paediatrician dentist midwife doula pharmacist pharmacy
+    iud planb morningafter birthcontrol unprotected discharge cramp ovary ovarian uterus cervical breast nipple lactation breastfeeding trimester ultrasound
+    stomachbug bowel rectal anal colon hemorrhage circumcision testicular testicle libido impotence impotent std gonorrhea syphilis hpv prep chlamydia
+    chemist stent pacemaker bypass hypertension bloodpressure bloodsugar glucose metformin statin ibuprofen tylenol advil aspirin morphine codeine
+    ritalin vyvanse valium ativan klonopin wellbutrin cymbalta ambien accutane humira prednisone wegovy mounjaro botox
+    obese obesity bmi deaf blind paralyzed paralysed prosthetic walker crutch crutches hearingaid amputation dying terminal funeral
     pregnant pregnancy prenatal postpartum miscarriage abortion fertility infertility ivf ovulation menopause period menstrual menstruation pms contraceptive contraception
     condom lube sex sexual erectile erection viagra vagina vaginal penis testosterone estrogen hormone steroid
     pill tablet dose dosage prescription medication medicine med antibiotic vaccine vaccination injection syringe inhaler blood urine colonoscopy
     wheelchair catheter colostomy incontinence incontinent hospice disability disabled ozempic wegovy adderall xanax prozac zoloft lexapro
 """.trim().split(Regex("\\s+")).mapTo(HashSet(), ::stemmed) }
+/** Also the parts of "dr's" and "self-harm", and "anti depressants" written apart. */
+private fun aboutHealth(said: String) = said.split(' ', '\'', '-').let { parts ->
+    (parts + parts.zipWithNext { a, b -> a + b }).any { stemmed(it) in healthWords }
+}
 /** [words] when they may be sent: a short plain phrase, with no number, address or health word in it. */
 internal fun sendable(words: String): String? = normalized(words).takeIf { said ->
-    said.length <= 40 && plainWords.matches(said) && stemmed(said).split(" ").none { it in healthWords } && (nameWords(said) + said).none { roomFor(it) in privateRooms }
+    said.length <= 40 && plainWords.matches(said) && !aboutHealth(said) && (nameWords(said) + said).none { roomFor(it) in privateRooms }
 }
 
 internal interface SharingServer { fun call(function: String, body: JSONObject) }
@@ -118,7 +134,7 @@ internal fun SQLiteDatabase.pastPurchases() =
         buildList { while (it.moveToNext()) add(PastPurchase(it.getString(0).orEmpty(), it.getString(1), it.getLong(2))) }
     }
 
-/** Call on the main thread. Everything waits here for a day, so what is undone is never sent. */
+/** Call on the main thread. The app has one, see [of]. Everything waits here for a day, so what is undone is never sent. */
 internal class Sharing(
     private val context: Context, private val server: SharingServer? = Companion.server,
     private val zone: ZoneId = ZoneId.systemDefault()
@@ -126,6 +142,11 @@ internal class Sharing(
     companion object {
         /** One queue for the whole process: a delete always runs after any send that started before it. */
         val network = Executors.newSingleThreadExecutor()
+        private var shared: Sharing? = null
+        /** One for the whole process: an invite can open a second copy of the screen, and a stop must reach both. */
+        fun of(context: Context): Sharing = context.applicationContext.let { app ->
+            shared?.takeIf { it.context === app } ?: Sharing(app).also { shared = it }
+        }
         var server: SharingServer? = if (BuildConfig.SHARING_URL.isBlank()) null
             else SupabaseSharing(BuildConfig.SHARING_URL, BuildConfig.SHARING_KEY)
         private const val WAIT_MS = 86_400_000L
@@ -177,7 +198,7 @@ internal class Sharing(
     }
 
     fun accept(now: Long = System.currentTimeMillis()) {
-        if (!configured || deleting) return
+        if (!configured || deleting || on) return
         val secret = ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         prefs.edit().putBoolean("asked", true).putBoolean("on", true).putString("secret", secret)
             .putLong("since", now).remove("pastReady").remove("outbox").remove("fixes").apply()
@@ -257,7 +278,7 @@ internal class Sharing(
         on = false
         deleting = true
         deleteFailed = false
-        prefs.edit().putBoolean("on", false).putBoolean("deleting", true).remove("outbox").remove("fixes").apply()
+        prefs.edit().putBoolean("on", false).putBoolean("deleting", true).remove("outbox").remove("fixes").commit()
         if (!undoable) flush()
     }
 
@@ -279,9 +300,9 @@ internal class Sharing(
         // One kind for each request, so the server cannot tell which words and purchases came together.
         val wrong = if (rows.isNotEmpty()) emptyList() else fixes().filter { it.getLong("ready") <= now }.take(FIXES)
         if (rows.isEmpty() && wrong.isEmpty()) return
+        // On disk before the attempt: a request that seems to fail may still have been stored, and must be deleted later.
+        if (!prefs.edit().putBoolean("sent", true).commit()) return
         sending = true
-        // Remembered before the attempt: a request that seems to fail may still have been stored.
-        prefs.edit().putBoolean("sent", true).apply()
         fun only(rows: List<JSONObject>, vararg keys: String) =
             JSONArray(rows.map { row -> JSONObject().apply { for (key in keys) put(key, row.get(key)) } })
         val body = JSONObject().put("secret", prefs.getString("secret", null))
