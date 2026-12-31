@@ -23,6 +23,9 @@ alter table sharing.corrections enable row level security;
 -- Counts only, for the daily limit of the whole project.
 create table sharing.days (day date primary key, purchases int not null, corrections int not null);
 alter table sharing.days enable row level security;
+-- Ids that asked to be deleted, for two days, so a request that was still on its way is not stored afterwards.
+create table sharing.forgotten (person bytea primary key, day date not null default current_date);
+alter table sharing.forgotten enable row level security;
 -- How often a product is usually bought: the middle of each person's middle gap, for 20 people or more.
 -- Without the 12 weeks only fast buyers would count at first. A gap longer than half of that cannot be measured fairly.
 create view sharing.usual as
@@ -44,6 +47,7 @@ create function sharing.expire() returns void language sql set search_path='' as
  delete from sharing.purchases where week<date_trunc('week',current_date-interval '24 months')::date;
  delete from sharing.corrections where received<=current_date-90;
  delete from sharing.days where day<current_date-90;
+ delete from sharing.forgotten where day<current_date-1;
 $$;
 create function sharing.person(secret text,kind text) returns bytea language plpgsql immutable set search_path='' as $$
 begin
@@ -59,6 +63,7 @@ begin
   -- Rows written together carry the same transaction number, which would link words to purchases.
   or jsonb_array_length(share.purchases)>0 and jsonb_array_length(share.corrections)>0 then raise exception 'bad batch'; end if;
  perform pg_advisory_xact_lock(hashtextextended(encode(buyer,'hex'),0));
+ if exists(select from sharing.forgotten f where f.person=buyer) then raise exception 'forgotten'; end if;
  -- One phone's requests run one after the other. A refused call stores nothing, this count included.
  insert into sharing.days as d(day,purchases,corrections)
   values(current_date,jsonb_array_length(share.purchases),jsonb_array_length(share.corrections))
@@ -89,6 +94,10 @@ begin
  perform pg_advisory_xact_lock(hashtextextended(encode(buyer,'hex'),0));
  delete from sharing.purchases p where p.person=buyer;
  delete from sharing.corrections c where c.person=fixer;
+ -- Made-up ids cannot fill the database. Past this many, deleting still works.
+ if (select count(*) from sharing.forgotten)<100000 then
+  insert into sharing.forgotten(person) values(buyer) on conflict do nothing;
+ end if;
 end $$;
 revoke all on all tables in schema sharing from public,anon,authenticated;
 revoke all on all functions in schema sharing from public,anon,authenticated;

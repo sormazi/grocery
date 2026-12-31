@@ -35,6 +35,7 @@ sharing.purchases   (person bytea, id uuid, product text references sharing.prod
 sharing.corrections (person bytea, id uuid, rule text, words text null, week date,
                      received date, primary key (person, id))
 sharing.days        (day date primary key, purchases int, corrections int)   -- counts only, for the daily cap
+sharing.forgotten   (person bytea primary key, day date)   -- ids that asked to be deleted, for two days
 -- row level security on, all grants revoked
 -- person = sha256(kind || ':' || secret), kind is 'purchases' or 'corrections'. Only the phone holds the secret
 
@@ -48,8 +49,9 @@ function public.forget(secret text) returns void
 
 - **The two kinds are not linked.** The phone sends one secret, and the server makes a different `person` for each kind. A call carries one kind: with both it answers `bad batch`, because rows written together share a transaction number. The phone sends two calls. Rows that arrive seconds apart can still be guessed to belong together while few people share. `forget` works out both ids and deletes both.
 - **Repeated call:** the same `id` is stored once, so a retry is safe. A lock per person makes `share` and `forget` run one after the other.
+- **Late call:** a `share` that arrives after `forget` answers `forgotten` and stores nothing. For this the purchases id is kept for two days, with no rows left beside it. At most 100,000 are kept, and past that `forget` still deletes.
 - **Limits:** per person and day, 1,000 purchases and 100 corrections. For the whole project and day, 50,000 purchases and 5,000 corrections. Over any of them the call answers `try later` and stores nothing. `forget` has no limit and always works. The project numbers are raised as real use grows.
-- **Errors:** `bad secret`, `bad batch`, `try later`. The phone keeps the rows and tries at the next opening. At most 1,000 purchases and 100 corrections wait on the phone. After that the oldest are dropped.
+- **Errors:** `bad secret`, `bad batch`, `try later`, `forgotten`. The phone keeps the rows and tries at the next opening. At most 1,000 purchases and 100 corrections wait on the phone. After that the oldest are dropped.
 - A product that is not listed is dropped. A `rule` that is not listed drops the row. `week` becomes that week's Monday. Weeks older than 24 months (purchases) or 90 days (corrections) are dropped.
 - `words` must match `^[a-z]+([ '-][a-z]+){0,4}$` and be 40 characters or fewer. Otherwise the server stores null, and the rule still counts.
 
@@ -95,6 +97,8 @@ Entry points: `Sharing.bought(trip, names)` as today, `Sharing.corrected(id, wor
 The SQL above ran correctly in PGlite on December 30, 2026: retries, all limits, the two unlinked ids, the pattern, both thresholds, the 12 weeks, forgetting, expiry, closed tables, and schema, undo, schema. pg_cron was not tried.
 
 Changed after acceptance and accepted by the architect, on December 30, 2026: one kind for each call, the private rooms and the health word list, and the last sentences about borrowed predictions. The policy line "tries to leave out" is new and needs Avi's yes together with the policy.
+
+Waiting for the architect, December 31, 2026: `sharing.forgotten` and the `forgotten` answer (section 3), found in the review of the app. Before it, a `share` still on its way when someone stopped was stored after the delete, and nobody could remove it.
 
 ## 4. Replay and `journals.json`
 Not changed. Nothing is written to the journal.

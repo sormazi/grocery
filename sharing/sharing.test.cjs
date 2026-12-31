@@ -140,10 +140,28 @@ test('forgetting removes both kinds from that phone and nothing else',async()=>{
  assert.equal((await t.buys()).length+(await t.fixes()).length,0)
 })
 
+test('a request that arrives after forgetting is not stored',async()=>{
+ const t=await start(), mine=secret(), full=secret()
+ await t.forget(mine)
+ await t.forget(mine)
+ await assert.rejects(t.share(mine,[buy()]),/forgotten/)
+ await assert.rejects(t.share(mine,[],[fix('tified')]),/forgotten/)
+ await t.share(secret(),[buy()])
+ assert.equal((await t.all('select * from sharing.purchases')).length,1)
+ await t.db.query('update sharing.forgotten set day=current_date-2')
+ await t.db.query('select sharing.expire()')
+ assert.deepEqual(await t.all('select * from sharing.forgotten'),[])
+ await t.db.query("insert into sharing.forgotten select sha256(convert_to(n::text,'UTF8')) from generate_series(1,100000) n")
+ await t.share(full,[buy()])
+ await t.forget(full)
+ assert.equal((await t.all('select * from sharing.purchases')).length,1)
+ assert.equal((await t.all('select count(*)::int as n from sharing.forgotten'))[0].n,100000)
+})
+
 test('app users cannot read or change the tables directly',async()=>{
  const t=await start()
  for (const role of ['anon','authenticated']) {
-  for (const table of ['purchases','corrections','products','days','usual','wrong_words','wrong_rules'])
+  for (const table of ['purchases','corrections','products','days','forgotten','usual','wrong_words','wrong_rules'])
    await assert.rejects(t.as(role,'select * from sharing.'+table),/permission denied/)
   await assert.rejects(t.as(role,'select sharing.expire()'),/permission denied/)
  }
