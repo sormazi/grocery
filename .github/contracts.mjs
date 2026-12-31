@@ -136,33 +136,58 @@ for (const file of ['AGENTS.md', 'CLAUDE.md', 'UX.md']) {
 
 function reviewMatches(body, sha) {
   const wanted = sha.toLowerCase()
-  return body.split('\n').some(raw => {
-    const match = raw.trim().match(
-      /^Review:\s*[^·\n]+\s*·\s*([0-9a-fA-F]{7,40})\s*·\s*(?:pass|changes needed)\b/i
-    )
-    if (!match) return false
+  const pattern = /Review:\s*[^·\n]{1,80}?\s*·\s*([0-9a-fA-F]{7,40})\s*·\s*(?:pass|changes needed)\b/gi
+  for (const match of body.matchAll(pattern)) {
     const commit = match[1].toLowerCase()
-    return commit.length >= 7 && wanted.startsWith(commit)
+    if (commit.length >= 7 && wanted.startsWith(commit)) return true
+  }
+  return false
+}
+
+async function htmlReviewText() {
+  const response = await fetch(`https://github.com/${repository}/pull/${prNumber}`, {
+    headers: { 'User-Agent': 'grocery-ci' }
   })
+  if (!response.ok) return null
+  const html = await response.text()
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&middot;|&#183;/g, '·')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
 }
 
 async function warnIfNoReviewLine() {
   if (eventName !== 'pull_request' || !repository || !prNumber) return
   try {
+    let apiWorked = false
     for (let page = 1; page <= 10; page++) {
       const response = await fetch(
         `https://api.github.com/repos/${repository}/issues/${prNumber}/comments?per_page=100&page=${page}`,
         { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'grocery-ci' } }
       )
-      if (!response.ok) {
-        console.log(`::warning title=Review line::Could not check review line (HTTP ${response.status})`)
-        return
-      }
+      if (!response.ok) break
+      apiWorked = true
       const comments = await response.json()
       if (comments.some(comment => typeof comment.body === 'string' && reviewMatches(comment.body, headSha))) {
         return
       }
       if (comments.length < 100) break
+    }
+    if (!apiWorked) {
+      const pageText = await htmlReviewText()
+      if (pageText === null) {
+        console.log('::warning title=Review line::Could not check review line')
+        return
+      }
+      if (reviewMatches(pageText, headSha)) return
+    } else if (await htmlReviewText().then(text => text !== null && reviewMatches(text, headSha))) {
+      return
     }
     console.log(`::warning title=Review line::No review line on newest commit ${headSha}`)
   } catch {
