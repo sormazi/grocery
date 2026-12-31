@@ -1,0 +1,1 @@
+# How many days usually pass between two purchases. Made by sharing/usual.cjs. Empty until enough people share.
