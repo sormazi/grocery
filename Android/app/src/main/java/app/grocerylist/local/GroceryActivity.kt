@@ -481,6 +481,8 @@ class GroceryActivity : ComponentActivity() {
     /** Who is getting which item, by item id. */
     internal var getters by mutableStateOf(emptyMap<String,String>())
         private set
+    /** How many things someone is getting, also those in the cart. */
+    internal fun getting(id: String) = items.count { getters[it.id] == id }
     /** Lines that only say who is getting something else on the list. */
     internal var claimLines by mutableStateOf(emptySet<String>())
         private set
@@ -500,12 +502,39 @@ class GroceryActivity : ComponentActivity() {
     internal fun makeList(picks: List<ChatPick>) {
         val list = household.house ?: return
         // It can have arrived from someone else while the preview was open.
-        val changes = chat.changes(picks, list).filter { new -> items.none { it.id == new.item.id } }
+        val changes = chat.changes(picks, list, items).filter { new -> items.none { it.id == new.item.id } }
         if (changes.isEmpty()) return
+        notItems.remove(picks)
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
         onList(chat, picks, changes)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    /** A tap on a word of a message puts it on the list. */
+    internal fun putOn(name: String, line: String) {
+        if (inventoryBusy) return
+        // It can have another name by now: "chips" became "tortilla chips".
+        val there = items.firstOrNull { it.id in chat.made && !it.done && (productKey(it.name) == productKey(name) || chat.productOf(it.id) == productKey(name)) }
+        if (there != null) say("${there.name} is already on the list.")
+        else makeList(listOf(ChatPick(name, listOf(line))))
+    }
+    /** A tap on a word that is on the list takes it off. The message stays. */
+    internal fun takeOff(name: String, line: String) {
+        if (inventoryBusy) return
+        val item = items.firstOrNull { line in chat.made[it.id].orEmpty() && normalized(it.name) == normalized(name) } ?: return
+        delete(item)
+        say("${item.name} is off the list.")
+    }
+    private val notItems by lazy { NotItems(getSharedPreferences("house", MODE_PRIVATE)) }
+    /** What was just said not to be items, until something else changes. */
+    private var refused by mutableStateOf(emptyList<ChatPick>())
+    /** Stops offering [picks]. Only this phone knows, and the chat stays as it is. */
+    internal fun notItems(picks: List<ChatPick>) {
+        if (picks.isEmpty()) return
+        notItems.add(picks)
+        refused = picks
+        chatPicks = chatPicks - picks.toSet()
+        say("ok, not offered again.")
     }
     /** Shows what went on the list at once, not after it is saved. */
     private fun onList(heard: ChatList, picks: List<ChatPick>, changes: List<Change>) {
@@ -603,7 +632,7 @@ class GroceryActivity : ComponentActivity() {
                     result.onSuccess { (added, memory) ->
                         val (home, due, elsewhere) = memory
                         authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
-                        talk?.let { chat = it.first; chatPicks = it.second; getters = taken.first; claimLines = taken.second }
+                        talk?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimLines = taken.second }
                     }
                 }
             }
@@ -617,6 +646,7 @@ class GroceryActivity : ComponentActivity() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
+        refused = emptyList()
         deleted = null
         removedStock = null
         val chat = chatIn(items.map { normalized(it.name) })
@@ -702,7 +732,9 @@ class GroceryActivity : ComponentActivity() {
             formattedItems(text) != null -> "formatted"
             else -> "typed"
         }
-        addNames(splitItems(text, spoken), source)
+        // A comma in a message is only a comma. What it asks for is read from the whole of it.
+        val talking = household.house != null && chat.isConversation(items)
+        addNames(if (talking && formattedItems(text) == null) text.lines().map { it.trim().lowercase() }.filter(String::isNotEmpty) else splitItems(text, spoken), source)
     }
 
     private fun addNames(names: List<String>, source: String) {
@@ -737,8 +769,9 @@ class GroceryActivity : ComponentActivity() {
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
         // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
         val heard = chat.hearing(added)
-        val picks = if (talking && added.isNotEmpty()) heard.asked(added, added + list, household.uid, chatPicks) else emptyList()
-        val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
+        // The answer that makes it a conversation counts as well.
+        val picks = if (household.house != null && (talking || heard.isConversation(added + list)) && added.isNotEmpty()) notItems.leftOut(heard.asked(added, added + list, household.uid, chatPicks)) else emptyList()
+        val asked = heard.changes(picks, household.house.orEmpty(), list).filter { new -> list.none { it.id == new.item.id } }
         changes += asked
         val all = asked.map(Change::item) + added
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
@@ -753,6 +786,13 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun undo() {
         if (inventoryBusy) return
+        if (refused.isNotEmpty()) {
+            notItems.remove(refused)
+            chatPicks = refused + chatPicks
+            refused = emptyList()
+            status = ""
+            return
+        }
         trip?.let { batch ->
             saveBusy = true
             trip = null
@@ -791,6 +831,7 @@ class GroceryActivity : ComponentActivity() {
     private var removedStock by mutableStateOf<Stock?>(null)
     /** What the undo button takes back, or null when there is nothing to undo. */
     internal val undoLabel get() = when {
+        refused.isNotEmpty() -> "undo"
         trip != null -> "undo purchase"
         deleted != null -> "undo delete"
         checkedNow != null -> "undo check"
@@ -837,6 +878,7 @@ class GroceryActivity : ComponentActivity() {
         addedIds = added
         replaced = before
         checkedId = null
+        refused = emptyList()
         trip = null
         deleted = null
         moved = ""

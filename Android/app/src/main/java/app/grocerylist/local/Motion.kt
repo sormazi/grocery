@@ -12,6 +12,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
@@ -43,6 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * res/anim/panel_*.xml has the same numbers for dialogs, whose windows the system animates.
  * UX.md sets 300 ms as the most a change may take: one thing leaving and another coming in add up to that.
  * Bottom sheets are Material's own and slide for 300 ms on this curve.
+ * The paper in a conversation is the one exception: it tilts when something lands on it ([nudged]) and unfolds ([unfolding]).
  */
 internal const val COMING = 220
 internal const val GOING = 80
@@ -90,6 +92,29 @@ internal suspend fun LazyListState.reveal(key: Any) = scroll {
         val left = minOf(room, end - layoutInfo.viewportEndOffset)
         if (left > 0) scrollBy(left * (now - done) / (1 - done))
         done = now
+    }
+}
+
+/** Tilts back and forth once when [on] has something new in it. */
+internal fun Modifier.nudged(on: List<String>): Modifier = composed {
+    val tilt = remember { Animatable(0f) }
+    val known = remember { on.toHashSet() }
+    LaunchedEffect(on) {
+        val more = on.map(known::add).any { it }
+        if (!more || !motionOn) return@LaunchedEffect
+        tilt.snapTo(0f)
+        tilt.animateTo(0f, keyframes { durationMillis = 300; -5f at 100; 3f at 200 })
+    }
+    graphicsLayer { rotationZ = tilt.value }
+}
+
+/** Opens like a sheet that was folded across the middle. */
+internal fun Modifier.unfolding(): Modifier = composed {
+    val open = remember { Animatable(if (motionOn) 0f else 1f) }
+    LaunchedEffect(Unit) { open.animateTo(1f, gliding()) }
+    graphicsLayer {
+        scaleY = .5f + open.value / 2
+        alpha = open.value
     }
 }
 
