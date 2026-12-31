@@ -213,6 +213,12 @@ jobs:
                   adb("shell", "input", "keyevent", "4")
                   time.sleep(0.5)
 
+          def verify_checked_milk():
+              if find_any(desc_has("Uncheck milk"), timeout=2) is None:
+                  tap(find(lambda n: "purchased" in (n.get("text") or ""), 20, "the purchased section"))
+              wait_desc("Uncheck milk", 20)
+              wait_text("milk", 20)
+
           print("== waiting for app", flush=True)
           adb("wait-for-device")
           adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
@@ -249,7 +255,8 @@ jobs:
           # Check it.
           print("== checking item", flush=True)
           tap(wait_desc("Check milk"))
-          wait_desc("Uncheck milk", 20)
+          wait_text("all checked off. tap done shopping.", 20)
+          verify_checked_milk()
           hide_keyboard()
 
           # Switch lists: make a private list and open it.
@@ -270,7 +277,7 @@ jobs:
           tap(wait_desc("change or edit lists"))
           tap(wait_desc("personal list", 20))
           wait_desc("personal list", 30)
-          wait_desc("Uncheck milk", 30)
+          verify_checked_milk()
           hide_keyboard()
 
           # Close and reopen the app.
@@ -281,7 +288,7 @@ jobs:
               raise AssertionError("the app still runs after force-stop")
           adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
           wait_desc("personal list", 60)
-          wait_desc("Uncheck milk", 30)
+          verify_checked_milk()
           if find_any(text_is("next"), timeout=1) or find_any(text_is("skip"), timeout=1):
               raise AssertionError("the tutorial came back after reopening")
           if not shell("pidof", PKG, check=False).stdout.strip():
