@@ -18,6 +18,67 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** First guesses from how often other people buy something. */
+@RunWith(RobolectricTestRunner::class)
+class BorrowedGapTest {
+    private val day = 86_400_000L
+    private val now = 1_800_000_000_000L
+    private val usual = Usual(mapOf("milk" to 10, "coffee" to 21), lazy { Products(Fixture.context) })
+    @After fun clean() = Fixture.reset()
+
+    /** What is due when each item was bought this many days ago. */
+    private fun due(vararg bought: Pair<String, List<Int>>, open: Set<String> = emptySet(), gaps: Usual = usual) = Fixture.open { memory, db ->
+        bought.forEachIndexed { n, (name, days) ->
+            db.putStock(Stock("s$n", name, "kitchen", "have"))
+            days.forEachIndexed { i, ago ->
+                db.execSQL("""INSERT INTO events(item_id,name,action,source,at_ms,trip_id,stock_id,value)
+                    VALUES(?,?,'purchase','manual',?,?,?,'have')""", arrayOf<Any>("i$n-$i", name, now - ago * day + i, "t$n-$i", "s$n"))
+            }
+        }
+        memory.suggestions(open, now, now, usual = gaps)
+    }.also { Fixture.reset() }
+
+    @Test fun twoPurchasesAreEnoughAndOneIsNot() {
+        val nudge = due("milk" to listOf(23, 13)).single()
+        assertEquals(listOf("milk", 10, 13, true), listOf(nudge.name, nudge.days, nudge.ago, nudge.borrowed))
+        assertEquals("often bought every 10 days. it has been 13.", lowItems(listOf(nudge), emptyList(), emptyList()).single().why)
+        assertTrue(due("milk" to listOf(13)).isEmpty())
+        assertTrue("same day", due("milk" to listOf(13, 13, 13)).isEmpty())
+        assertTrue("too early", due("milk" to listOf(21, 11)).isEmpty())
+        assertTrue("long gone", due("milk" to listOf(36, 26)).isEmpty())
+        assertTrue("not known", due("rice" to listOf(23, 13)).isEmpty())
+        assertTrue("nothing shipped", due("milk" to listOf(23, 13), gaps = Usual(emptyMap(), lazy { error("not needed") })).isEmpty())
+    }
+
+    @Test fun slowBuyersKeepTheirPace() {
+        assertTrue(due("milk" to listOf(85, 25)).isEmpty())
+        assertEquals(60, due("milk" to listOf(135, 75)).single().days)
+    }
+
+    @Test fun fromTheFourthDayOnlyTheirOwnRhythmCounts() {
+        val own = due("milk" to listOf(57, 43, 29, 15)).single()
+        assertEquals(14, own.days)
+        assertFalse(own.borrowed)
+        assertTrue("no steady rhythm", due("milk" to listOf(100, 97, 40, 13)).isEmpty())
+    }
+
+    @Test fun oneGuessForEachProduct() {
+        assertEquals(listOf("organic whole milk"), due("whole milk" to listOf(30, 20), "organic whole milk" to listOf(23, 13)).map { it.name })
+        assertTrue("another milk was just bought", due("whole milk" to listOf(23, 13), "organic milk" to listOf(1)).isEmpty())
+        assertTrue("milk is listed", due("whole milk" to listOf(23, 13), open = setOf("milk")).isEmpty())
+        val mixed = due("milk" to listOf(57, 43, 29, 15), "whole milk" to listOf(23, 13), "coffee" to listOf(48, 28))
+        assertEquals(listOf("milk" to false, "coffee" to true), mixed.map { it.name to it.borrowed })
+        assertTrue("milk has its own rhythm", due("milk" to listOf(54, 40, 26, 12), "whole milk" to listOf(33, 23)).isEmpty())
+    }
+
+    @Test fun theShippedListIsReadable() {
+        val names = Fixture.context.resources.openRawResource(R.raw.usual).bufferedReader().useLines(Usual::read)
+        val products = Products(Fixture.context)
+        for ((name, days) in names) { assertEquals(name, products.match(name)); assertTrue(name, days in 7..42) }
+        assertEquals(mapOf("milk" to 7), Usual.read(sequenceOf("# note", "", "milk: 7")))
+    }
+}
+
 /** The real activity: renaming a list, the restock card and the kitchen page. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

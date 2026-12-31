@@ -205,6 +205,14 @@ class InviteTest {
             journal.getJSONArray("ops").objects().forEach { state.apply(it.getJSONObject("payload"), it.getString("actor")) }
             assertEquals(journal.getJSONArray("items").objects().map { Triple(it.getString("id"), it.getString("name"), it.getBoolean("done")) },
                 state.list.map { Triple(it.id, it.name, it.done) })
+            // Only the app reads the conversation. The database has no use for it.
+            val messages = journal.optJSONArray("messages")?.objects() ?: return@forEach
+            val conversation = Conversation(null)
+            journal.getJSONArray("ops").objects().forEachIndexed { at, op -> conversation.apply(op.getJSONObject("payload"), op.getString("actor"), at + 1L, null) }
+            assertEquals(journal.getString("about"), messages.map { m -> listOf(m.getString("id"), m.getString("text"), m.optString("re"), m.optBoolean("edited"),
+                m.optJSONObject("reactions")?.let { all -> all.keys().asSequence().associateWith(all::getString) }.orEmpty()) },
+                conversation.all.map { listOf(it.id, it.text, it.re.orEmpty(), it.edited, it.reactions) })
+            assertTrue("a message is no use at home", state.stock.isEmpty() && state.sales.isEmpty())
         }
     }
 }
