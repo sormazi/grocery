@@ -231,7 +231,26 @@ class ConversationTest {
         assertEquals(listOf("chips"), namedIn("only if there's chips"))
         assertEquals(listOf("chicken"), namedIn("chicken is needed"))
         assertEquals(listOf("zorbo flakes"), namedIn("zorbo flakes"))
-        assertEquals(listOf("where are you?"), namedIn("where are you?"))
+        assertEquals(listOf("birthday candles for mum"), namedIn("birthday candles for mum"))
+        assertEquals(listOf("hot dogs"), namedIn("hot dogs"))
+        assertEquals(listOf("milk", "eggs"), namedIn("get milk and eggs on the way"))
+        // Only talk, so the window has nothing to put on the list.
+        for (text in listOf("Leaving in 10 mins, see you soon!", "leaving in 10 mins", "where are you?", "on my way", "movie at 8?", "meeting moved to 3pm", "flight lands at 9:40",
+            "omw, be there in 5", "traffic is terrible, running late", "sounds good", "it's mir-ium", "no it's perfect", "did you feed the dog?", "see you at the bar", "dog is sick", "remind me later")) {
+            assertEquals(text, emptyList<String>(), namedIn(text))
+        }
+    }
+
+    @Test fun aMessageThatIsOnlyTalkOffersNothing() {
+        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "leaving in 10 mins, see you soon!", "u2" to "only if there's chips")
+        val window = { text: String -> screen.onNodeWithContentDescription("maya: $text").performSemanticsAction(SemanticsActions.OnClick); settle() }
+        window("leaving in 10 mins, see you soon!")
+        screen.onNodeWithText("> delete").assertIsDisplayed()
+        screen.onNodeWithText("put on the list", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("close").performClick()
+        settle()
+        window("only if there's chips")
+        screen.onNodeWithText("> put on the list: chips").assertIsDisplayed()
     }
 
     @Test fun theOpenPaperStaysOpenWhenThePhoneTurns() {

@@ -113,14 +113,22 @@ private class Idea(var name: String, val by: String?, var stand: Stand, val miss
 /** Everything the chat agreed to buy, in the order it came up. [chat] runs from the oldest line to the newest. */
 internal fun chatPicks(chat: List<Said>): List<ChatPick> = readChat(chat).picks
 
-/** What to call [text] on the list when someone puts it there themselves: "do we need rice?" is rice. All of it when it names nothing we know. */
+private val us = setOf("i", "me", "you", "we", "us")
+private val clock = Regex("\\b(?:\\d{1,2}:\\d\\d|\\d+ ?(?:am|pm|mins?|minutes?|hrs?|hours?|days?|weeks?))\\b")
+
+/**
+ * What to call [text] on the list when someone puts it there themselves: "do we need rice?" is rice. All of it when it could
+ * be a name we don't know ("zorbo flakes"), and nothing when it is only talk: "leaving in 10 mins, see you soon!". A word of
+ * that can still be tapped.
+ */
 internal fun namedIn(text: String): List<String> =
     chatPicks(listOf(Said("", null, normalized(text).trimEnd('?', ' ')))).map(ChatPick::name).ifEmpty {
         chatPicks(listOf(Said("1", "1", text), Said("2", "2", "yes"))).map(ChatPick::name)
     }.ifEmpty {
         // "only if there's chips" ends in it.
         val words = normalized(text).trimEnd('?', '!', '.', ' ').split(" ")
-        listOf(words.indices.map { words.drop(it).joinToString(" ") }.firstOrNull { isMessage(text) && isJustAProduct(it) } ?: normalized(text))
+        val talk = isMessage(text) || clock.containsMatchIn(normalized(text)) || nameWords(normalized(text)).let { all -> all.isEmpty() || all[0] in chatter || isTalkWord(all[0]) || all.any(us::contains) }
+        listOfNotNull(if (talk) words.indices.map { words.drop(it).joinToString(" ") }.firstOrNull { isJustAProduct(it) && it.substringBefore(" ") !in chatter } else normalized(text))
     }
 
 /** Whether [chat] can have a claim in it. */

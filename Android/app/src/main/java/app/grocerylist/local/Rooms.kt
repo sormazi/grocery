@@ -489,10 +489,12 @@ internal fun namesAProduct(name: String): Boolean = words(name).let { all ->
 internal fun nearlyAProduct(name: String): Boolean = productAt(name) == null && words(name).let { all -> all.any { it.length >= 7 } && index.almostNamed(all) != null }
 
 private val plainly = setOf("disposable", "reusable", "boneless", "skinless", "homemade", "leftover", "store", "bought", "aa", "aaa")
+/** They tell the room of what is for them, but "feed the dog" and "see you at the bar" are about the thing itself. */
+private val alive = setOf("dog", "cat", "puppy", "kitten", "pet", "bird", "hamster", "bar").map(::stem).toSet()
 /** Whether [name] is a product we know and says nothing else: "2 bottles of red wine", but not "coffee at 5". */
 internal fun isJustAProduct(name: String): Boolean = words(productKey(name)).let { all ->
     val start = (maxOf(0, all.size - LONGEST) until all.size).firstOrNull { all.subList(it, all.size).key() in index } ?: return false
-    all.take(start).all { stem(it) in describing || it in plainly || it.any(Char::isDigit) || listOf(it).key() in index }
+    (start < all.lastIndex || stem(all[start]) !in alive) && all.take(start).all { stem(it) in describing || it in plainly || it.any(Char::isDigit) || listOf(it).key() in index }
 }
 
 /** The product that the word at [at] is part of: "red wine" for "wine" in "bring red wine and ice". Null when it is none we know. */
