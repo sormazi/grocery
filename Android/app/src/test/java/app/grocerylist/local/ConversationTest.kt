@@ -644,4 +644,95 @@ class ConversationTest {
         settle()
         assertTrue(app.review.isEmpty() && "leeks" !in onPaper && "cilantro" !in chatLines)
     }
+
+    @Test fun replyFromMenuAndSwipeWorkOnOwnShortAndOtherMessages() {
+        made()
+        // No mic button in conversation MessageBox (Item 6)
+        screen.onNodeWithText("mic").assertDoesNotExist()
+
+        // Send a short own message "ok"
+        val box = screen.onNode(hasSetTextAction())
+        box.performTextInput("ok")
+        screen.onNodeWithContentDescription("send").performClick()
+        until { !app.inventoryBusy && app.talk.messages.any { it.text == "ok" } }
+        settle()
+
+        // Swipe right in the EMPTY LEFT SPACE of the "ok" row (far left of the right-aligned short bubble)
+        val okNode = screen.onNodeWithContentDescription("you: ok", substring = true).fetchSemanticsNode()
+        val rowY = okNode.boundsInRoot.center.y
+        assertTrue("ok bubble should sit on the right half", okNode.boundsInRoot.left > 200f)
+        screen.onRoot().performTouchInput {
+            down(Offset(40f, rowY))
+            moveBy(Offset(200f, 0f))
+            up()
+        }
+        settle()
+        screen.onNodeWithText("replying to you").assertIsDisplayed()
+        box.performTextInput("followup")
+        screen.onNodeWithContentDescription("send").performClick()
+        until { !app.inventoryBusy && app.talk.messages.any { it.text == "followup" } }
+        settle()
+        val okId = app.talk.messages.first { it.text == "ok" }.id
+        assertEquals(okId, app.talk.messages.first { it.text == "followup" }.re)
+
+        // Menu > reply on Maya's message
+        screen.onNodeWithContentDescription("maya: classic you", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        screen.onNodeWithText("> reply").performClick()
+        settle()
+        screen.onNodeWithText("replying to maya").assertIsDisplayed()
+        box.performTextInput("got it")
+        screen.onNodeWithContentDescription("send").performClick()
+        until { !app.inventoryBusy && app.talk.messages.any { it.text == "got it" } }
+        settle()
+        val mayaId = app.talk.messages.first { it.text == "classic you" }.id
+        assertEquals(mayaId, app.talk.messages.first { it.text == "got it" }.re)
+
+        // Swipe right on Maya's message too
+        val mayaNode = screen.onNode(
+            hasContentDescription("maya: classic you", substring = true) and
+                !hasContentDescription("replying to", substring = true)
+        ).fetchSemanticsNode()
+        screen.onRoot().performTouchInput {
+            down(Offset(mayaNode.boundsInRoot.left + 20f, mayaNode.boundsInRoot.center.y))
+            moveBy(Offset(200f, 0f))
+            up()
+        }
+        settle()
+        screen.onNodeWithText("replying to maya").assertIsDisplayed()
+    }
+
+    @Test fun replyAndEditSurviveRotation() {
+        made()
+        val box = screen.onNode(hasSetTextAction())
+
+        // Reply survives rotation
+        screen.onNodeWithContentDescription("maya: classic you", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        screen.onNodeWithText("> reply").performClick()
+        settle()
+        box.performTextInput("draft reply")
+        settle()
+        controller!!.recreate()
+        until { !app.inventoryBusy && app.talk.messages.isNotEmpty() }
+        settle()
+        screen.onNodeWithText("replying to maya").assertExists()
+        screen.onNode(hasSetTextAction()).assertTextEquals("draft reply")
+        screen.onNodeWithContentDescription("cancel reply").performClick()
+        settle()
+
+        // Edit survives rotation
+        screen.onNodeWithContentDescription("you: chicken is needed", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        screen.onNodeWithText("> edit").performClick()
+        settle()
+        screen.onNode(hasSetTextAction()).performTextClearance()
+        screen.onNode(hasSetTextAction()).performTextInput("roasted chicken")
+        settle()
+        controller!!.recreate()
+        until { !app.inventoryBusy && app.talk.messages.isNotEmpty() }
+        settle()
+        screen.onNodeWithText("editing message").assertExists()
+        screen.onNode(hasSetTextAction()).assertTextEquals("roasted chicken")
+    }
 }
