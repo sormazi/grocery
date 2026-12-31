@@ -1,8 +1,11 @@
 package app.grocerylist.local
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -202,7 +205,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(checked.isEmpty()) { if (checked.isEmpty()) expanded = false }
     val seenByAll = remember(app.items, app.authors, app.chat, household.uid, household.seen) { seenItem(app.items.filter { it.id !in app.chat.made }, app.authors, household.uid, household.seen) }
     // A message and what it puts on the paper arrive together. Only the message is something to scroll to.
-    val first = (if (conversing) app.items.firstOrNull { it.id !in app.chat.made } else app.items.firstOrNull())?.id
+    val first = if (conversing) app.talk.messages.lastOrNull()?.id else app.items.firstOrNull()?.id
     val shownFirst = remember { arrayOf(first) }
     // Asked for before the list is measured, so the rows glide to make room instead of jumping.
     SideEffect {
@@ -265,9 +268,26 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val listInView = !setup && !tour && !home && !kitchen && !showStores && next == null
     LaunchedEffect(listInView, household.active, app.latest) { if (listInView) household.saw(app.latest) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var replyToId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    val messageFocus = remember { FocusRequester() }
+    fun finishEdit() { editingMessageId = null; draft = savedDraft.orEmpty(); savedDraft = null }
+    fun startEdit(msg: ChatMessage) { if (editingMessageId == null) savedDraft = draft; editingMessageId = msg.id; replyToId = null; draft = msg.text }
+    fun startReply(msg: ChatMessage) { if (editingMessageId != null) finishEdit(); replyToId = msg.id }
     /** The word that opened the message, when a tap on one did. */
     var tappedWord by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(editId) { if (editId == null) tappedWord = null }
+    LaunchedEffect(editId, menuMessageId) { if (editId == null && menuMessageId == null) tappedWord = null }
+    LaunchedEffect(conversing) { if (!conversing) { menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit() } }
+    LaunchedEffect(editingMessageId, app.talk.messages) {
+        if (editingMessageId != null && app.talk.messages.none { it.id == editingMessageId }) finishEdit()
+    }
+    LaunchedEffect(replyToId, editingMessageId, menuMessageId, conversing) {
+        if (conversing && menuMessageId == null && (replyToId != null || editingMessageId != null)) {
+            runCatching { messageFocus.requestFocus() }
+        }
+    }
     var editName by rememberSaveable { mutableStateOf("") }
     /** The account page is open for signing in, so it closes once that worked. */
     var signingIn by rememberSaveable { mutableStateOf(false) }
@@ -328,17 +348,31 @@ internal fun GroceryScreen(app: GroceryActivity) {
             kitchen = false
             tourStep = TOUR_CLOSED
             editId = null
+            menuMessageId = null
+            replyToId = null
+            if (editingMessageId != null) finishEdit()
         }
     }
     val add = {
-        if (draft.isNotBlank()) {
+        if (conversing) {
+            val editing = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
+            if (editing != null) {
+                if (typed(draft) == editing.text || app.talk.edit(editing, draft)) finishEdit()
+            } else {
+                val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
+                if (app.talk.send(draft, reply)) {
+                    draft = ""
+                    replyToId = null
+                }
+            }
+        } else if (draft.isNotBlank()) {
             app.add(draft)
             draft = ""
         } else focus.clearFocus()
     }
 
-    LaunchedEffect(draft, tour) {
-        if (!tour && formattedItems(draft) != null) {
+    LaunchedEffect(draft, tour, conversing, editingMessageId) {
+        if (!tour && !conversing && editingMessageId == null && formattedItems(draft) != null) {
             delay(450)
             add()
         }
@@ -434,16 +468,39 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     if (conversing && app.review.isNotEmpty()) Choices("did you mean", app.review, app::reviewItem)
                     Box(Modifier.weight(1f).teaches(Lesson.Chat)) {
                     if (conversing) {
-                        val messages = remember(app.items, app.chat, app.authors, household.names, household.members, seenByAll) {
-                            app.chat.messages(app.items, { household.adder(app.authors[it]?.by) }, seenByAll)
+                        val linked = remember(app.items, app.chat, app.authors, household.names, household.members, seenByAll) {
+                            app.chat.messages(app.items, { household.adder(app.authors[it]?.by) }, seenByAll).associateBy(Message::id)
                         }
-                        Conversation(messages, conversation, { id ->
-                            app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name }
-                        }, { id, word ->
-                            // A word we don't know is only a suggestion in the message's window: "takis" and "broke" look the same from here.
-                            if (word.on) app.takeOff(word.name, id) else if (word.known) app.putOn(word.name, id)
-                            else app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name; tappedWord = word.name }
-                        }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
+                        Conversation(
+                            messages = app.talk.messages,
+                            linked = linked,
+                            me = household.uid,
+                            by = household::adder,
+                            seenId = seenByAll,
+                            firstUnread = app.talk.firstUnread,
+                            unread = app.talk.unread,
+                            deleted = app.talk.deleted,
+                            state = conversation,
+                            onOpen = { menuMessageId = it.id },
+                            onReply = ::startReply,
+                            onReact = app.talk::react,
+                            onCopy = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(ClipData.newPlainText("message", it.text))
+                                app.say("copied.")
+                            },
+                            onEdit = ::startEdit,
+                            onDelete = app.talk::delete,
+                            onUndoDelete = app.talk::undoDelete,
+                            onWord = { id, word ->
+                                // A word we don't know is only a suggestion in the message's window: "takis" and "broke" look the same from here.
+                                if (word.on) app.takeOff(word.name, id) else if (word.known) app.putOn(word.name, id)
+                                else { tappedWord = word.name; menuMessageId = id }
+                            },
+                            canEdit = app.talk::canEdit,
+                            canDelete = app.talk::canDelete,
+                            modifier = Modifier.graphicsLayer { alpha = listShown }
+                        ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
                         if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
@@ -558,19 +615,42 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val offers = remember(draft, known, app.items, currentList.temporary) {
                         if (currentList.temporary) emptyList() else completions(draft, known, app.items)
                     }
-                    Appearing(offers.takeIf { it.isNotEmpty() }) { words ->
+                    Appearing(offers.takeIf { !conversing && it.isNotEmpty() }) { words ->
                         Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             words.forEach { OutlineButton(it, modifier = Modifier.semantics { contentDescription = "Add $it" }) { app.add(it); draft = "" } }
                         }
                     }
-                    Row(
+                    if (conversing) {
+                        val replyTo = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
+                        val editingMessage = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
+                        val replyAuthor = replyTo?.let {
+                            if (it.by != null && it.by == household.uid) "you"
+                            else it.by?.let { by -> household.adder(by)?.name } ?: "member"
+                        }
+                        MessageBox(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            onSend = add,
+                            modifier = Modifier.teaches(Lesson.Add),
+                            replyingTo = replyTo?.text,
+                            replyAuthor = replyAuthor,
+                            onCancelReply = { replyToId = null },
+                            editing = editingMessage != null,
+                            onCancelEdit = ::finishEdit,
+                            onFocusChange = { typing = it },
+                            focusRequester = messageFocus,
+                            onDictate = { focus.clearFocus(); app.dictate() },
+                            sendingVoice = app.sending,
+                            recordingVoice = app.currentVoice != null
+                        )
+                    } else Row(
                         Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
                         TextField(
                             value = draft, onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text(if (conversing) "message" else "add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
+                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { add() }),
                             colors = TextFieldDefaults.colors(
@@ -578,7 +658,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                             )
                         )
-                        IconButton(onClick = add, enabled = draft.isNotBlank(), modifier = Modifier.semantics { contentDescription = if (conversing) "Send" else "Add item" }) {
+                        IconButton(onClick = add, enabled = draft.isNotBlank(), modifier = Modifier.semantics { contentDescription = "Add item" }) {
                             Text("+", fontSize = 22.sp)
                         }
                         TextButton(onClick = { focus.clearFocus(); app.dictate() },
@@ -616,6 +696,38 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 }
             }
             }
+        }
+        if (conversing) app.talk.messages.firstOrNull { it.id == menuMessageId }?.let { message ->
+            val authorName = if (message.by != null && message.by == household.uid) "you"
+                else message.by?.let { household.adder(it)?.name } ?: "member"
+            val myReaction = household.uid?.let { message.reactions[it] }
+            val alreadyListed = app.chat.made.any { (id, from) -> message.id in from && (id in app.chat.bought || app.items.any { it.id == id }) }
+            val putNames = remember(message.id, message.text, tappedWord, alreadyListed) {
+                if (tappedWord != null) listOf(tappedWord!!)
+                else if (!alreadyListed) namedIn(message.text)
+                else emptyList()
+            }
+            MessageMenu(
+                message = message,
+                authorName = authorName,
+                myReaction = myReaction,
+                canEdit = app.talk.canEdit(message),
+                canDelete = app.talk.canDelete(message),
+                onReact = { emoji -> app.talk.react(message, emoji) },
+                onReply = { startReply(message) },
+                onCopy = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("message", message.text))
+                    app.say("copied.")
+                },
+                onEdit = { startEdit(message) },
+                onDelete = { app.talk.delete(message) },
+                onDismiss = { menuMessageId = null },
+                putOnListLabel = putNames.takeIf { it.isNotEmpty() }?.let { "put on the list: ${it.joinToString()}" },
+                onPutOnList = putNames.takeIf { it.isNotEmpty() }?.let { names ->
+                    { app.makeList(names.map { ChatPick(it, listOf(message.id)) }) }
+                }
+            )
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
             val message = conversing && item.id !in app.chat.made && !item.done && item.id !in unchecked
