@@ -49,7 +49,7 @@ class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
     internal val household by lazy { Household(this) }
-    internal val sharing by lazy { Sharing(applicationContext) }
+    internal val sharing by lazy { Sharing.of(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
@@ -845,7 +845,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun edit(item: Item, name: String) {
-        val clean = normalized(name)
+        val clean = normalized(name.withoutControls())
         if (clean.isEmpty() || clean == normalized(item.name) || item !in items) return
         val changed = item.copy(name = clean)
         update(items.map { if (it == item) changed else it }, listOf(Change(changed, "edit", "manual", item.name)), before = listOf(item))

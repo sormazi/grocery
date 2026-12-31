@@ -36,6 +36,7 @@
         <!-- Google is contacted only once someone uses a shared list. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <service android:name=".CloudJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".SendJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".ArrivalReceiver" android:exported="false" />
         <receiver android:name=".NearbyReceiver" android:exported="false">
             <intent-filter>
