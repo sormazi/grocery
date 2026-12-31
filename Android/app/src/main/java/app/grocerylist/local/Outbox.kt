@@ -6,7 +6,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -20,8 +19,6 @@ import java.io.IOException
  */
 internal object Outbox {
     const val JOB = 73
-    /** As many as the server takes at once. */
-    private const val BATCH = 50
     /** Sends changes to one list, after the last change this phone has. */
     var send: ((Context) -> (String, Long, JSONArray) -> JSONObject)? =
         if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_PUBLISHABLE_KEY.isBlank()) null
@@ -35,13 +32,17 @@ internal object Outbox {
             .map { it.removePrefix(before).removeSuffix(".db") to it }
     }
 
-    private fun SQLiteDatabase.waiting(): List<JSONObject> = rawQuery("SELECT payload FROM journal WHERE seq IS NULL ORDER BY rowid", null)
-        .use { rows -> buildList { while (rows.moveToNext()) add(JSONObject(rows.getString(0))) } }
+    /** Nobody can undo a held change any more: the screen it could be undone on is gone. Call it on [Memory.queue]. */
+    fun release(context: Context) = lists(context).forEach { (_, file) ->
+        runCatching { Memory(context, file).use { it.writableDatabase.release() } }
+    }
 
     /** Called when the app leaves the screen, behind every save. Android runs the job once there is a connection, also after a restart. */
     fun schedule(context: Context) {
-        if (send == null) return
         Memory.queue.execute {
+            // Saved before the job is planned, or it would go without them.
+            release(context)
+            if (send == null) return@execute
             val waiting = runCatching { lists(context).any { (_, file) ->
                 Memory(context, file).use { it.readableDatabase.pending().length() > 0 }
             } }.getOrDefault(false)
@@ -58,10 +59,10 @@ internal object Outbox {
         var again = false
         // One list that is refused must not hold up the others.
         for ((list, file) in lists(context)) runCatching {
-            val (after, ops) = Memory(context, file).use { it.readableDatabase.run { cursor() to waiting() } }
-            for (batch in ops.chunked(BATCH)) {
+            val (after, batches) = Memory(context, file).use { it.readableDatabase.run { cursor() to batches() } }
+            for (batch in batches) {
                 // Not a member any more. The app sorts that out when it opens.
-                if (!send(list, after, JSONArray(batch)).has("house")) break
+                if (!send(list, after, batch).has("house")) break
             }
         }.onFailure { if (it is IOException || it is AccountError && it.passing) again = true }
         return again

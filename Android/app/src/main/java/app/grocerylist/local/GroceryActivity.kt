@@ -865,7 +865,7 @@ class GroceryActivity : ComponentActivity() {
     }
 
     internal fun edit(item: Item, name: String) {
-        val clean = normalized(name)
+        val clean = normalized(name.withoutControls())
         if (clean.isEmpty() || clean == normalized(item.name) || item !in items) return
         val changed = item.copy(name = clean)
         update(items.map { if (it == item) changed else it }, listOf(Change(changed, "edit", "manual", item.name)), before = listOf(item))

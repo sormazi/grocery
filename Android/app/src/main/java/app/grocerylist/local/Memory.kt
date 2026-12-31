@@ -16,7 +16,7 @@ private const val SORTED = 2
 internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null, val from: List<String> = emptyList())
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
-    SQLiteOpenHelper(context, file, null, 4) {
+    SQLiteOpenHelper(context, file, null, 5) {
     companion object {
         fun activeFile(context: Context) = context.getSharedPreferences("house",0)
             .getString("file",null) ?: PERSONAL_FILE
@@ -29,7 +29,7 @@ internal class Memory(private val context: Context, private val file:String = ac
             action TEXT NOT NULL, source TEXT NOT NULL, at_ms INTEGER NOT NULL, previous TEXT)""")
         db.execSQL("""CREATE UNIQUE INDEX once_per_item ON events(item_id,action)
             WHERE action IN ('add','undo','delete','accept')""")
-        onUpgrade(db,1,4)
+        onUpgrade(db,1,5)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -42,6 +42,11 @@ internal class Memory(private val context: Context, private val file:String = ac
         }
         // Shared caches are rebuilt from their journal and are never backed up.
         if (old < 4 && !isSharedFile(file)) db.protectHistory()
+        if (old < 5) {
+            // When the server got a change, and whether it still waits for its undo.
+            db.execSQL("ALTER TABLE journal ADD COLUMN at INTEGER")
+            db.execSQL("ALTER TABLE journal ADD COLUMN held INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     override fun onOpen(db: SQLiteDatabase) {
