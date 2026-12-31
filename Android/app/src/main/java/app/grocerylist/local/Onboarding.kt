@@ -64,7 +64,8 @@ internal enum class Lesson(val title: String, val body: String, val demo: String
     Check("check off", "tap [ ] in the store, then done shopping.", "[x] milk", "[ ]"),
     Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
     // The offer only appears once a chat has a few things in it, so this points at the list it will be about.
-    Chat("chat lists", "talk in a shared list. grocery finds what to buy and who's getting it.", "wine · maya", null),
+    Chat("chat lists", if (BuildConfig.CONVERSATION) "what you agree to buy lands on a paper. tap a word to add it."
+        else "talk in a shared list. grocery finds what to buy and who's getting it.", "wine · Ma", null),
     Home("home", "what you bought is kept here.", "milk · have", "home"),
     // The card only appears once something runs low, so this points at the list it will be on.
     Restock("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", null),
@@ -169,8 +170,10 @@ internal fun BoxScope.OnboardingOverlay(
             val shade = Color.Black.copy(alpha = .77f)
             if (target == null || target.width <= 0f || target.height <= 0f) drawRect(shade)
             else {
-                val left = target.left.coerceIn(0f, size.width)
-                val right = target.right.coerceIn(left, size.width)
+                // What fills the row has words right at its edge, so its frame goes around them. A control has room of its own.
+                val side = if (target.width > 200.dp.toPx()) 4.dp.toPx() else 0f
+                val left = (target.left - side).coerceIn(0f, size.width)
+                val right = (target.right + side).coerceIn(left, size.width)
                 val top = target.top.coerceIn(0f, size.height)
                 val bottom = target.bottom.coerceIn(top, size.height)
                 drawRect(shade, size = Size(size.width, top))

@@ -481,12 +481,30 @@ internal fun productAt(name: String): Int? = words(name).let { all ->
     all.indices.firstOrNull { start -> (1..minOf(LONGEST, all.size - start)).any { all.subList(start, start + it).key() in index } }
 }
 
+/** Whether [name] is something to buy, whoever makes it: "trader joes chips". What it is comes last, so "the milk icon" and "tea with investors" are not. */
+internal fun namesAProduct(name: String): Boolean = words(name).let { all ->
+    (maxOf(0, all.size - LONGEST) until all.size).any { all.subList(it, all.size).key() in index }
+}
+/** Whether [name] is a product with a spelling slip: "savugnon blanc". Short words are too close to each other to tell: "dots" and "oats". */
+internal fun nearlyAProduct(name: String): Boolean = productAt(name) == null && words(name).let { all -> all.any { it.length >= 7 } && index.almostNamed(all) != null }
+
 private val plainly = setOf("disposable", "reusable", "boneless", "skinless", "homemade", "leftover", "store", "bought", "aa", "aaa")
 /** Whether [name] is a product we know and says nothing else: "2 bottles of red wine", but not "coffee at 5". */
 internal fun isJustAProduct(name: String): Boolean = words(productKey(name)).let { all ->
     val start = (maxOf(0, all.size - LONGEST) until all.size).firstOrNull { all.subList(it, all.size).key() in index } ?: return false
     all.take(start).all { stem(it) in describing || it in plainly || it.any(Char::isDigit) || listOf(it).key() in index }
 }
+
+/** The product that the word at [at] is part of: "red wine" for "wine" in "bring red wine and ice". Null when it is none we know. */
+internal fun productWith(words: List<String>, at: Int): String? = (minOf(LONGEST, words.size) downTo 1).firstNotNullOfOrNull { size ->
+    (maxOf(0, at - size + 1)..minOf(at, words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.firstOrNull { name ->
+        // "wine and" is wine, but "mac and cheese" is one thing.
+        isJustAProduct(name) && ("and" !in name.split(" ") || oneWithAnd(name)) && name.split(" ").let { it.size == 1 || it.first() !in joining }
+    }
+}
+private val joining = setOf("and", "or", "with", "some", "more", "the", "a", "an", "of", "for", "no", "your", "my", "our", "their", "his", "her")
+/** Whether [word] is part of the language, and so not the name of something in a store: "how", but not "takis". */
+internal fun isCommonWord(word: String) = word in ordinary || stem(word) in ordinary
 
 /** Whether "and" is part of one product, as in "mac and cheese". */
 internal fun oneWithAnd(name: String): Boolean = words(name).let { all ->
