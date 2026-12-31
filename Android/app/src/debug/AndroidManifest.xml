@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only launcher entry for G-304 feel samples; excluded from every release build. -->
+        <activity
+            android:name=".FeelSamplesActivity"
+            android:exported="true"
+            android:label="feel samples"
+            android:icon="@mipmap/ic_feel_samples"
+            android:roundIcon="@mipmap/ic_feel_samples"
+            android:taskAffinity="app.grocerylist.local.samples"
+            android:theme="@style/Grocery">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

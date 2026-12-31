@@ -62,6 +62,10 @@ android {
         buildConfigField 'String', 'STORES_URL', groovy.json.JsonOutput.toJson(storesUrl)
     }
     buildTypes {
+        debug {
+            // Lets G-304 samples install beside the test app on a phone without replacing it.
+            if (project.hasProperty('samples')) applicationIdSuffix '.samples'
+        }
         release {
             // Debug key is sufficient for an APK intended for personal sideloading.
             signingConfig signingConfigs.debug
