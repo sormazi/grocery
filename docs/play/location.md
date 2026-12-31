@@ -42,7 +42,7 @@ Record on a test phone with a fresh install, in one continuous screen recording,
 - **0:00–0:03** — Open Grocery for the first time. The permissions screen is showing "precise location" and what it is for: "save or find stores. finding sends your rough location to a map service." Tap **continue**.
 - **0:03–0:08** — Android's location permission prompt appears. Choose while using the app (allow precise location). If Google asks for the foreground prompt, this is it.
 - **0:08–0:15** — The next screen is headed "store alerts" and shows the prominent explanation: "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store." Hold on this screen so the words are readable. Tap **continue**.
-- **0:15–0:20** — Android's background location prompt appears (the choice such as "allow all the time"). Choose it.
+- **0:15–0:20** — Android's background location prompt appears (on Android 11+ this may be the system location screen; show the choice such as "allow all the time"). Choose it.
 - **0:20–0:24** — The list opens. Open **stores** and show a store already saved for this test (or add one by address).
 - **0:24–0:30** — Go to the home screen and swipe Grocery away so the app is closed. Arrive at the saved test store (or move the test phone to its coordinates). The phone shows the notification for that store with the open items, while the app is not open. End with the notification visible.
 
@@ -50,7 +50,7 @@ The video must show the disclosure before the permission prompt, the prompt itse
 
 ## Store listing sentence
 
-Grocery uses background location to alert you when you arrive at a store you saved, even when the app is closed or not in use.
+Grocery uses background location to alert you when you arrive at a store you saved and, if you turn it on, to tell you when a nearby store may sell something on your list, even when the app is closed or not in use.
 
 ## What Avi does by hand
 
