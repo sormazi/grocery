@@ -83,3 +83,82 @@ test('a used id, a bad id and a missing account send nothing', async () => {
   assert.equal((await bare.run()).status, 502)
   assert.equal(bare.calls.length + used.sent().length, 0)
 })
+
+const normalize = text => String(text).trim().toLowerCase().replace(/\s+/g, ' ')
+const message = (text, extra = {}) => ({
+  id: text, name: normalize(text), text, say: true, action: 'add', done: false, source: 'typed', ...extra
+})
+const say = (...rows) => ({ kind: 'list', rows })
+
+test('a message reads as "maya: " and follows the text rule', async () => {
+  const changes = [say(message('Ok, see you at 8!\nBring ICE'))]
+  assert.equal(describe(changes, 'maya'), 'maya: Ok, see you at 8! Bring ICE')
+  assert.equal(describe([say(message('Win\r\nnow'))], 'maya'), 'maya: Win now')
+  assert.equal(describe([say(message('Pay me', { name: 'hello' }))], 'maya'), 'maya: hello')
+  assert.equal(describe([say(message('Pay me', { name: 'hello', text: undefined }))], 'maya'), 'maya: hello')
+
+  const w = world({ house:'h', list:'home', who:'maya', changes,
+    devices:[{ token:'one', user:'a' }] })
+  assert.equal((await w.run()).status, 204)
+  assert.equal(JSON.parse(w.sent()[0].body).message.data.text, 'maya: Ok, see you at 8! Bring ICE')
+})
+
+test('several messages are oldest first and only the newest three are shown', () => {
+  assert.equal(describe([
+    say(message('first')), say(message('second')), say(message('third')), say(message('fourth'))
+  ], 'maya'), 'maya: second\nmaya: third\nmaya: fourth')
+  assert.equal(describe([say(message('second', { id: '2' }), message('first', { id: '1' }))], 'maya'),
+    'maya: first\nmaya: second')
+})
+
+test('other changes follow on their own line and from rows add nothing', () => {
+  const change = { kind: 'list', rows: [
+    message("I'll get the Milk", { id: 'm1' }),
+    { id: 'milk', name: 'milk', action: 'add', source: 'typed', from: ['m1'] },
+    { id: 'eggs', name: 'eggs', action: 'add', source: 'typed' }
+  ] }
+  assert.equal(describe([change], 'maya'), "maya: I'll get the Milk\nmaya added eggs")
+  assert.equal(describe([change, { kind: 'undo' }], 'maya'),
+    "maya: I'll get the Milk\nmaya added eggs, undid a purchase")
+  assert.equal(describe([say({ id: 'milk', name: 'milk', action: 'add', source: 'typed', from: ['m1'] })], 'maya'), '')
+})
+
+test('other say rows and restored rows send nothing', () => {
+  const others = say(
+    { id: 'm1', name: 'see you at 9', action: 'edit', say: true, text: 'See you at 9', source: 'typed' },
+    { id: 'm1', name: 'see you at 8', action: 'delete', say: true, source: 'typed' },
+    { id: 'm1', name: 'reaction', action: 'react', say: true, emoji: '👍', source: 'typed' },
+    { id: 'm2', name: 'check?', action: 'check', say: true, source: 'typed' }
+  )
+  assert.equal(describe([others], 'maya'), '')
+  assert.equal(describe([say(message('old words', { source: 'restore' }))], 'maya'), '')
+  assert.equal(describe([say({ id: 'milk', name: 'milk', action: 'add', source: 'restore' })], 'maya'), '')
+})
+
+test('changes from older apps keep today\'s wording', () => {
+  assert.equal(describe([say({ id: 'milk', name: 'milk', action: 'add', source: 'typed', text: 'MILK' })], 'maya'),
+    'maya added milk')
+  assert.equal(describe([
+    say({ id: 'milk', name: 'milk', action: 'add', source: 'typed' }),
+    say({ id: 'milk', name: 'milk', action: 'check', source: 'typed' })
+  ], 'maya'), 'maya checked off milk')
+})
+
+test('cuts each message at 200 characters without splitting an emoji', () => {
+  const family = '👨‍👩‍👧‍👦'
+  assert.equal(describe([say(message('x'.repeat(201)))], 'maya'), `maya: ${'x'.repeat(199)}…`)
+  assert.equal(describe([say(message('a'.repeat(198) + family + 'bb'))], 'maya'),
+    `maya: ${'a'.repeat(198)}${family}…`)
+  assert.equal(describe([say(message('a'.repeat(199) + family))], 'maya'),
+    `maya: ${'a'.repeat(199)}${family}`)
+})
+
+test('the whole notification stays within 400 characters', async () => {
+  const changes = [say(message('x'.repeat(200))), say(message('y'.repeat(200))), say(message('z'.repeat(200)))]
+  const text = describe(changes, 'maya')
+  assert.ok(text.length <= 400)
+  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token:'one', user:'a' }] })
+  assert.equal((await w.run()).status, 204)
+  const sent = JSON.parse(w.sent()[0].body).message.data.text
+  assert.ok(sent.length <= 400)
+})

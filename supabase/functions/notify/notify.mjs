@@ -2,35 +2,73 @@
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 const verbs = { add:'added', check:'checked off', uncheck:'unchecked', edit:'changed', delete:'removed', undo:'removed' }
 
+const lineBreaks = /\r\n|[\r\n\u000B\u000C\u0085]/g
 const clip = (text, most) => {
   const letters = [...text]
   return letters.length > most ? letters.slice(0, most - 1).join('') + '…' : text
 }
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+const clipLetters = (text, most) => {
+  const value = String(text ?? '')
+  const letters = segmenter ? Array.from(segmenter.segment(value), part => part.segment) : [...value]
+  return letters.length > most ? letters.slice(0, most - 1).join('') + '…' : value
+}
+const normalize = text => String(text ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 
-/** What a member did, such as "added milk and eggs, checked off bread". Empty when others needn't know. */
-export function describe(changes) {
+const isRestored = row => row.source === 'restore'
+const isFrom = row => row.from !== undefined && row.from !== null
+const isMessage = row => row.say === true && (row.action ?? 'add') === 'add'
+
+function messageText(row) {
+  const name = normalize(row.name)
+  const text = typeof row.text === 'string' ? row.text : ''
+  const shown = text.length > 0 && normalize(text) === name ? text : name
+  return clipLetters(shown.replace(lineBreaks, ' '), 200)
+}
+
+/** What a member did, such as "added milk and eggs, checked off bread", or messages and other changes on their own lines. */
+export function describe(changes, who = '') {
+  const actor = who || 'someone'
+  const messages = []
   const items = new Map()
   const notes = []
   for (const { kind, rows } of changes ?? []) {
     if (kind === 'import') notes.push('copied in their personal list')
     if (kind === 'undo') notes.push('undid a purchase')
-    if (kind === 'buy') for (const { id, name } of rows ?? []) items.set(id, { verb:'bought', name })
-    if (kind === 'list') for (const { id, name, action } of rows ?? []) {
-      const verb = verbs[action]
-      const before = items.get(id)?.verb
-      if (!verb) continue
-      // Cancelled out before anyone else saw it.
-      if (verb === 'removed' && before === 'added' || verb === 'unchecked' && before === 'checked off') items.delete(id)
-      else items.set(id, { verb: verb === 'changed' && before ? before : verb, name })
+    if (kind === 'list') {
+      const list = rows ?? []
+      for (let i = list.length - 1; i >= 0; i--) {
+        const row = list[i]
+        if (row && !isRestored(row) && isMessage(row)) messages.push(messageText(row))
+      }
+      for (const row of list) {
+        if (!row || isRestored(row) || row.say === true || isFrom(row)) continue
+        const { id, name, action } = row
+        const verb = verbs[action]
+        const before = items.get(id)?.verb
+        if (!verb) continue
+        // Cancelled out before anyone else saw it.
+        if (verb === 'removed' && before === 'added' || verb === 'unchecked' && before === 'checked off') items.delete(id)
+        else items.set(id, { verb: verb === 'changed' && before ? before : verb, name })
+      }
+    }
+    if (kind === 'buy') for (const row of rows ?? []) {
+      if (!row || isRestored(row) || row.say === true || isFrom(row)) continue
+      const { id, name } = row
+      items.set(id, { verb:'bought', name })
     }
   }
   const groups = new Map()
   for (const { verb, name } of items.values()) groups.set(verb, [...groups.get(verb) ?? [], clip(String(name ?? ''), 40)])
-  return [...groups].map(([verb, names]) => {
+  const summary = [...groups].map(([verb, names]) => {
     const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
     const last = shown.pop()
     return `${verb} ${shown.length ? shown.join(', ') + ' and ' : ''}${last}`
   }).concat(new Set(notes).size ? [...new Set(notes)] : []).join(', ')
+  const lines = messages.slice(-3).map(text => `${actor}: ${text}`)
+  if (summary) lines.push(who ? `${who} ${summary}` : summary)
+  return clipLetters(lines.join('\n'), 400)
 }
 
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -77,10 +115,10 @@ export async function handle(request, env, send = fetch) {
     const account = JSON.parse(env.FCM_SERVICE_ACCOUNT)
     const rpc = database(env, send)
     const work = await rpc('push_take', { ticket: id })
-    const what = describe(work?.changes)
+    const what = describe(work?.changes, work?.who || 'someone')
     if (!what || !work.devices.length) return new Response(null, { status: 204 })
     const token = await googleToken(account, send)
-    const text = clip(`${work.who || 'someone'} ${what}`, 400)
+    const text = clipLetters(what, 400)
     const results = await Promise.allSettled(work.devices.map(async device => {
       const message = { token: device.token, android: { priority:'HIGH', ttl:'21600s' },
         data: { user: device.user, house: work.house, list: work.list, text } }
