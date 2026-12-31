@@ -291,6 +291,8 @@ class GroceryActivity : ComponentActivity() {
                 setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
                 drawable = true
                 refreshMemory()
+                CrashProof.arm()
+                window.decorView.postDelayed({ CrashProof.crashIfArmed() }, 1_500)
             }
         }
     }
