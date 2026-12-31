@@ -146,8 +146,7 @@ internal class PaperLine(val item: Item, val getter: Adder?)
 /** Who is getting it, as printed on the paper. */
 @Composable
 private fun PaperGetter(getter: Adder, side: Dp) =
-    if (getter.isYou) Text(getter.name, color = paperMuted, fontSize = 12.sp, lineHeight = 20.sp, maxLines = 1)
-    else ElementTile(getter.symbol, side = side, color = paperInk, edge = paperMuted, back = Color.Transparent)
+    ElementTile(getter.symbol, side = side, color = paperInk, edge = paperMuted, back = Color.Transparent)
 
 internal fun leftToGet(lines: List<PaperLine>): String = lines.count { !it.item.done }.let { if (it == 0) "all in the cart" else "$it to get" }
 

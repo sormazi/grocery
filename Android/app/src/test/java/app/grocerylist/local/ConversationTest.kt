@@ -114,6 +114,21 @@ class ConversationTest {
         screen.onNodeWithContentDescription("Check salsa?").assertIsDisplayed()
     }
 
+    @Test fun yourOwnTileIsOnWhatYouGet() {
+        made()
+        act { claim(items.first { it.id in this.chat.made && it.name == "chicken" }, true) }
+        settle()
+        val mine = app.household.getter("u1")!!
+        assertEquals("the same letters as at the top", app.household.symbol("u1"), mine.symbol)
+        assertEquals("Av", mine.symbol)
+        assertEquals("you're getting it", mine.isGetting)
+        picture("mine")
+        folded.performClick()
+        settle()
+        screen.onNodeWithContentDescription("you're getting it", useUnmergedTree = true).assertIsDisplayed()
+        picture("mine-open")
+    }
+
     @Test fun theConversationAndThePaper() {
         made()
         picture("folded")

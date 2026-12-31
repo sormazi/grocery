@@ -14,12 +14,10 @@ import java.util.concurrent.Executors
 
 /** The author of every change made from a browser, as in supabase/guest/schema.sql. */
 internal const val GUEST = "00000000-0000-0000-0000-000000000000"
-internal data class Adder(val symbol:String, val name:String) {
-    val isYou get() = this === YOU
+internal data class Adder(val symbol:String, val name:String, val isYou:Boolean=false) {
     /** For a screen reader, who hears the whole name. */
     val isGetting get() = if (isYou) "you're getting it" else "$name is getting it"
 }
-internal val YOU = Adder("you","you")
 
 internal class Household(private val app:GroceryActivity) : ListDirectory {
     private val prefs = app.getSharedPreferences("house",0)
@@ -398,7 +396,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */
     fun getter(by:String?):Adder? = when {
         by==null -> null
-        by==uid -> YOU
+        // The same tile as on everyone else's phone. Until the names are there, there are no letters to show.
+        by==uid -> Adder(if (by in names) symbol(by) else "you","you",isYou=true)
         // Browser guests have no name yet.
         by==GUEST -> Adder("?","someone")
         members.isNotEmpty() && members.none { it.first==by } -> null

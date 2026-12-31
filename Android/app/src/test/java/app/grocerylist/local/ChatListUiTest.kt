@@ -218,7 +218,7 @@ class ChatListUiTest {
         compose.runOnIdle { getter.value = Adder("M", "maya") }
         compose.onNodeWithText("maya is getting this.").assertExists()
         compose.onNodeWithText("i'll get this instead").performClick()
-        compose.runOnIdle { getter.value = YOU }
+        compose.runOnIdle { getter.value = Adder("Av", "you", isYou = true) }
         compose.onNodeWithText("you're getting this.").assertExists()
         compose.onNodeWithText("i can't get this").performClick()
         compose.runOnIdle { assertEquals(listOf(true, true, false), tapped) }
