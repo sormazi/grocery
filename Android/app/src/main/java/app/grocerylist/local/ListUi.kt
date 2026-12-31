@@ -491,7 +491,7 @@ private fun ListSettings(
             val label = email.ifBlank { id.take(8) }
             HorizontalDivider(color = ink.copy(alpha = .12f))
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                ElementTile(household.symbol(id), here = here, count = app.getting(id), side = 40.dp)
+                ElementTile(household.symbol(id), Modifier.clearAndSetSemantics { app.getting(id).let { if (it > 0) contentDescription = "getting $it" } }, here = here, count = app.getting(id), side = 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {}) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
