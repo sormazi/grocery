@@ -196,7 +196,7 @@ internal class HouseholdState {
                     val name = normalized(row.getString("name"))
                     val index = list.indexOfFirst { it.id == key }
                     val action = row.optString("action","add")
-                    if (action == "add" && row.optBoolean("say")) said.add(key)
+                    if (action == "add" && row.optBoolean("say") && key !in seen) said.add(key)
                     when (action) {
                         "add" -> if (seen.add(key) && (op.getString("kind") != "import" ||
                             (list+additions).none { normalized(it.name)==name })) additions.add(Item(name,row.optBoolean("done"),key))

@@ -147,9 +147,12 @@ class MessagesTest {
             it.receive(got(3, "u2", operation("buy").put("id", "t1").put("rows", JSONArray().put(secret.json()))))
             it.receive(got(4, "u1", deleting(ChatMessage("m1", "Secret", true, "u1", 1, 0))))
             it.receive(got(5, "u2", operation("undo").put("trip", "t1")))
+            // An id counts once, so this doesn't turn an item into a message.
+            it.receive(got(6, "u2", listOperation(listOf(Change(Item("tea", false, "i2"), "add", "chat", from = listOf("m1"))))))
+            it.receive(got(7, "u2", saying("i2", "Tea")!!))
         }
         val data = sharedCopies(context, null).single().data
-        assertEquals(listOf("i1"), JSONObject(data).getJSONArray("rows").objects().map { it.getString("id") })
+        assertEquals(listOf("i2", "i1"), JSONObject(data).getJSONArray("rows").objects().map { it.getString("id") })
         assertFalse("secret" in data.lowercase())
     }
 
