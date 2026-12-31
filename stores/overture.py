@@ -36,8 +36,10 @@ CHAINS = [(re.compile(pattern), kinds) for pattern, kinds in [
     (r'^(aldi|lidl|trader joes|whole foods( market)?|westside market( nyc)?|c ?town( supermarkets?)?)$', 'grocery'),
     (r'^(cvs|walgreens|duane reade)( pharmacy)?$', 'pharmacy'),
 ]]
-# Some supermarkets are only listed by a counter inside them, so the counter stands for the store.
-COUNTERS = {'wegmans catering': ('Wegmans', 'grocery')}
+# Overture gives small shops of these types a chain's brand by mistake, so only their name counts.
+NAME_ONLY = {'specialty_foods_store', 'convenience_store'}
+# Some stores are only listed by a counter inside them, so the counter stands for the store.
+COUNTERS = {'wegmans catering': ('Wegmans', 'grocery'), 'cvs beauty': ('CVS', 'pharmacy')}
 COUNTER_TYPES = ['caterer']
 # Chains that shut down but are still listed as open.
 GONE_US = re.compile(r'^(rite aid|radio ?shack|kmart)\b')
@@ -72,8 +74,10 @@ def kinds_for(name, brand, kind_type, only_registered, country):
     words = plain(name)
     if not re.search(r'[^\W\d_]{2}', words) or country == 'US' and GONE_US.search(words): return set()
     if words in COUNTERS: return set(COUNTERS[words][1].split())
-    for text in (words, plain(brand or '')):
+    small = kind_type in NAME_ONLY
+    for text in (words, '' if small else plain(brand or '')):
         for pattern, kinds in CHAINS:
+            if small and text == 'bjs': continue  # corner shops, not the warehouse club
             if pattern.search(text) and not JUNK.search(words): return set(kinds.split())
     if kind_type not in TYPES or JUNK.search(words): return set()
     if only_registered and not SHOP.search(words): return set()
@@ -98,6 +102,7 @@ def meters(a, b):
 def same(a, b):
     """Two rows for one shop: close together with the same name, or the same kind at the same address."""
     far = meters(a, b)
+    if far <= 200 and a['key'] and a['key'] == b['key'] and a['kinds'] == b['kinds'] and a['address'] and a['address'] == b['address']: return True
     if far > 150: return False
     if a['words'] == b['words']: return True
     if far > 60: return False
@@ -114,7 +119,8 @@ def dedupe(rows):
         near = (other for i in (-1, 0, 1) for j in (-1, 0, 1) for other in grid.get((y + i, x + j), ()))
         twin = next((other for other in near if same(other, row)), None)
         if twin:
-            if twin['words'] == row['words']: twin['kinds'] |= row['kinds']
+            # A supermarket and the pharmacy inside it are one place that sells both.
+            if twin['words'] == row['words'] or twin['key'] and twin['key'] == row['key']: twin['kinds'] |= row['kinds']
             continue
         grid[y, x].append(row)
         kept.append(row)
@@ -137,12 +143,15 @@ def leaves(rows):
 
 def load(files):
     types = list(TYPES) + CHAIN_TYPES + COUNTER_TYPES
+    # Microsoft's less certain 'shopping' rows are mostly closed: 4 of 4 checked CVS stores were gone from CVS's own list.
     cursor = duckdb.execute("""
         select id, names.primary, brand.names.primary, taxonomy.primary, (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2,
             addresses[1].freeform, list_distinct([s.dataset for s in sources if not starts_with(s.dataset, 'Overture')]) = ['BrightQuery'], addresses[1].country
         from read_parquet(?) where list_contains(?, taxonomy.primary) and names.primary is not null
             and coalesce(operating_status, 'open') = 'open'
             and (confidence >= .9 or (confidence >= .75 and operating_status = 'open'))
+            and not (taxonomy.primary = 'shopping' and confidence < .95
+                and list_distinct([s.dataset for s in sources if not starts_with(s.dataset, 'Overture')]) = ['Microsoft'])
         order by confidence desc, brand.names.primary is null, id""", [files, types])
     while batch := cursor.fetchmany(50_000):
         for id, name, brand, kind_type, lat, lon, address, registered, country in batch:

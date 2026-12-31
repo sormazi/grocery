@@ -36,6 +36,16 @@ many = [row(str(n), 40 + n / 10000, -73, ['grocery']) for n in range(LEAF * 3)]
 files = leaves(many)
 assert sum(map(len, files.values())) == len(many) and max(map(len, files.values())) <= LEAF
 assert all(r['square'].startswith(name) for name, rows in files.items() for r in rows)
+assert kinds('Victoria Grocery', 'specialty_foods_store', brand='Walmart') == set()
+assert kinds("BJ's", 'convenience_store') == set()
+assert kinds("BJ's", 'warehouse_club_store') == {'grocery', 'electronics', 'general'}
+assert kinds('CVS Beauty', 'shopping') == {'pharmacy'} and display('CVS Beauty') == 'CVS'
+far = [row('CVS Beauty', 40.7300, -73.99, ['pharmacy'], '1 main st'), row('CVS Pharmacy', 40.7316, -73.99, ['pharmacy'], '1 main st')]
+assert len(dedupe(far)) == 1
+far[1]['address'] = '9 main st'
+assert len(dedupe(far)) == 2
+both = dedupe([row('Safeway Pharmacy', 40.73, -73.99, ['pharmacy']), row('Safeway', 40.7301, -73.99, ['grocery'])])
+assert [r['kinds'] for r in both] == [{'pharmacy', 'grocery'}]
 twins = dedupe([row('Wegmans Catering', 40.6990, -73.9788, ['grocery']), row('Wegmans', 40.6991, -73.9788, ['grocery'])])
 assert [display(r['name']) for r in twins] == ['Wegmans']
 print('overture checks passed')
