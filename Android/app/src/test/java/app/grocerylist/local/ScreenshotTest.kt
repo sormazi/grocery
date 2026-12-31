@@ -34,7 +34,7 @@ import java.time.Duration
  * then let Avi approve them before they are committed.
  *
  * The app has one theme: the black one in GroceryScreen.kt. Add another name here when a theme is added, and
- * every screen is captured in it too.
+ * every screen is captured in it too. The settings picture leaves out the version line, which changes each release.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -65,6 +65,7 @@ class ScreenshotTest {
         ui.edit().onboarded().commit()
         context.getSharedPreferences("GroceryActivity", 0).edit()
             .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+        versionLine = null
         sharingServer = Sharing.server
         Sharing.server = object : SharingServer {
             override fun call(function: String, body: JSONObject) = Unit
@@ -76,6 +77,7 @@ class ScreenshotTest {
         Memory.queue.submit {}.get()
         shadowOf(Looper.getMainLooper()).idle()
         Sharing.server = sharingServer
+        versionLine = "version ${BuildConfig.VERSION_NAME}"
         Fixture.reset()
         Fixture.online()
         listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
