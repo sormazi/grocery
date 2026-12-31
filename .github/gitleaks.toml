@@ -1,0 +1,11 @@
+title = "Grocery secrets"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowed values, one by one, with the reason each is not a secret"
+regexes = [
+  # Public Android app signing certificate SHA-256 fingerprint, used by relay/, stores/, invites/ and Gmail sign-in. A certificate hash is public.
+  '''(?i)961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659''',
+]

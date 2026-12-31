@@ -53,6 +53,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -351,7 +352,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 remember { if (rows) expect(lines + PURCHASED, if (all) 2 else 1); rows }
                 LaunchedEffect(Unit) { opened[0] = true }
                 Column(
-                    Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
+                    Modifier.pageFrame()
                         .then(if (tour) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
                     ListHeader(app, localOpen, { if (next == null) showLists = true },
@@ -425,14 +426,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 val place = remember { if (fresh.remove(item.id)) ALONE else arriving.remove(item.id) }
                                 Column(Modifier.animateItem(fadeInSpec = null, placementSpec = gliding(), fadeOutSpec = going()).arrive(place)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(48.dp)
+                                    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                         .then(if (groups.firstOrNull()?.second?.firstOrNull()?.id == item.id) Modifier.teaches(Lesson.Check) else Modifier)
                                         .toggleable(
                                         value = item.done, role = Role.Checkbox, onValueChange = { check(item) }
                                     ).semantics {
                                         contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
-                                    }, contentAlignment = Alignment.Center) {
-                                        Text(if (item.done) "[x]" else "[ ]")
+                                    }.padding(end = 8.dp), contentAlignment = Alignment.Center) {
+                                        Text(if (item.done) "[x]" else "[ ]", maxLines = 1)
                                     }
                                     Row(
                                         Modifier.weight(1f).heightIn(min = 48.dp).clickable {
@@ -531,7 +532,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
                         TextField(
                             value = draft, onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item") }, singleLine = true,
+                            modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { add() }),
                             colors = TextFieldDefaults.colors(
@@ -636,6 +637,11 @@ private fun NoticeBar(notice: Notice, onShow: () -> Unit, onDismiss: () -> Unit)
     }
 }
 
+/** Shared screen frame: full-bleed dark surface with readable width on tablets and landscape windows. */
+internal fun Modifier.pageFrame(): Modifier =
+    fillMaxSize().safeDrawingPadding().imePadding().wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp)
+
 /** The title and the way back, the same on every page. */
 @Composable
 internal fun PageHeader(title: String, back: () -> Unit) =
@@ -667,7 +673,7 @@ internal fun StoresScreen(app: GroceryActivity, close: () -> Unit) {
     var adding by rememberSaveable { mutableStateOf("") }
     var alerts by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = close)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.pageFrame()) {
         PageHeader("stores", close)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).arrive(1),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -937,7 +943,7 @@ private fun Home(
         }
     }
     BackHandler(onBack = up)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.pageFrame()) {
         PageHeader(when {
             open == BACKUP && app.cloud.wanted && app.household.uid == null -> "sign in"
             open == BACKUP -> part.ifEmpty { open }
