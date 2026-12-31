@@ -5,11 +5,11 @@ plugins {
 }
 android {
     namespace 'app.grocerylist.local'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'app.grocerylist.local'
         minSdk 29
-        targetSdk 35
+        targetSdk 36
         // 25 was a household pilot that is on some phones. Android refuses anything lower over it.
         versionCode 28
         versionName '1.16'

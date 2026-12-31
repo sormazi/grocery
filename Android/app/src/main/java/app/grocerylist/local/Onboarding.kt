@@ -110,7 +110,7 @@ internal enum class Permission(val title: String, val why: String) {
 @Composable
 internal fun SetupScreen(app: GroceryActivity) {
     AnimatedContent(app.setup, transitionSpec = { handOver() }, label = "setup") { step ->
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.pageFrame()) {
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp).arrive(0),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
