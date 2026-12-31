@@ -120,7 +120,10 @@ def dedupe(rows):
         twin = next((other for other in near if same(other, row)), None)
         if twin:
             # A supermarket and the pharmacy inside it are one place that sells both.
-            if twin['words'] == row['words'] or twin['key'] and twin['key'] == row['key']: twin['kinds'] |= row['kinds']
+            if twin['words'] == row['words'] or twin['key'] and twin['key'] == row['key']:
+                joined = row['kinds'] != twin['kinds']
+                twin['kinds'] |= row['kinds']
+                if joined and len(row['words']) < len(twin['words']): twin.update(name=row['name'], words=row['words'])  # "Safeway", not "Safeway Pharmacy"
             continue
         grid[y, x].append(row)
         kept.append(row)
@@ -143,14 +146,14 @@ def leaves(rows):
 
 def load(files):
     types = list(TYPES) + CHAIN_TYPES + COUNTER_TYPES
-    # Microsoft's less certain 'shopping' rows are mostly closed: 4 of 4 checked CVS stores were gone from CVS's own list.
+    # Microsoft's less certain CVS rows under 'shopping' look closed: 4 of 4 checked were gone from CVS's own list.
     cursor = duckdb.execute("""
         select id, names.primary, brand.names.primary, taxonomy.primary, (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2,
             addresses[1].freeform, list_distinct([s.dataset for s in sources if not starts_with(s.dataset, 'Overture')]) = ['BrightQuery'], addresses[1].country
         from read_parquet(?) where list_contains(?, taxonomy.primary) and names.primary is not null
             and coalesce(operating_status, 'open') = 'open'
             and (confidence >= .9 or (confidence >= .75 and operating_status = 'open'))
-            and not (taxonomy.primary = 'shopping' and confidence < .95
+            and not (taxonomy.primary = 'shopping' and confidence < .95 and names.primary ilike 'cvs%'
                 and list_distinct([s.dataset for s in sources if not starts_with(s.dataset, 'Overture')]) = ['Microsoft'])
         order by confidence desc, brand.names.primary is null, id""", [files, types])
     while batch := cursor.fetchmany(50_000):
