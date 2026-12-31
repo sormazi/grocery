@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -270,12 +271,22 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var menuMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var replyToId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    val messageFocus = remember { FocusRequester() }
+    fun finishEdit() { editingMessageId = null; draft = savedDraft.orEmpty(); savedDraft = null }
+    fun startEdit(msg: ChatMessage) { if (editingMessageId == null) savedDraft = draft; editingMessageId = msg.id; replyToId = null; draft = msg.text }
+    fun startReply(msg: ChatMessage) { if (editingMessageId != null) finishEdit(); replyToId = msg.id }
     /** The word that opened the message, when a tap on one did. */
     var tappedWord by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(editId, menuMessageId) { if (editId == null && menuMessageId == null) tappedWord = null }
-    LaunchedEffect(conversing) { if (!conversing) { menuMessageId = null; replyToId = null; editingMessageId = null } }
+    LaunchedEffect(conversing) { if (!conversing) { menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit() } }
     LaunchedEffect(editingMessageId, app.talk.messages) {
-        if (editingMessageId != null && app.talk.messages.none { it.id == editingMessageId }) editingMessageId = null
+        if (editingMessageId != null && app.talk.messages.none { it.id == editingMessageId }) finishEdit()
+    }
+    LaunchedEffect(replyToId, editingMessageId, menuMessageId, conversing) {
+        if (conversing && menuMessageId == null && (replyToId != null || editingMessageId != null)) {
+            runCatching { messageFocus.requestFocus() }
+        }
     }
     var editName by rememberSaveable { mutableStateOf("") }
     /** The account page is open for signing in, so it closes once that worked. */
@@ -339,21 +350,20 @@ internal fun GroceryScreen(app: GroceryActivity) {
             editId = null
             menuMessageId = null
             replyToId = null
-            editingMessageId = null
+            if (editingMessageId != null) finishEdit()
         }
     }
     val add = {
         if (conversing) {
             val editing = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
-            val sent = if (editing != null) app.talk.edit(editing, draft)
-            else {
+            if (editing != null) {
+                if (typed(draft) == editing.text || app.talk.edit(editing, draft)) finishEdit()
+            } else {
                 val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
-                app.talk.send(draft, reply)
-            }
-            if (sent) {
-                draft = ""
-                editingMessageId = null
-                replyToId = null
+                if (app.talk.send(draft, reply)) {
+                    draft = ""
+                    replyToId = null
+                }
             }
         } else if (draft.isNotBlank()) {
             app.add(draft)
@@ -472,14 +482,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             deleted = app.talk.deleted,
                             state = conversation,
                             onOpen = { menuMessageId = it.id },
-                            onReply = { replyToId = it.id; editingMessageId = null },
+                            onReply = ::startReply,
                             onReact = app.talk::react,
                             onCopy = {
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("message", it.text))
                                 app.say("copied.")
                             },
-                            onEdit = { editingMessageId = it.id; replyToId = null; draft = it.text },
+                            onEdit = ::startEdit,
                             onDelete = app.talk::delete,
                             onUndoDelete = app.talk::undoDelete,
                             onWord = { id, word ->
@@ -626,8 +636,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             replyAuthor = replyAuthor,
                             onCancelReply = { replyToId = null },
                             editing = editingMessage != null,
-                            onCancelEdit = { editingMessageId = null; draft = "" },
+                            onCancelEdit = ::finishEdit,
                             onFocusChange = { typing = it },
+                            focusRequester = messageFocus,
                             onDictate = { focus.clearFocus(); app.dictate() },
                             sendingVoice = app.sending,
                             recordingVoice = app.currentVoice != null
@@ -703,13 +714,13 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 canEdit = app.talk.canEdit(message),
                 canDelete = app.talk.canDelete(message),
                 onReact = { emoji -> app.talk.react(message, emoji) },
-                onReply = { replyToId = message.id; editingMessageId = null },
+                onReply = { startReply(message) },
                 onCopy = {
                     context.getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(ClipData.newPlainText("message", message.text))
                     app.say("copied.")
                 },
-                onEdit = { editingMessageId = message.id; replyToId = null; draft = message.text },
+                onEdit = { startEdit(message) },
                 onDelete = { app.talk.delete(message) },
                 onDismiss = { menuMessageId = null },
                 putOnListLabel = putNames.takeIf { it.isNotEmpty() }?.let { "put on the list: ${it.joinToString()}" },

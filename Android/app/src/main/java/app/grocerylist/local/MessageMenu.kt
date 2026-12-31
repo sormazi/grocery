@@ -121,5 +121,5 @@ internal fun MessageMenu(
 @Composable
 private fun MenuAction(label: String, color: Color = ink, onClick: () -> Unit) =
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(label, Modifier.fillMaxWidth(), color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.fillMaxWidth(), color = color)
     }

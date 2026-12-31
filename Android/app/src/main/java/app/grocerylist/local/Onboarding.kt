@@ -64,7 +64,7 @@ internal enum class Lesson(val title: String, val body: String, val demo: String
     Check("check off", "tap [ ] in the store, then done shopping.", "[x] milk", "[ ]"),
     Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
     // The offer only appears once a chat has a few things in it, so this points at the list it will be about.
-    Chat("chat lists", if (BuildConfig.CONVERSATION) "what you agree to buy lands on a paper. tap a word to add it, or hold to reply, edit or react."
+    Chat("chat lists", if (BuildConfig.CONVERSATION) "agreed things land on a paper. tap a word to add it, hold to reply."
         else "talk in a shared list. grocery finds what to buy and who's getting it.", "wine · Ma", null),
     Home("home", "what you bought is kept here.", "milk · have", "home"),
     // The card only appears once something runs low, so this points at the list it will be on.

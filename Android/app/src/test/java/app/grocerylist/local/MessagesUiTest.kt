@@ -1,5 +1,6 @@
 package app.grocerylist.local
 
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -39,6 +41,7 @@ class MessagesUiTest {
 
     @After fun clean() {
         controller?.pause()?.stop()?.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
         controller = null
     }
 
@@ -199,9 +202,11 @@ class MessagesUiTest {
         compose.onNodeWithText("new message").assertExists()
         // Missing quote AND undo-delete bar both show "message deleted" (never "erased" / "deleted for everyone")
         compose.onAllNodesWithText(MESSAGE_DELETED, useUnmergedTree = true).assertCountEquals(2)
-        // Delivery states are explicit text (never color alone)
-        assertEquals("not sent", deliveryLabel(messages[3], "m2"))
-        assertEquals("✓✓ seen", deliveryLabel(messages[1], "m2"))
+        // Delivery states are explicit text (never color alone): seq <= seenSeq is seen, null is waiting to send
+        assertEquals("waiting to send", deliveryLabel(messages[3], 2L))
+        assertEquals("✓✓ seen", deliveryLabel(messages[0], 2L))
+        assertEquals("✓✓ seen", deliveryLabel(messages[1], 2L))
+        assertEquals("✓ sent", deliveryLabel(messages[2], 2L))
         assertEquals("✓ sent", deliveryLabel(messages[1], null))
         // Future clock (> 2 min ahead) omits time
         assertNull(formatBubbleTime(messages[3], now))

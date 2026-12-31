@@ -23,6 +23,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +52,7 @@ internal fun MessageBox(
     editing: Boolean = false,
     onCancelEdit: (() -> Unit)? = null,
     onFocusChange: (Boolean) -> Unit = {},
+    focusRequester: FocusRequester? = null,
     onDictate: (() -> Unit)? = null,
     sendingVoice: Boolean = false,
     recordingVoice: Boolean = false
@@ -115,7 +118,9 @@ internal fun MessageBox(
             TextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.weight(1f).onFocusChanged { onFocusChange(it.isFocused) },
+                modifier = Modifier.weight(1f)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { onFocusChange(it.isFocused) },
                 placeholder = { Text(if (editing) "edit message" else "message", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 minLines = 1,
                 maxLines = 5,

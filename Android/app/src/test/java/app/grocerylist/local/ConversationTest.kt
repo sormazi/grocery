@@ -442,4 +442,51 @@ class ConversationTest {
         screen.onNodeWithText("done shopping").assertIsDisplayed()
         picture("small-open")
     }
+
+    @Test fun editPreservesDraftOnCancelSaveAndRemoteDelete() {
+        made()
+        val box = screen.onNode(hasSetTextAction())
+        box.performTextInput("half typed")
+        settle()
+
+        fun openEdit(text: String) {
+            screen.onNodeWithContentDescription(text, substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+            settle()
+            screen.onNodeWithText("> edit").performClick()
+            settle()
+        }
+
+        // Point 7: save without changing closes editing and restores the draft
+        openEdit("you: chicken is needed")
+        screen.onNodeWithText("editing message").assertIsDisplayed()
+        screen.onNodeWithContentDescription("save edit").performClick()
+        settle()
+        screen.onNodeWithText("editing message").assertDoesNotExist()
+        box.assertTextEquals("half typed")
+
+        // Point 5 (cancel): restores the draft
+        openEdit("you: chicken is needed")
+        screen.onNodeWithContentDescription("cancel edit").performClick()
+        settle()
+        screen.onNodeWithText("editing message").assertDoesNotExist()
+        box.assertTextEquals("half typed")
+
+        // Point 5 (save): saves the edit and restores the draft
+        openEdit("you: chicken is needed")
+        box.performTextClearance()
+        box.performTextInput("chicken is definitely needed")
+        screen.onNodeWithContentDescription("save edit").performClick()
+        until { !app.inventoryBusy && app.talk.messages.any { it.text == "chicken is definitely needed" } }
+        settle()
+        screen.onNodeWithText("editing message").assertDoesNotExist()
+        box.assertTextEquals("half typed")
+
+        // Point 6: if the message is deleted while editing, editing closes and restores the draft
+        openEdit("you: chicken is definitely needed")
+        val target = app.talk.messages.first { it.text == "chicken is definitely needed" }
+        act { talk.delete(target) }
+        settle()
+        screen.onNodeWithText("editing message").assertDoesNotExist()
+        box.assertTextEquals("half typed")
+    }
 }
