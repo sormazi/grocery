@@ -495,6 +495,17 @@ internal fun isJustAProduct(name: String): Boolean = words(productKey(name)).let
     all.take(start).all { stem(it) in describing || it in plainly || it.any(Char::isDigit) || listOf(it).key() in index }
 }
 
+/** The product that the word at [at] is part of: "red wine" for "wine" in "bring red wine and ice". Null when it is none we know. */
+internal fun productWith(words: List<String>, at: Int): String? = (minOf(LONGEST, words.size) downTo 1).firstNotNullOfOrNull { size ->
+    (maxOf(0, at - size + 1)..minOf(at, words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.firstOrNull { name ->
+        // "wine and" is wine, but "mac and cheese" is one thing.
+        isJustAProduct(name) && ("and" !in name.split(" ") || oneWithAnd(name)) && name.split(" ").let { it.size == 1 || it.first() !in joining }
+    }
+}
+private val joining = setOf("and", "or", "with", "some", "more", "the", "a", "an", "of", "for", "no")
+/** Whether [word] is part of the language, and so not the name of something in a store: "how", but not "takis". */
+internal fun isCommonWord(word: String) = word in ordinary || stem(word) in ordinary
+
 /** Whether "and" is part of one product, as in "mac and cheese". */
 internal fun oneWithAnd(name: String): Boolean = words(name).let { all ->
     all.indices.any { at -> all[at] == "and" && (maxOf(0, at - 2)..at).any { from -> (at + 2..minOf(all.size, from + LONGEST)).any { all.subList(from, it).key() in index } } }

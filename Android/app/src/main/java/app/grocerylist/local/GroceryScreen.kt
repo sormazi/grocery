@@ -435,7 +435,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         Conversation(messages, conversation, { id ->
                             app.items.firstOrNull { it.id == id }?.let { editId = id; editName = it.name }
-                        }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
+                        }, { id, word -> if (word.on) app.takeOff(word.name, id) else app.putOn(word.name, id) }, Modifier.graphicsLayer { alpha = listShown }) { id -> remember { if (fresh.remove(id)) ALONE else null } }
                         if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
@@ -531,8 +531,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
-                        ChatOffer(picks.map(ChatPick::name), app.chat.exists, !app.inventoryBusy, { if (app.chat.exists) app.makeList(picks) else previewing = true },
-                            Modifier.padding(top = 12.dp), onLook = { previewing = true }.takeIf { app.chat.exists })
+                        ChatOffer(picks.map(ChatPick::name), app.chat.exists || conversing, !app.inventoryBusy, { if (app.chat.exists || conversing) app.makeList(picks) else previewing = true },
+                            Modifier.padding(top = 12.dp), onLook = { previewing = true }.takeIf { app.chat.exists || conversing })
                     }
                     Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
                     Appearing((if (app.listening) "audio goes to google gemini to find items." else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
@@ -619,7 +619,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Column {
                         if (theirs) Text(item.name)
                         else OutlinedTextField(editName, { editName = it }, singleLine = true, label = { Text(if (message) "message" else "item") })
-                        if (message && !item.done && item.id !in app.chat.made.values.flatten()) {
+                        if (message && !item.done && app.chat.made.none { (id, from) -> item.id in from && (id in app.chat.bought || app.items.any { it.id == id }) }) {
                             val names = remember(item.name) { namedIn(item.name) }
                             // It says what goes on, since that can be less than what was said. A rewording is saved first.
                             TextButton(onClick = { app.makeList(names.map { ChatPick(it, listOf(item.id)) }); editId = null }, enabled = theirs || editName == item.name) {
@@ -648,7 +648,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         // Someone else may have made the list while this was open.
         if (previewing) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
-            else ChatPreview(app.chatPicks, household::getter, app.chat.exists, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
+            else ChatPreview(app.chatPicks, household::getter, app.chat.exists || conversing, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
         if (showLists) {
             ListSheet(

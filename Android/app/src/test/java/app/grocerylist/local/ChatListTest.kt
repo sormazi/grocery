@@ -25,7 +25,7 @@ class ChatListTest {
     private val items get() = db { listItems() }
     private val chat get() = db { chatList() }
     private val offered get() = chat.picks(items, "a").map { it.name }
-    private fun make(by: String = "a") = listOperation(chat.changes(chat.picks(items, "a"), "list")).also { arrives(it, by) }
+    private fun make(by: String = "a") = listOperation(chat.changes(chat.picks(items, "a"), "list", items)).also { arrives(it, by) }
     private fun shopping() = chat.let { c -> items.filter { it.id in c.made }.map { it.name } }
     private fun row(name: String) = chat.let { c -> items.first { it.name == name && it.id in c.made } }
     private fun change(item: Item, action: String, by: String = "a") = arrives(listOperation(listOf(Change(item, action, "manual"))), by)
@@ -69,7 +69,7 @@ class ChatListTest {
 
     @Test fun twoPhonesAtOnceMakeOneList() {
         plan(); say("m", "sure")
-        val other = listOperation(chat.changes(chat.picks(items, "m"), "list"))
+        val other = listOperation(chat.changes(chat.picks(items, "m"), "list", items))
         make()
         arrives(other, "m")
         assertEquals(listOf("chips", "wine", "ice"), shopping())

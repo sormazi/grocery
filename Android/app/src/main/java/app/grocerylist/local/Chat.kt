@@ -118,3 +118,6 @@ internal fun List<Stock>.withoutChat(): List<Stock> {
     val chat = chatIn(map(Stock::name))
     return filterNot { it.name in chat && it.level == "have" && it.room == roomFor(it.name) }
 }
+
+/** Whether [word] is only ever part of a sentence, and no thing by itself. */
+internal fun isTalkWord(word: String) = word in inSentences || word in asks || word in verbs || word in politeAsks || word in asked || word in smallTalk || word in openers || isChat(word)

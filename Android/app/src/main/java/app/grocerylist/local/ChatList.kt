@@ -134,12 +134,12 @@ internal class ChatList(
         keys + lines.associate { it.id to productKey(it.name) }, taps, fetched)
 
     /**
-     * What [lines], said just now, put on a shopping list that exists: what they name, and what they agree to.
+     * What [lines], said just now, put on the shopping list of a conversation, or on one that exists: what they name, and what they agree to.
      * [open] is what was already offered, and stays that way. So does anything that isn't a product we know: "itll say you"
      * can look like one, and nobody checks what goes on the list by itself.
      */
     fun asked(lines: List<Item>, items: List<Item>, me: String?, open: List<ChatPick>): List<ChatPick> {
-        if (!exists) return emptyList()
+        if (!exists && !isConversation(items)) return emptyList()
         val new = lines.mapTo(HashSet(), Item::id)
         val before = open.mapTo(HashSet()) { productKey(it.name) }
         return picks(items, me).filter { pick -> isJustAProduct(pick.name) }.filter { pick -> pick.lines.any(new::contains) || productKey(pick.name) !in before }
@@ -147,10 +147,14 @@ internal class ChatList(
 
     /**
      * The changes that put [picks] on the list. Two phones that do this at the same moment give an item the same id, and
-     * a list takes each id once. After an undo the ids are new, so that it can be done again.
+     * a list takes each id once. After an undo the ids are new, and so they are for what is no longer in [items], so that
+     * it can be done again.
      */
-    fun changes(picks: List<ChatPick>, list: String): List<Change> = picks.map { pick ->
-        val id = UUID.nameUUIDFromBytes("$list:${pick.lines.first()}:${productKey(pick.name)}:$undone".toByteArray()).toString()
+    fun changes(picks: List<ChatPick>, list: String, items: List<Item>): List<Change> = picks.map { pick ->
+        val here = items.mapTo(HashSet(), Item::id)
+        val id = generateSequence(0) { it + 1 }.map { again ->
+            UUID.nameUUIDFromBytes("$list:${pick.lines.first()}:${productKey(pick.name)}:$undone${if (again == 0) "" else ":$again"}".toByteArray()).toString()
+        }.first { it in here || it !in said && it !in made }
         Change(Item(normalized(pick.name), false, id), "add", "chat", from = pick.lines)
     }
 }

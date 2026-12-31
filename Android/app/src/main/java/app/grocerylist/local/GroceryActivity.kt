@@ -501,13 +501,26 @@ class GroceryActivity : ComponentActivity() {
     internal fun makeList(picks: List<ChatPick>) {
         val list = household.house ?: return
         // It can have arrived from someone else while the preview was open.
-        val changes = chat.changes(picks, list).filter { new -> items.none { it.id == new.item.id } }
+        val changes = chat.changes(picks, list, items).filter { new -> items.none { it.id == new.item.id } }
         if (changes.isEmpty()) return
         notItems.remove(picks)
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
         onList(chat, picks, changes)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    /** A tap on a word of a message puts it on the list. */
+    internal fun putOn(name: String, line: String) {
+        if (inventoryBusy) return
+        if (items.any { it.id in chat.made && !it.done && productKey(it.name) == productKey(name) }) say("$name is already on the list.")
+        else makeList(listOf(ChatPick(name, listOf(line))))
+    }
+    /** A tap on a word that is on the list takes it off. The message stays. */
+    internal fun takeOff(name: String, line: String) {
+        if (inventoryBusy) return
+        val item = items.firstOrNull { line in chat.made[it.id].orEmpty() && normalized(it.name) == normalized(name) } ?: return
+        delete(item)
+        say("${item.name} is off the list.")
     }
     private val notItems by lazy { NotItems(getSharedPreferences("house", MODE_PRIVATE)) }
     /** What was just said not to be items, until something else changes. */
@@ -753,8 +766,9 @@ class GroceryActivity : ComponentActivity() {
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
         // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
         val heard = chat.hearing(added)
-        val picks = if (talking && added.isNotEmpty()) notItems.leftOut(heard.asked(added, added + list, household.uid, chatPicks)) else emptyList()
-        val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
+        // The answer that makes it a conversation counts as well.
+        val picks = if (household.house != null && (talking || heard.isConversation(added + list)) && added.isNotEmpty()) notItems.leftOut(heard.asked(added, added + list, household.uid, chatPicks)) else emptyList()
+        val asked = heard.changes(picks, household.house.orEmpty(), list).filter { new -> list.none { it.id == new.item.id } }
         changes += asked
         val all = asked.map(Change::item) + added
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)

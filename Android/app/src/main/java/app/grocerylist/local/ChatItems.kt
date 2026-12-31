@@ -41,7 +41,7 @@ private val shops = Regex("\\b(?:buy|pick ?up)\\b")
 /** Needed, but not from a store. */
 private val noProduct = Regex("^(?:(?:a|an|the|some|any|more|your|my|our|much|lots of|little|bit of) )*(?:help|hand|break|nap|space|patience|advice|answers?|reply|replies|confirmation|payment|address|luck|work|effort|changes?|info|update|vacation|holiday|love|hugs?|quiet|silence|shower|bath|ride|lift|seat|uber|friends?|volunteers?|id|password)$")
 /** Common words that name nothing to buy, whether they are said, asked ("ready?") or answered. */
-private val chatter = """
+internal val chatter = """
     test tests testing tested trying checking working works going coming leaving waiting looking thinking saying doing playing watching sleeping driving cooking cleaning eating
     tired hungry sleepy bored sick busy free late early ready drunk cold hot old worried excited annoyed confused stuck lost done safe alone married pregnant nervous angry mad sad happy
     monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thurs fri sat sun weekend week month year day days hour hours minute minutes min mins am pm noon midnight

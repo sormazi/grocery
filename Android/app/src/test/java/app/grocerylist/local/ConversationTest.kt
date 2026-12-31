@@ -2,8 +2,11 @@ package app.grocerylist.local
 
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -166,8 +169,10 @@ class ConversationTest {
     @Test fun oneThingIsEnoughForThePaper() {
         start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u2" to "chips")
         settle()
-        screen.onNodeWithText("1 to buy").assertIsDisplayed()
-        act { makeList(chatPicks) }
+        // One tap puts it there, and the button says what it is about.
+        screen.onNodeWithText("> to buy: chips").assertIsDisplayed()
+        screen.onNodeWithText("add").performClick()
+        until { !app.inventoryBusy && app.chat.exists }
         settle()
         folded.assertContentDescriptionContains("1 to get", substring = true)
     }
@@ -209,7 +214,7 @@ class ConversationTest {
 
     @Test fun aMissedThingCanBePutOnTheList() {
         made()
-        screen.onNodeWithContentDescription("maya: only if there's chips").performClick()
+        screen.onNodeWithContentDescription("maya: only if there's chips").performSemanticsAction(SemanticsActions.OnClick)
         settle()
         screen.onNodeWithText("save").assertDoesNotExist()
         screen.onNodeWithText("> put on the list: chips").performClick()
@@ -239,6 +244,89 @@ class ConversationTest {
         screen.onNodeWithText("fold up").assertIsDisplayed()
     }
 
+    /** Taps [word] where it is written in a message, as a finger does. */
+    private fun tap(message: String, word: String) {
+        val node = screen.onNodeWithContentDescription(message)
+        val found = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
+        val box = found[0].getBoundingBox(found[0].layoutInput.text.text.indexOf(word) + 1)
+        node.performTouchInput { click(Offset(box.center.x + 14.dp.toPx(), box.center.y + (height - found[0].size.height) / 2f)) }
+        screen.waitForIdle()
+        until { !app.inventoryBusy }
+        settle()
+    }
+    private val onPaper get() = app.items.filter { it.id in app.chat.made }.map { it.name }
+
+    @Test fun whatIsAgreedLandsByItself() {
+        start("u2" to "movie at 8?", "u1" to "who's coming tonight?", "u2" to "me too", "u2" to "wine?")
+        assertTrue("nobody made a list", !app.chat.exists)
+        val box = screen.onNode(hasSetTextAction())
+        fun send(text: String) {
+            box.performTextInput(text)
+            box.performImeAction()
+            until { !app.inventoryBusy && app.items.any { it.name == text } }
+            settle()
+        }
+        send("good idea")
+        assertEquals(listOf("wine"), onPaper)
+        folded.assertContentDescriptionContains("1 to get", substring = true)
+        // Talk puts nothing on it, and neither does a question of your own.
+        send("im going to build better chat than zuck")
+        send("ice?")
+        assertEquals(listOf("wine"), onPaper)
+        // One undo takes back what was said and what it put there.
+        send("ill bring chips")
+        assertEquals(setOf("wine", "chips"), onPaper.toSet())
+        act { undo() }
+        settle()
+        assertEquals(listOf("wine"), onPaper)
+        assertFalse(app.items.any { it.name == "ill bring chips" })
+    }
+
+    @Test fun aTapOnAWordPutsItOnAndTakesItOff() {
+        start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "we had red wine and takis last time")
+        val line = "maya: we had red wine and takis last time"
+        tap(line, "wine")
+        assertEquals(listOf("red wine"), onPaper)
+        tap(line, "takis")
+        assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+        picture("tapped")
+        // On, off and on again: a list takes each id only once.
+        repeat(2) {
+            tap(line, "red")
+            assertEquals(listOf("takis"), onPaper)
+            tap(line, "wine")
+            assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+        }
+        tap(line, "red")
+        screen.onNodeWithContentDescription(line).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "takis on the list"))
+        act { undo() }
+        settle()
+        assertEquals(setOf("red wine", "takis"), onPaper.toSet())
+        // The message is still there, and another word opens it.
+        screen.onAllNodesWithText("message").assertCountEquals(1)
+        assertEquals(setOf("red wine", "takis"), Memory(app, shared).use { it.readableDatabase.listItems() }.map { it.name }.filter { it.length < 12 && "?" !in it }.toSet())
+        tap(line, "last")
+        screen.onNodeWithText("> delete").assertIsDisplayed()
+    }
+
+    @Test fun whatAWordIsAbout() {
+        fun at(text: String, word: String) = wordAt(marked(text, emptyList(), false), text.indexOf(word))
+        assertEquals(Word("red wine", false), at("bring red wine, and ice", "red"))
+        assertEquals(Word("ice", false), at("bring red wine, and ice", "ice"))
+        assertEquals(Word("takis", false), at("takis or whatever", "takis"))
+        for (word in listOf("how", "about", "where", "see", "time", "message", "like")) assertNull(word, at("how about where you can see the time of each message like on whatsapp", word))
+        assertNull(at("see you at 8", "8"))
+        assertNull(at("movie, wine", ","))
+        assertNull(at("", "x"))
+        val on = marked("salsa? sure", listOf("salsa"), false)
+        assertEquals(Word("salsa", true), wordAt(on, 2))
+        assertEquals("the tick too", Word("salsa", true), wordAt(on, on.text.indexOf('✓')))
+        assertNull(wordAt(on, on.text.indexOf("sure")))
+        // Bought: it left the list.
+        assertFalse(wordAt(marked("salsa? sure", listOf("salsa"), true), 2)?.on ?: false)
+    }
+
     @Test fun aMessageWithACommaIsOneMessage() {
         start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "me too", "u1" to "sounds good")
         val box = screen.onNode(hasSetTextAction())
@@ -248,13 +336,10 @@ class ConversationTest {
             until { !app.inventoryBusy && app.items.any { it.name == text.lowercase() } }
         }
         settle()
-        assertEquals(6, app.items.size)
         screen.onNodeWithContentDescription("you: ok, see you at 8").assertIsDisplayed()
         // What it asks for is still three things.
-        assertEquals(setOf("chips", "salsa", "ice"), app.chatPicks.map { it.name }.toSet())
-        act { makeList(chatPicks) }
-        settle()
-        assertEquals(9, app.items.size)
+        assertEquals(setOf("chips", "salsa", "ice"), onPaper.toSet())
+        assertEquals(6 + 3, app.items.size)
         folded.assertContentDescriptionContains("3 to get", substring = true)
     }
 

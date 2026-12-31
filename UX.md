@@ -89,6 +89,9 @@ Never apply these mechanically.
   the list's name. Shared lists nobody talks in, and the tutorial, stay a plain list.
   So does one that is mostly groceries, because messages have no checkboxes. What is
   checked is always on the paper, where it can be unchecked.
+- In a conversation, what people agree on goes on the paper by itself, with one undo for the
+  message and what it put there. A tap on a product in a message puts it on or takes it off.
+  Other words, a long press and a screen reader open the message, where the same can be done.
   (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
 - Only products we know are offered from a chat, or what someone says to buy. When it is
   wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
