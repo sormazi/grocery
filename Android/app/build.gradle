@@ -5,6 +5,13 @@ plugins {
     // Screenshot tests. Build-time only; the libraries below are on the test classpath.
     id 'io.github.takahirom.roborazzi' version '1.60.0'
 }
+def flagOverrides = project.properties.findAll { key, value -> key.startsWith('groceryFlag.') }.collect { key, value ->
+    def name = key.substring('groceryFlag.'.length())
+    if (!(name ==~ /[a-z][a-z0-9_]*/) || !(value.toString() in ['on', 'off'])) {
+        throw new GradleException("Invalid flag override $key=$value")
+    }
+    "${name}=${value}"
+}.sort().join(',')
 android {
     namespace 'app.grocerylist.local'
     compileSdk 36
@@ -64,8 +71,12 @@ android {
         buildConfigField 'String', 'STORES_URL', groovy.json.JsonOutput.toJson(storesUrl)
     }
     buildTypes {
+        debug {
+            buildConfigField 'String', 'FLAGS_FORCE', groovy.json.JsonOutput.toJson(flagOverrides)
+        }
         release {
             // Debug key is sufficient for an APK intended for personal sideloading.
+            buildConfigField 'String', 'FLAGS_FORCE', '""'
             signingConfig signingConfigs.debug
             minifyEnabled true
             shrinkResources true

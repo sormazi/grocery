@@ -1,4 +1,5 @@
 import card from './card.mjs'
+import flags from './flags.json' with { type: 'json' }
 import font from './font.mjs'
 import { codePage, listPage } from './page.mjs'
 import { policyPage } from './policy.mjs'
@@ -69,6 +70,8 @@ export default {
     if (data && live && uuid.test(code)) return request.method === 'POST' ? list(request,env,code) : status(405)
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405})
     if (path === '/.well-known/assetlinks.json') return Response.json(android)
+    if (path === '/flags.json') return new Response(JSON.stringify(flags), {headers:{...headers,
+      'Cache-Control':'public, max-age=3600', 'Content-Type':'application/json; charset=utf-8'}})
     if (path === '/.well-known/apple-app-site-association' && /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID || '')) {
       return Response.json({applinks:{details:[{
         appIDs:[env.APPLE_TEAM_ID+'.app.grocerylist.local'],

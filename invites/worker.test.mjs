@@ -101,6 +101,15 @@ test('says why it failed', async () => {
   answer = () => { throw new Error('offline') }
   assert.equal((await post({})).status, 502)
 })
+test('flags are a static file cached for an hour', async () => {
+  const res = await ask('/flags.json')
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('Content-Type'), 'application/json; charset=utf-8')
+  assert.equal(res.headers.get('Cache-Control'), 'public, max-age=3600')
+  assert.deepEqual(await res.json(), {v:1, flags:{}})
+  assert.equal(calls.length, 0)
+  assert.equal((await ask('/flags.json', {method:'POST'})).status, 405)
+})
 test('shows only the code until the list is connected', async () => {
   const page = await ask('/grocery/join/'+code, {headers:pixel}, {})
   assert.ok((await page.text()).includes(code))
