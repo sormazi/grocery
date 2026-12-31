@@ -219,7 +219,7 @@ jobs:
           import base64, sys
           label = sys.argv[1]
           data = base64.b64encode(open('out/small/' + label + '.jpg', 'rb').read()).decode()
-          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%0A%s" % (label, label, len(data), data))
+          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%%0A%s" % (label, label, len(data), data))
           PY
             fi
           done
@@ -235,7 +235,7 @@ jobs:
           import base64, sys
           label = sys.argv[1]
           data = base64.b64encode(open('out/small/' + label + '.jpg', 'rb').read()).decode()
-          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%0A%s" % (label, label, len(data), data))
+          print("::notice title=Screenshot %s::%s | preview JPEG (%d base64 chars); full PNG is in the ios-check-screenshots artifact%%0A%s" % (label, label, len(data), data))
           PY
             fi
           done
