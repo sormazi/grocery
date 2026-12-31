@@ -22,7 +22,7 @@ struct ReplayEngine {
     private var seen = Set<String>()
     private var aliases: [String: String] = [:]
 
-    private func readStock(_ row: OpStock) -> Stock {
+    private mutating func readStock(_ row: OpStock) -> Stock {
         let name = normalized(row.name)
         if let match = stock.values.first(where: { $0.name == name }) {
             aliases[row.id] = match.id
