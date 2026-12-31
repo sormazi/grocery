@@ -405,6 +405,7 @@ private fun ChatBubble(
     fun tapped(): Word? {
         val at = finger[0]?.also { finger[0] = null } ?: return null
         val layout = lines[0] ?: return null
+        if (layout.layoutInput.text.isEmpty()) return null
         val spot = at - Offset(0f, (tall[0] - layout.size.height) / 2f)
         val letter = layout.getOffsetForPosition(spot).coerceAtMost(layout.layoutInput.text.length - 1)
         return listOf(letter, letter - 1).firstOrNull { it >= 0 && layout.getBoundingBox(it).inflate(near).contains(spot) }?.let { wordAt(layout.layoutInput.text, it) }
@@ -456,7 +457,7 @@ private fun ChatBubble(
                 if (starts) sender?.let { ElementTile(it.symbol, Modifier.clearAndSetSemantics {}, side = TILE) }
             }
             Column(
-                Modifier.weight(1f, fill = false).widthIn(max = 300.dp)
+                Modifier.weight(1f, fill = false).widthIn(max = 300.dp).heightIn(min = 48.dp)
                     .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
                     .combinedClickable(
                         role = Role.Button,
@@ -481,7 +482,8 @@ private fun ChatBubble(
                         else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
                         customActions = actions
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.Center
             ) {
                 if (quoted != null) {
                     val (qAuthor, qText) = quoted

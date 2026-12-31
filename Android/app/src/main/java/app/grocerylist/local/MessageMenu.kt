@@ -5,13 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,7 +35,6 @@ internal val quickReactions = listOf("👍", "❤️", "😂", "😮", "🙏", "
  * Press-and-hold menu for a conversation message. Reuses [AppDialog] and [Motion.kt].
  * Never says "deleted for everyone" or "erased" (RFC 005 §7); destructive delete uses undo instead of a confirm dialog.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageMenu(
     message: ChatMessage,
@@ -55,7 +55,10 @@ internal fun MessageMenu(
         onDismissRequest = onDismiss,
         title = { Text(authorName.ifBlank { "message" }) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     message.text,
                     color = muted,
@@ -63,32 +66,36 @@ internal fun MessageMenu(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    quickReactions.forEach { emoji ->
-                        val picked = myReaction == emoji
-                        Box(
-                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .border(
-                                    width = if (picked) 2.dp else 1.dp,
-                                    color = if (picked) notice else Color(0xFF5A5A5A),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .clickable(role = Role.Button) {
-                                    onReact(if (picked) "" else emoji)
-                                    onDismiss()
-                                }
-                                .semantics {
-                                    selected = picked
-                                    contentDescription = if (picked) "remove reaction $emoji" else "react with $emoji"
-                                    if (picked) stateDescription = "selected"
-                                }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    quickReactions.chunked(3).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(emoji, fontSize = 18.sp)
+                            row.forEach { emoji ->
+                                val picked = myReaction == emoji
+                                Box(
+                                    Modifier.weight(1f)
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .border(
+                                            width = if (picked) 2.dp else 1.dp,
+                                            color = if (picked) notice else Color(0xFF5A5A5A),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable(role = Role.Button) {
+                                            onReact(if (picked) "" else emoji)
+                                            onDismiss()
+                                        }
+                                        .semantics {
+                                            selected = picked
+                                            contentDescription = if (picked) "remove reaction $emoji" else "react with $emoji"
+                                            if (picked) stateDescription = "selected"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 18.sp)
+                                }
+                            }
                         }
                     }
                 }
@@ -114,5 +121,5 @@ internal fun MessageMenu(
 @Composable
 private fun MenuAction(label: String, color: Color = ink, onClick: () -> Unit) =
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(label, Modifier.fillMaxWidth(), color = color)
+        Text(label, Modifier.fillMaxWidth(), color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

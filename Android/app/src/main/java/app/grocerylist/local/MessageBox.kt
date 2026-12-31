@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -106,7 +108,7 @@ internal fun MessageBox(
         ) {
             Text(
                 ">",
-                Modifier.padding(start = 12.dp, bottom = 14.dp),
+                Modifier.padding(start = 8.dp, bottom = 16.dp),
                 fontFamily = mono,
                 color = if (canSend) notice else ink
             )
@@ -131,26 +133,29 @@ internal fun MessageBox(
             TextButton(
                 onClick = onSend,
                 enabled = canSend,
-                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(bottom = 4.dp).semantics {
                     contentDescription = if (editing) "save edit" else "send"
                 }
             ) {
                 Text(
                     if (editing) "save" else "send",
-                    color = if (canSend) notice else muted
+                    color = if (canSend) notice else muted,
+                    maxLines = 1
                 )
             }
             if (onDictate != null && !editing) {
                 TextButton(
                     onClick = onDictate,
                     enabled = !sendingVoice,
-                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(bottom = 4.dp).semantics {
                         contentDescription = if (sendingVoice) "Adding what you said"
                         else if (!recordingVoice) "Dictate items"
                         else "Stop recording"
                     }
                 ) {
-                    Text(if (sendingVoice) "…" else if (!recordingVoice) "mic" else "stop")
+                    Text(if (sendingVoice) "…" else if (!recordingVoice) "mic" else "stop", maxLines = 1)
                 }
             }
         }

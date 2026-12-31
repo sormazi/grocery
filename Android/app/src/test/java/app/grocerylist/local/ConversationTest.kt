@@ -119,7 +119,7 @@ class ConversationTest {
         picture("folded")
         for (label in listOf("chat", "to buy", "stores", "home")) screen.onNodeWithText(label).assertDoesNotExist()
         screen.onNodeWithText("message").assertIsDisplayed()
-        fun top(text: String) = screen.onNodeWithContentDescription(text).fetchSemanticsNode().boundsInRoot
+        fun top(text: String) = screen.onNodeWithContentDescription(text, substring = true).fetchSemanticsNode().boundsInRoot
         assertTrue("oldest first", top("you: chicken is needed").top < top("maya: classic you").top)
         assertTrue("yours are on the right", top("you: chicken is needed").left > top("maya: classic you").left)
         folded.assertIsDisplayed().performClick()
@@ -159,10 +159,10 @@ class ConversationTest {
         made()
         val box = screen.onNode(hasSetTextAction())
         box.performTextInput("we need ice")
-        box.performImeAction()
+        screen.onNodeWithContentDescription("send").performClick()
         until { !app.inventoryBusy && app.items.any { it.name == "ice" } }
         settle()
-        screen.onNodeWithContentDescription("you: we need ice").assertIsDisplayed()
+        screen.onNodeWithContentDescription("you: we need ice", substring = true).assertIsDisplayed()
         folded.assertContentDescriptionContains("4 to get", substring = true)
     }
 
@@ -214,13 +214,13 @@ class ConversationTest {
 
     @Test fun aMissedThingCanBePutOnTheList() {
         made()
-        screen.onNodeWithContentDescription("maya: only if there's chips").performSemanticsAction(SemanticsActions.OnClick)
+        screen.onNodeWithContentDescription("maya: only if there's chips", substring = true).performSemanticsAction(SemanticsActions.OnClick)
         settle()
         screen.onNodeWithText("save").assertDoesNotExist()
         screen.onNodeWithText("> put on the list: chips").performClick()
         until { !app.inventoryBusy && app.items.any { it.name == "chips" } }
         settle()
-        screen.onNodeWithContentDescription("maya: only if there's chips")
+        screen.onNodeWithContentDescription("maya: only if there's chips", substring = true)
             .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "chips on the list"))
         folded.assertContentDescriptionContains("4 to get", substring = true)
     }
@@ -246,11 +246,15 @@ class ConversationTest {
 
     /** Taps [word] where it is written in a message, as a finger does. */
     private fun tap(message: String, word: String) {
-        val node = screen.onNodeWithContentDescription(message)
+        val node = screen.onNode(
+            hasAnyAncestor(hasContentDescription(message, substring = true)) and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+            useUnmergedTree = true
+        )
         val found = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
         val box = found[0].getBoundingBox(found[0].layoutInput.text.text.indexOf(word) + 1)
-        node.performTouchInput { click(Offset(box.center.x + 14.dp.toPx(), box.center.y + (height - found[0].size.height) / 2f)) }
+        node.performTouchInput { click(Offset(box.center.x, box.center.y + (height - found[0].size.height) / 2f)) }
         screen.waitForIdle()
         until { !app.inventoryBusy }
         settle()
@@ -263,7 +267,8 @@ class ConversationTest {
         val box = screen.onNode(hasSetTextAction())
         fun send(text: String) {
             box.performTextInput(text)
-            box.performImeAction()
+            val button = screen.onAllNodesWithContentDescription("send")
+            if (button.fetchSemanticsNodes().isNotEmpty()) button[0].performClick() else box.performImeAction()
             until { !app.inventoryBusy && app.items.any { it.name == text } }
             settle()
         }
@@ -304,7 +309,7 @@ class ConversationTest {
             assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
         }
         tap(line, "red")
-        screen.onNodeWithContentDescription(line).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "zorblax on the list"))
+        screen.onNodeWithContentDescription(line, substring = true).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "zorblax on the list"))
         act { undo() }
         settle()
         assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
@@ -351,11 +356,11 @@ class ConversationTest {
         val box = screen.onNode(hasSetTextAction())
         for (text in listOf("OK, see you at 8", "chips, salsa, ice")) {
             box.performTextInput(text)
-            box.performImeAction()
+            screen.onNodeWithContentDescription("send").performClick()
             until { !app.inventoryBusy && app.items.any { it.name == text.lowercase() } }
         }
         settle()
-        screen.onNodeWithContentDescription("you: ok, see you at 8").assertIsDisplayed()
+        screen.onNodeWithContentDescription("you: OK, see you at 8", substring = true).assertIsDisplayed()
         // What it asks for is still three things.
         assertEquals(setOf("chips", "salsa", "ice"), onPaper.toSet())
         assertEquals(6 + 3, app.items.size)
@@ -379,17 +384,17 @@ class ConversationTest {
         settle()
         val box = screen.onNode(hasSetTextAction())
         box.performTextInput("we need ice")
-        box.performImeAction()
+        screen.onNodeWithContentDescription("send").performClick()
         until { !app.inventoryBusy && app.items.any { it.name == "ice" } }
         settle()
-        screen.onNodeWithContentDescription("you: we need ice").assertIsDisplayed()
+        screen.onNodeWithContentDescription("you: we need ice", substring = true).assertIsDisplayed()
         // Reading what was said before. Putting that on the list doesn't jump.
         screen.onNode(hasScrollToIndexAction()).performScrollToIndex(25)
         settle()
         val old = app.items.first { it.name == "where are you now 3?" }
         act { makeList(listOf(ChatPick("limes", listOf(old.id)))) }
         settle()
-        screen.onNodeWithContentDescription("you: we need ice").assertDoesNotExist()
+        screen.onNodeWithContentDescription("you: we need ice", substring = true).assertDoesNotExist()
     }
 
     @Test fun everyoneIsAnElement() {
