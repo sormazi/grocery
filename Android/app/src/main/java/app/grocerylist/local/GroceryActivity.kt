@@ -49,7 +49,7 @@ class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
     internal val household by lazy { Household(this) }
-    internal val sharing by lazy { Sharing(applicationContext) }
+    internal val sharing by lazy { Sharing.of(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
