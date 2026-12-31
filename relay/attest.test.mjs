@@ -22,7 +22,8 @@ const check = (sent = header, by = signer, trusted = new Set([root])) => atteste
 
 const key = new X509Certificate(Buffer.from(chain[0], 'base64')).publicKey;
 assert.ok((await check()).equals(key), 'a genuine phone is let in');
-await assert.rejects(attestedKey(header, signer), 'the test root is not trusted by default');
+// The chain ends at the test root, which is not in the default roots.
+await assert.rejects(attestedKey(header, signer), /invalid attestation/, 'a chain ending at an unknown root is refused');
 await assert.rejects(check(header, 'a'.repeat(64)), 'another app');
 await assert.rejects(check([chain[0], ...chain.slice(2)].join(',')), 'a gap in the chain');
 entries = { [new X509Certificate(Buffer.from(chain[1], 'base64')).serialNumber.toLowerCase().replace(/^0+/, '')]: { status: 'REVOKED' } };

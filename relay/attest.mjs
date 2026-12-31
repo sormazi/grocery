@@ -2,6 +2,10 @@ import { X509Certificate } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 // SHA-256 of Google roots from https://android.googleapis.com/attestation/root
+// The third root, PQC Key Attestation CA1 (ML-DSA-87, valid from 2026-10-30), is not listed yet:
+// Node can parse and verify it, but Cloudflare Workers' X509Certificate.publicKey throws
+// "Unsupported key type" for ML-DSA-87 (tested with workerd 2026-12-29), so chains ending
+// at it would fail in the relay and stores Workers. Add it when Workers support it.
 const roots = new Set([
   'CE:DB:1C:B6:DC:89:6A:E5:EC:79:73:48:BC:E9:28:67:53:C2:B3:8E:E7:1C:E0:FB:E3:4A:9A:12:48:80:0D:FC',
   '6D:9D:B4:CE:6C:5C:0B:29:31:66:D0:89:86:E0:57:74:A8:77:6C:EB:52:5D:9E:43:29:52:0D:E1:2B:A4:BC:C0'
