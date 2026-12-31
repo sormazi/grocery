@@ -17,6 +17,14 @@ git worktree remove ../grocery-G-212   # after the merge
 ```
 Never switch branches inside another agent's worktree. Never share a `build/` folder. On one machine, run at most two Gradle builds at a time.
 
+**Several agents on one Mac**
+- Run the full Android tests on GitHub: push, and read the `android` check. On the Mac, run only the test classes you changed or need, with `--tests`, and `assembleDebug` when you need an app.
+- Never run `gradlew --stop`, and never kill a Gradle or Java process you didn't start. Both end other agents' builds.
+- Before a build, count the running ones: `pgrep -fl GradleWrapperMain`. Two or more: wait.
+- Set Java and the SDK for your own commands only: `JAVA_HOME=$(/usr/libexec/java_home -v 17) ANDROID_HOME=~/Library/Android/sdk`.
+- A test run with no new output for 10 minutes is stuck. Stop your own run and report the last test that started. Don't start it a third time.
+- Before the first commit in a clone, set a GitHub noreply address with `git config user.email`. Never commit with the address Git makes up from the computer's name.
+
 ## A ticket's life
 
 | State | Moves on when |
