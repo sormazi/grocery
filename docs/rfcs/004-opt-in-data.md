@@ -98,7 +98,7 @@ The SQL above ran correctly in PGlite on December 30, 2026: retries, all limits,
 
 Changed after acceptance and accepted by the architect, on December 30, 2026: one kind for each call, the private rooms and the health word list, and the last sentences about borrowed predictions. The policy line "tries to leave out" is new and needs Avi's yes together with the policy.
 
-Waiting for the architect, December 31, 2026: `sharing.forgotten` and the `forgotten` answer (section 3), found in the review of the app. Before it, a `share` still on its way when someone stopped was stored after the delete, and nobody could remove it.
+Also accepted by the architect, on December 31, 2026: `sharing.forgotten` and the `forgotten` answer (section 3), found in the review of the app. Before it, a `share` still on its way when someone stopped was stored after the delete, and nobody could remove it.
 
 ## 4. Replay and `journals.json`
 Not changed. Nothing is written to the journal.
