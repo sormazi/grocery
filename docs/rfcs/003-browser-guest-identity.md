@@ -1,6 +1,6 @@
 # RFC 003: Browser guests with a name, who can say "i'll get this"
 
-**Status:** Contract settled December 31, 2026. Accepted once Avi approves the words in sections 2 and 7 | **Author:** A1 | **Built by:** A2 (page, app), A3 (Worker, staging) | **Avi approval:** needed for sections 2 and 7
+**Status:** Accepted December 31, 2026 | **Author:** A1 | **Built by:** A2 (page, app), A3 (Worker, staging) | **Avi:** approved the words in sections 2 and 7 on December 31, 2026. Publishing the policy and each deploy still need a yes
 
 ## 1. Problem and goal
 On a party list, most people come through the browser. They all show as "?" and "someone", they cannot see who is getting what, and cannot take an item. Goal: a guest gives a first name once, takes an item, and everyone sees "wine · leo". No account. It does not prove who they are.
@@ -109,7 +109,7 @@ Policy text to publish first:
 ## 10. Alternatives and open questions
 - Anonymous Supabase accounts for guests: real identities, but they count as members and users, and need deleting. Later, if guests need to come back on another device.
 - A member's name to guests: only after people can choose their own display name.
-- **Avi:** the word "taken" for a member's claim. Recommended until display names exist.
+- Decided by Avi: a member's claim says "taken" in the browser until display names exist.
 
 ## 11. Work split
 | Slice | Owner | Can start |
