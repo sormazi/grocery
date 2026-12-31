@@ -1,0 +1,14 @@
+{
+  "project_info": {
+    "project_number": "000000000000",
+    "project_id": "fake-red-proof"
+  },
+  "client": [{
+    "client_info": {
+      "mobilesdk_app_id": "1:000000000000:android:fake",
+      "android_client_info": { "package_name": "app.grocerylist.local" }
+    },
+    "api_key": [{ "current_key": "AIzaSyFAKEREDPROOF0123456789abcdefghijk" }],
+    "oauth_client": []
+  }]
+}

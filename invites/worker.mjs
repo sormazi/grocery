@@ -4,7 +4,7 @@ import { codePage, listPage } from './page.mjs'
 import { policyPage } from './policy.mjs'
 
 // Only publish the fingerprint of the existing pilot APK. Add the Play signer at release.
-const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
+const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa658'
   .toUpperCase().match(/../g).join(':')
 const android = [{
   relation: ['delegate_permission/common.handle_all_urls'],
