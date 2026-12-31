@@ -1,16 +1,22 @@
 package app.grocerylist.local
 
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.util.ReflectionHelpers
+import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.Random
@@ -107,6 +113,78 @@ class BadConnectionsTest {
         }
     }
 
+    @Test fun pretendServerMatchesEveryJournalInJournalsJson() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "supabase/tests/journals.json") }.first(File::exists)
+        val journals = JSONArray(file.readText()).objects()
+        assertTrue("journals.json has the shared cases", journals.size >= 14)
+        val server = PretendServer(Random(1))
+        journals.forEachIndexed { index, journal ->
+            val house = "journal-${index + 1}"
+            journal.getJSONArray("ops").objects().forEach { op ->
+                server.rpc(op.getString("actor"), house, 0, JSONArray().put(op.getJSONObject("payload")), Fault.NORMAL)
+            }
+            val expected = journal.getJSONArray("items").objects().map {
+                Item(it.getString("name"), it.getBoolean("done"), it.getString("id"))
+            }
+            val about = journal.optString("about").takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+            assertEquals("journal ${index + 1} of ${journals.size}$about", expected, server.groceryItems(house))
+        }
+    }
+
+    @Test fun closedAppSendsWaitingChangesThroughOutbox() {
+        val server = PretendServer(Random(11))
+        val created = Collections.synchronizedSet(mutableSetOf<String>())
+        val house = "list-outbox"
+        val phoneName = "outbox-phone"
+        val phoneId = UUID.nameUUIDFromBytes(phoneName.toByteArray()).toString()
+        val dbFile = "shared-$phoneId-$house.db"
+        val phone = PretendPhone(phoneName, dbFile, context, server, house, created).also { files += dbFile }
+        val prefs = context.getSharedPreferences("house", 0)
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        val realSend = Outbox.send
+        try {
+            phone.write(listOf(Change(Item("item-1"), "add", "typed")))
+            phone.write(listOf(Change(Item("item-2"), "add", "typed")))
+            val sent = created.toList()
+            prefs.edit().putString("uid", phoneId).commit()
+            var failing = true
+            Outbox.send = { _: Context ->
+                { list: String, after: Long, ops: JSONArray ->
+                    if (failing) throw IOException("offline")
+                    server.rpc(phoneId, list, after, ops, Fault.NORMAL)
+                }
+            }
+            Outbox.schedule(context)
+            Memory.queue.submit {}.get()
+            assertNotNull("a closed app with waiting changes plans the send job", jobs.getPendingJob(Outbox.JOB))
+            fun runJob() {
+                Robolectric.buildService(SendJob::class.java).create().get()
+                    .onStartJob(ReflectionHelpers.callConstructor(JobParameters::class.java))
+                Household.network.submit {}.get()
+                Memory.queue.submit {}.get()
+            }
+            // Offline: the background send fails and nothing is lost.
+            runJob()
+            assertTrue(server.journalOpIds(house).isEmpty())
+            assertEquals(2, phone.pendingCount())
+            // Online later: the job is planned again and sends both changes once.
+            failing = false
+            Outbox.schedule(context)
+            Memory.queue.submit {}.get()
+            runJob()
+            assertEquals(sent.sorted(), server.journalOpIds(house).sorted())
+            assertEquals("still waiting until the list opens", 2, phone.pendingCount())
+            phone.sync()
+            assertEquals(0, phone.pendingCount())
+            assertEquals(server.groceryItems(house), phone.items())
+        } finally {
+            Outbox.send = realSend
+            jobs.cancel(Outbox.JOB)
+            prefs.edit().remove("uid").commit()
+        }
+    }
+
     @Test fun fixedSeedRandomRunsSurviveBadConnectionsAndSeveralPhones() {
         val pool = Executors.newFixedThreadPool(3)
         try {
@@ -128,77 +206,84 @@ class BadConnectionsTest {
 
     private fun randomRun(seed: Long, pool: ExecutorService) {
         val random = Random(seed)
-        val server = PretendServer(random)
+        // The server's slow answers must not change what the phones choose next.
+        val server = PretendServer(Random(seed * 31 + 17))
         val created = Collections.synchronizedSet(mutableSetOf<String>())
         val house = "list-$seed"
         val phones = Array(3) { i ->
-            PretendPhone("phone-${i + 1}", file("seed-$seed-${i + 1}"), context, server, house, created)
+            PretendPhone("phone-${i + 1}-$seed", file("seed-$seed-${i + 1}"), context, server, house, created)
         }
-        var item = 1
-        val steps = 10 + random.nextInt(6)
-        repeat(steps) { step ->
-            if (random.nextInt(4) == 0) {
-                val phone = phones[random.nextInt(3)]
-                phone.online = !phone.online
-            }
-            val writers = if (random.nextInt(4) == 0) (0..2).toList() else {
-                (0..2).filter { random.nextBoolean() }.ifEmpty { listOf(random.nextInt(3)) }
-            }
-            val plans = writers.map { index ->
-                val phone = phones[index]
-                val op = planAction(random, phone) { "item-${item++}" }
-                val fault = when (random.nextInt(100)) {
-                    in 0..54 -> Fault.NORMAL
-                    in 55..64 -> Fault.SLOW
-                    in 65..73 -> Fault.DROP_REQUEST
-                    in 74..82 -> Fault.DROP_ANSWER
-                    in 83..91 -> Fault.REPEAT
-                    else -> Fault.DROP_LIVE
+        try {
+            var item = 1
+            val steps = 10 + random.nextInt(6)
+            repeat(steps) { step ->
+                if (random.nextInt(4) == 0) {
+                    val phone = phones[random.nextInt(3)]
+                    phone.online = !phone.online
                 }
-                val kill = phone.online && random.nextInt(18) == 0
-                Triple(index, op, Triple(fault, kill, phone.online))
-            }
-            val gate = CountDownLatch(1)
-            val jobs = plans.map { (index, op, settings) ->
-                pool.submit {
-                    gate.await()
+                val writers = if (random.nextInt(4) == 0) (0..2).toList() else {
+                    (0..2).filter { random.nextBoolean() }.ifEmpty { listOf(random.nextInt(3)) }
+                }
+                val plans = writers.map { index ->
                     val phone = phones[index]
-                    phone.writeOp(op)
-                    phone.fault = settings.first
-                    phone.killOnSend = settings.second
+                    val op = planAction(random, phone) { "item-${item++}" }
+                    val fault = when (random.nextInt(100)) {
+                        in 0..54 -> Fault.NORMAL
+                        in 55..64 -> Fault.SLOW
+                        in 65..73 -> Fault.DROP_REQUEST
+                        in 74..82 -> Fault.DROP_ANSWER
+                        in 83..91 -> Fault.REPEAT
+                        else -> Fault.DROP_LIVE
+                    }
+                    val kill = phone.online && random.nextInt(18) == 0
+                    Triple(index, op, Triple(fault, kill, phone.online))
+                }
+                val gate = CountDownLatch(1)
+                val jobs = plans.map { (index, op, settings) ->
+                    pool.submit {
+                        gate.await()
+                        val phone = phones[index]
+                        phone.writeOp(op)
+                        phone.fault = settings.first
+                        phone.killOnSend = settings.second
+                        try {
+                            phone.sync()
+                        } catch (_: IOException) {
+                            // Offline or dropped. The pending row stays on this phone.
+                        } catch (_: Killed) {
+                            phones[index] = PretendPhone(phone.name, phone.file, context, server, house, created)
+                        } catch (e: Throwable) {
+                            throw e
+                        }
+                    }
+                }
+                gate.countDown()
+                jobs.forEach {
                     try {
-                        phone.sync()
-                    } catch (_: IOException) {
-                        // Offline or dropped. The pending row stays on this phone.
-                    } catch (_: Killed) {
-                        phones[index] = PretendPhone(phone.name, phone.file, context, server, house, created)
-                    } catch (e: Throwable) {
-                        throw e
+                        it.get()
+                    } catch (e: ExecutionException) {
+                        throw e.cause ?: e
                     }
                 }
             }
-            gate.countDown()
-            jobs.forEach {
-                try {
-                    it.get()
-                } catch (e: ExecutionException) {
-                    throw e.cause ?: e
-                }
+            phones.forEach {
+                it.online = true
+                it.fault = Fault.NORMAL
+                it.killOnSend = false
             }
+            settle(phones, server, house, created)
+            verify(seed, phones, server, house, created)
+        } catch (e: Throwable) {
+            throw AssertionError("${e.message}\nserver journal:\n${server.journal(house)}", e)
         }
-        phones.forEach {
-            it.online = true
-            it.fault = Fault.NORMAL
-            it.killOnSend = false
-        }
-        settle(phones, server, house, created)
-        verify(seed, phones, server, house, created)
     }
 
     private fun planAction(random: Random, phone: PretendPhone, nextName: () -> String): JSONObject {
         val items = phone.items()
         val done = items.filter(Item::done)
         val roll = random.nextInt(100)
+        val lastBuy = phone.lastBuy
+        if (lastBuy != null && roll in 89..95) return operation("undo").put("trip", lastBuy)
         if (done.isNotEmpty() && roll in 82..88) {
             return operation("buy").put("rows", JSONArray(done.map(Item::json)))
         }
@@ -278,6 +363,12 @@ private class PretendServer(private val random: Random) {
 
     fun journalOpIds(house: String): List<String> = synchronized(lock) {
         journals[house].orEmpty().map { it.op.getString("id") }
+    }
+
+    fun journal(house: String): String = synchronized(lock) {
+        JSONArray(journals[house].orEmpty().map { entry ->
+            JSONObject().put("seq", entry.seq).put("actor", entry.actor).put("payload", entry.op)
+        }).toString()
     }
 
     fun connect(phone: String): Live = synchronized(lock) {
@@ -414,11 +505,34 @@ private class PretendPhone(
     private var connection: PretendServer.Live? = null
     private var needsSync = false
     private val lock = Any()
+    /** The last purchase this phone made that it has not undone yet. */
+    @Volatile var lastBuy: String? = null
+
+    init { lastBuy = latestBuy() }
+
+    private fun latestBuy(): String? = synchronized(lock) {
+        var trip: String? = null
+        Memory(context, file).use { memory ->
+            memory.readableDatabase.rawQuery("SELECT payload FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
+                while (rows.moveToNext()) {
+                    val op = JSONObject(rows.getString(0))
+                    when (op.optString("kind")) {
+                        "buy" -> trip = op.optString("id")
+                        "undo" -> if (op.optString("trip") == trip) trip = null
+                    }
+                }
+            }
+        }
+        return trip
+    }
 
     fun write(changes: List<Change>) = writeOp(listOperation(changes))
 
     fun writeOp(op: JSONObject) = synchronized(lock) {
         check(alive) { "phone is dead" }
+        val kind = op.optString("kind")
+        if (kind == "buy") lastBuy = op.getString("id")
+        if (kind == "undo" && op.optString("trip") == lastBuy) lastBuy = null
         Memory(context, file).use { memory ->
             val db = memory.writableDatabase
             db.beginTransaction()
