@@ -132,11 +132,23 @@ jobs:
               ADB = "adb"
           PKG = "app.grocerylist.local"
 
+          TRANSIENT = ("device offline", "device not found", "no devices/emulators found", "connection reset", "protocol fault")
+
           def adb(*args, timeout=30, check=True):
-              r = subprocess.run([ADB, *args], capture_output=True, timeout=timeout)
-              if check and r.returncode != 0:
-                  raise RuntimeError("adb " + " ".join(args) + " failed: " + r.stderr.decode(errors="replace"))
-              return r
+              end = time.time() + 45
+              while True:
+                  r = subprocess.run([ADB, *args], capture_output=True, timeout=timeout)
+                  err = r.stderr.decode(errors="replace")
+                  if r.returncode != 0 and check and any(t in err.lower() for t in TRANSIENT) and time.time() < end:
+                      time.sleep(2)
+                      try:
+                          subprocess.run([ADB, "wait-for-device"], capture_output=True, timeout=15)
+                      except subprocess.TimeoutExpired:
+                          pass
+                      continue
+                  if check and r.returncode != 0:
+                      raise RuntimeError("adb " + " ".join(args) + " failed: " + err)
+                  return r
 
           def shell(*args, timeout=30, check=True):
               return adb("shell", *args, timeout=timeout, check=check)
