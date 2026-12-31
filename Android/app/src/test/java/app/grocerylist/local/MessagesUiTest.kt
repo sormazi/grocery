@@ -1,0 +1,248 @@
+package app.grocerylist.local
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Tests MessageBox, MessageMenu, and the ChatMessage Conversation composable with made-up messages. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi", sdk = [34])
+class MessagesUiTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private var controller: ActivityController<ComponentActivity>? = null
+
+    @After fun clean() {
+        controller?.pause()?.stop()?.destroy()
+        controller = null
+    }
+
+    private val zone = ZoneOffset.UTC
+    private val now = Instant.parse("2026-12-31T15:00:00Z").toEpochMilli()
+    private val yesterday = Instant.parse("2026-12-30T18:30:00Z").toEpochMilli()
+    private val todayEarly = Instant.parse("2026-12-31T14:00:00Z").toEpochMilli()
+    private val todayLater = Instant.parse("2026-12-31T14:55:00Z").toEpochMilli()
+    private val futureAhead = now + 600_000L
+
+    private fun host(content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        controller!!.get().setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = ink, background = charcoal, surface = charcoal)) {
+                Surface(Modifier.fillMaxSize(), content = content)
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    @Test fun messageBoxKeepsExactWordsEmojiAndBanners() {
+        var draft by mutableStateOf("")
+        var sent = ""
+        var cancelledReply = false
+        var editing by mutableStateOf(false)
+        var cancelledEdit = false
+        host {
+            MessageBox(
+                value = draft,
+                onValueChange = { draft = it },
+                onSend = { sent = draft; draft = "" },
+                replyingTo = if (!editing) "Grab Wine & Chips!" else null,
+                replyAuthor = "maya",
+                onCancelReply = { cancelledReply = true },
+                editing = editing,
+                onCancelEdit = { cancelledEdit = true }
+            )
+        }
+        compose.onNodeWithContentDescription("send").assertIsNotEnabled()
+        compose.onNodeWithText("replying to maya").assertIsDisplayed()
+        compose.onNodeWithText("Grab Wine & Chips!").assertIsDisplayed()
+        val exact = "Need Milk, Eggs\nand 🍷 tonight!"
+        compose.onNode(hasSetTextAction()).performTextInput(exact)
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithContentDescription("send").assertIsEnabled().performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(exact, sent)
+        compose.onNodeWithContentDescription("cancel reply").performClick()
+        assertTrue(cancelledReply)
+
+        compose.runOnIdle {
+            editing = true
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithText("editing message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("save edit").assertExists()
+        compose.onNodeWithContentDescription("cancel edit").performClick()
+        assertTrue(cancelledEdit)
+    }
+
+    @Test fun messageMenuGatesEditDeleteAndTogglesReaction() {
+        val msg = ChatMessage("m1", "Need Wine tonight!", true, "u2", 2L, todayEarly, reactions = mapOf("u1" to "👍"))
+        var reacted = "UNSET"
+        var copied = false
+        var replied = false
+        var dismissed = false
+        host {
+            MessageMenu(
+                message = msg,
+                authorName = "maya",
+                myReaction = "👍",
+                canEdit = false,
+                canDelete = true,
+                onReact = { reacted = it },
+                onReply = { replied = true },
+                onCopy = { copied = true },
+                onEdit = {},
+                onDelete = {},
+                onDismiss = { dismissed = true }
+            )
+        }
+        compose.onNodeWithText("> edit").assertDoesNotExist()
+        compose.onNodeWithText("> delete").assertIsDisplayed()
+        compose.onNodeWithText("> reply").assertIsDisplayed()
+        compose.onNodeWithText("> copy").assertIsDisplayed()
+        compose.onNodeWithContentDescription("remove reaction 👍").assertIsSelected().performClick()
+        assertEquals("", reacted)
+        assertTrue(dismissed)
+        assertFalse(copied || replied)
+    }
+
+    @Test fun messageMenuShowsEditWhenAllowed() {
+        val msg = ChatMessage("m2", "On my way!", true, "u1", 3L, todayLater)
+        var edited = false
+        host {
+            MessageMenu(
+                message = msg,
+                authorName = "you",
+                myReaction = null,
+                canEdit = true,
+                canDelete = true,
+                onReact = {},
+                onReply = {},
+                onCopy = {},
+                onEdit = { edited = true },
+                onDelete = {},
+                onDismiss = {}
+            )
+        }
+        compose.onNodeWithText("> edit").performClick()
+        assertTrue(edited)
+    }
+
+    @Test fun conversationShowsDaysStatesQuotesReactionsUnreadAndUndoDelete() {
+        val messages = listOf(
+            ChatMessage("m1", "Grab Milk and Eggs", true, "u2", 1L, yesterday),
+            ChatMessage("m2", "I'll get the Wine!", true, "u1", 2L, todayEarly, re = "missing", edited = true, reactions = mapOf("u1" to "👍", "u2" to "👍")),
+            ChatMessage("m3", "See you at 8!", true, "u2", 3L, todayLater, re = "m2"),
+            ChatMessage("m4", "Almost there", true, "u1", null, futureAhead)
+        )
+        val linked = mapOf("m2" to Message("m2", marked("i'll get the wine!", listOf("wine"), false), null, false, bought = false, listed = listOf("wine")))
+        var undone = false
+        var repliedTo: ChatMessage? = null
+        var toggledReaction: Pair<String, String>? = null
+        host {
+            val state = rememberLazyListState()
+            Conversation(
+                messages = messages,
+                linked = linked,
+                me = "u1",
+                by = { id -> if (id == "u2") Adder("M", "maya") else null },
+                seenId = "m2",
+                firstUnread = "m3",
+                unread = 1,
+                deleted = ChatMessage("d1", "oops", true, "u1", null, todayLater),
+                state = state,
+                onOpen = {},
+                onReply = { repliedTo = it },
+                onReact = { m, e -> toggledReaction = m.id to e },
+                onCopy = {},
+                onEdit = {},
+                onDelete = {},
+                onUndoDelete = { undone = true },
+                onWord = { _, _ -> },
+                canEdit = { it.by == "u1" },
+                canDelete = { true },
+                now = now,
+                zone = zone
+            )
+        }
+        compose.onNodeWithText("yesterday").assertExists()
+        compose.onNodeWithText("today").assertExists()
+        compose.onNodeWithText("new message").assertExists()
+        // Missing quote AND undo-delete bar both show "message deleted" (never "erased" / "deleted for everyone")
+        compose.onAllNodesWithText(MESSAGE_DELETED, useUnmergedTree = true).assertCountEquals(2)
+        // Delivery states are explicit text (never color alone)
+        assertEquals("not sent", deliveryLabel(messages[3], "m2"))
+        assertEquals("✓✓ seen", deliveryLabel(messages[1], "m2"))
+        assertEquals("✓ sent", deliveryLabel(messages[1], null))
+        // Future clock (> 2 min ahead) omits time
+        assertNull(formatBubbleTime(messages[3], now))
+        assertNotNull(formatBubbleTime(messages[2], now))
+        // Typed capitals preserved even with linked product highlight (appears in bubble + reply quote)
+        compose.onAllNodesWithText("I'll get the Wine!", substring = true).assertCountEquals(2)
+        // Missing quote TalkBack text has no stray colon/space
+        compose.onNode(hasContentDescription("replying to message deleted", substring = true)).assertExists()
+        // Reaction pill toggle removes own reaction
+        compose.onNodeWithContentDescription("👍 2, your reaction, tap to remove").assertIsSelected().performClick()
+        assertEquals("m2" to "", toggledReaction)
+        // Undo delete bar triggers callback
+        compose.onNodeWithText("undo").performClick()
+        assertTrue(undone)
+        // TalkBack reply custom action works on bubble
+        val node = compose.onNode(hasContentDescription("See you at 8!", substring = true))
+        val replyAction = node.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "reply" }
+        assertTrue(replyAction.action())
+        assertEquals("m3", repliedTo?.id)
+        // Day formatting check
+        assertEquals("today", formatDay(LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 31)))
+        assertEquals("yesterday", formatDay(LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)))
+        assertEquals("dec 28", formatDay(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 31)))
+        assertEquals("dec 30, 2025", formatDay(LocalDate.of(2025, 12, 30), LocalDate.of(2026, 12, 31)))
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    fun messageBoxFitsSmallScreenAtLargeText() {
+        host {
+            Box(Modifier.fillMaxSize()) {
+                MessageBox(
+                    value = "Milk\nEggs",
+                    onValueChange = {},
+                    onSend = {},
+                    replyingTo = "Can you grab wine tonight?",
+                    replyAuthor = "maya",
+                    onCancelReply = {}
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("send").assertIsDisplayed()
+        compose.onNodeWithContentDescription("cancel reply").assertIsDisplayed()
+    }
+}
