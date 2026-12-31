@@ -381,5 +381,3 @@ jobs:
           path: nightly-out/
           if-no-files-found: warn
           retention-days: 7
-
-# red run proof

@@ -1283,5 +1283,3 @@ class GroceryActivity : ComponentActivity() {
         catch (_: ActivityNotFoundException) { status = "change this in android settings." }
     }
 }
-
-private val nightlyBrokenBuild: Int = "broken on purpose"
