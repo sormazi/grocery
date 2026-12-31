@@ -217,7 +217,7 @@ class ConversationTest {
         screen.onNodeWithContentDescription("maya: only if there's chips", substring = true).performSemanticsAction(SemanticsActions.OnClick)
         settle()
         screen.onNodeWithText("save").assertDoesNotExist()
-        screen.onNodeWithText("> put on the list: chips").performClick()
+        screen.onNodeWithText("put on the list: chips").performClick()
         until { !app.inventoryBusy && app.items.any { it.name == "chips" } }
         settle()
         screen.onNodeWithContentDescription("maya: only if there's chips", substring = true)
@@ -296,7 +296,7 @@ class ConversationTest {
         // It may be no product at all, so the message asks first.
         tap(line, "zorblax")
         assertEquals(listOf("red wine"), onPaper)
-        screen.onNodeWithText("> put on the list: zorblax").performClick()
+        screen.onNodeWithText("put on the list: zorblax").performClick()
         until { !app.inventoryBusy && onPaper.size == 2 }
         settle()
         assertEquals(setOf("red wine", "zorblax"), onPaper.toSet())
@@ -317,7 +317,7 @@ class ConversationTest {
         screen.onAllNodesWithText("message").assertCountEquals(1)
         assertEquals(setOf("red wine", "zorblax"), Memory(app, shared).use { it.readableDatabase.listItems() }.map { it.name }.filter { it.length < 12 && "?" !in it }.toSet())
         tap(line, "last")
-        screen.onNodeWithText("> delete").assertIsDisplayed()
+        screen.onNodeWithText("delete").assertIsDisplayed()
     }
 
     @Test fun aRenamedThingIsNotPutOnTwice() {
@@ -452,7 +452,7 @@ class ConversationTest {
         fun openEdit(text: String) {
             screen.onNodeWithContentDescription(text, substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
             settle()
-            screen.onNodeWithText("> edit").performClick()
+            screen.onNodeWithText("edit").performClick()
             settle()
         }
 
@@ -523,7 +523,7 @@ class ConversationTest {
         // Menu > reply on Maya's message
         screen.onNodeWithContentDescription("maya: classic you", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
-        screen.onNodeWithText("> reply").performClick()
+        screen.onNodeWithText("reply").performClick()
         settle()
         screen.onNodeWithText("replying to maya").assertIsDisplayed()
         box.performTextInput("got it")
@@ -554,7 +554,7 @@ class ConversationTest {
         // Reply survives rotation
         screen.onNodeWithContentDescription("maya: classic you", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
-        screen.onNodeWithText("> reply").performClick()
+        screen.onNodeWithText("reply").performClick()
         settle()
         box.performTextInput("draft reply")
         settle()
@@ -569,7 +569,7 @@ class ConversationTest {
         // Edit survives rotation
         screen.onNodeWithContentDescription("you: chicken is needed", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
-        screen.onNodeWithText("> edit").performClick()
+        screen.onNodeWithText("edit").performClick()
         settle()
         screen.onNode(hasSetTextAction()).performTextClearance()
         screen.onNode(hasSetTextAction()).performTextInput("roasted chicken")

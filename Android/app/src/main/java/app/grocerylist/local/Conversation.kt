@@ -1,5 +1,6 @@
 package app.grocerylist.local
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -34,11 +36,12 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,17 +54,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -74,6 +80,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -85,6 +93,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import java.text.BreakIterator
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -101,6 +112,8 @@ import kotlinx.coroutines.launch
 /** Shows talk in a shared list as a conversation. Off until Avi has tried it; a test can turn it on. */
 internal var conversations = BuildConfig.CONVERSATION
 
+private const val PAPER_INLINE = "paper_icon"
+
 /** One message. [by] is who said it, or null for your own. */
 internal class Message(val id: String, val text: AnnotatedString, val by: Adder?, val seen: Boolean, val bought: Boolean = false, val listed: List<String> = emptyList())
 
@@ -116,7 +129,7 @@ internal fun ChatList.messages(items: List<Item>, by: (String) -> Adder?, seen: 
     }
 }
 
-/** [text] with every one of [names] in it marked. Color is never the only sign: there is a line under it and a tick. */
+/** [text] with every one of [names] in it marked. Color is never the only sign: there is a line under it and a paper icon. */
 internal fun marked(text: String, names: List<String>, bought: Boolean): AnnotatedString = buildAnnotatedString {
     val found = names.mapNotNull { name -> wordIn(text, name)?.let { it to name } }.distinctBy { it.first }.sortedBy { it.first.first }
     if (found.isEmpty() && bought) return@buildAnnotatedString withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(text) }
@@ -128,17 +141,19 @@ internal fun marked(text: String, names: List<String>, bought: Boolean): Annotat
         withStyle(SpanStyle(notice, fontWeight = FontWeight.Bold, textDecoration = if (bought) TextDecoration.LineThrough else TextDecoration.Underline)) {
             append(text.substring(word))
         }
-        // "salsa? ✓" reads better than "salsa ✓?".
+        // "salsa? <paper>" reads better than "salsa <paper>?".
         from = (word.last + 1..text.length).first { it == text.length || text[it] !in "?!.," }
         append(text.substring(word.last + 1, from))
-        withStyle(SpanStyle(notice)) { append("\u00A0✓") }
-        // What was bought is not on the list any more, so there is nothing to take off.
+        if (!bought) {
+            append("\u00A0")
+            appendInlineContent(PAPER_INLINE, "✓")
+        }
         if (!bought) addStringAnnotation(ON_LIST, name, start, length)
     }
     append(text.substring(from))
 }
 
-private const val ON_LIST = "on the list"
+private const val ON_LIST = "on_list"
 internal const val MESSAGE_DELETED = "message deleted"
 
 /** A word of a message that someone tapped. [on] when it is on the list, [known] when it is a product we know. */
@@ -148,13 +163,12 @@ private val word = Regex("[\\p{L}\\p{N}\\p{M}'’%-]+")
 
 /**
  * What a tap at [at] in a message is about, or null when it is no thing to buy: then the message opens, where everything can
- * still be put on the list. So a tap on "how" while reading doesn't put it on everyone's paper.
+ * still be put on the list.
  */
 internal fun wordAt(message: AnnotatedString, at: Int): Word? {
     message.getStringAnnotations(ON_LIST, at, at + 1).firstOrNull()?.let { return Word(it.item, true) }
     val text = message.text
     if (text.isEmpty() || at !in text.indices) return null
-    // A product doesn't go past a comma.
     val from = text.lastIndexOfAny(charArrayOf(',', '.', '?', '!', ';', '\n'), at).let { if (it == at) return null else it + 1 }
     val to = text.indexOfAny(charArrayOf(',', '.', '?', '!', ';', '\n'), at).let { if (it < 0) text.length else it }
     val words = word.findAll(text.substring(from, to)).toList()
@@ -170,6 +184,29 @@ private fun wordIn(text: String, name: String): IntRange? = name.trim().takeIf {
     Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(it) + "(?:e?s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).find(text)?.range
 }
 
+/** True when [text] is 1 to 3 emoji clusters and nothing else. Rendered large with no bubble. */
+internal fun isOnlyEmoji(text: String): Boolean {
+    val clean = text.trim()
+    if (clean.isEmpty()) return false
+    val iter = BreakIterator.getCharacterInstance().apply { setText(clean) }
+    var count = 0
+    var start = iter.first()
+    var end = iter.next()
+    while (end != BreakIterator.DONE) {
+        val cluster = clean.substring(start, end)
+        if (cluster.isBlank()) return false
+        val hasEmoji = cluster.codePoints().anyMatch { cp ->
+            cp in 0x1F300..0x1FAFF || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp in 0x1F000..0x1F2FF
+        }
+        if (!hasEmoji) return false
+        count++
+        if (count > 3) return false
+        start = end
+        end = iter.next()
+    }
+    return count in 1..3
+}
+
 /** Day heading text for a conversation divider. */
 internal fun formatDay(day: LocalDate, today: LocalDate): String = when (day) {
     today -> "today"
@@ -180,11 +217,11 @@ internal fun formatDay(day: LocalDate, today: LocalDate): String = when (day) {
     }
 }
 
-/** Time shown under a bubble, or null if the sender's clock is ahead of this phone's. */
+/** Time shown in a bubble, or null if the sender's clock is ahead of this phone's. */
 internal fun formatBubbleTime(message: ChatMessage, now: Long): String? =
     message.shownTime(now)?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)).lowercase() }
 
-/** True when a message should display its time / delivery-state line below the bubble. */
+/** True when a message should display its time / delivery-state indicator. */
 internal fun shouldShowMeta(
     message: ChatMessage,
     newer: ChatMessage?,
@@ -202,17 +239,67 @@ internal fun shouldShowMeta(
     return mine && myState != newerState
 }
 
-/** Text delivery label on your own messages. Never encoded in color alone. */
+/** TalkBack delivery label on your own messages. Visually drawn as icons (sent/seen/waiting). */
 internal fun deliveryLabel(message: ChatMessage, seenSeq: Long?): String = when {
     message.seq == null -> "waiting to send"
-    seenSeq != null && message.seq <= seenSeq -> "✓✓ seen"
-    else -> "✓ sent"
+    seenSeq != null && message.seq <= seenSeq -> "seen"
+    else -> "sent"
+}
+
+/** Delivery icon for own messages: scales with text size (sp). */
+@Composable
+private fun DeliveryIcon(state: String) {
+    when (state) {
+        "waiting to send" -> WaitingIcon(size = 12.sp)
+        "seen" -> TickSeenIcon(height = 12.sp)
+        else -> TickSentIcon(size = 12.sp)
+    }
+}
+
+/**
+ * Shared undo bar for every conversation undo (deleted message OR "undo add").
+ * 48 dp high, radius 24, #1C1C1C, 12 dp above the message box.
+ */
+@Composable
+internal fun ConversationUndoBar(
+    message: String,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp)
+            .heightIn(min = 48.dp)
+            .background(Color(0xFF1C1C1C), RoundedCornerShape(24.dp))
+            .padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            message,
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            color = ink,
+            fontFamily = mono,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            Modifier.heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(role = Role.Button, onClick = onUndo)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            UndoIcon(size = 18.dp, color = notice)
+            Text("undo", color = notice, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 /**
  * Full conversation view backed by [ChatMessage] (RFC 005) joined with optional [linked] product metadata
  * from `app.chat.messages(...)` (taking only `listed` and `bought`, so typed capitals stay via [marked]).
- * Takes plain values and callbacks so it can be tested independently and wired straight to `app.talk`.
  */
 @Composable
 internal fun Conversation(
@@ -225,7 +312,7 @@ internal fun Conversation(
     unread: Int,
     deleted: ChatMessage?,
     state: LazyListState,
-    onOpen: (ChatMessage) -> Unit,
+    onOpen: (ChatMessage, Rect?) -> Unit,
     onReply: (ChatMessage) -> Unit,
     onReact: (ChatMessage, String) -> Unit,
     onCopy: (ChatMessage) -> Unit,
@@ -238,9 +325,9 @@ internal fun Conversation(
     modifier: Modifier = Modifier,
     clock: () -> Long = System::currentTimeMillis,
     zone: ZoneId = ZoneId.systemDefault(),
+    showInlineUndo: Boolean = true,
     place: @Composable (String) -> Int? = { null }
 ) {
-    // Messages arrive oldest first; reverseLayout expects newest first at index 0.
     // Re-read the clock whenever messages change OR the screen resumes (so "today" updates after a night in the background).
     var resumeCount by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -265,7 +352,6 @@ internal fun Conversation(
     val scope = rememberCoroutineScope()
     val scrolledUp by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 80 } }
 
-    // Highlighted message after tapping a reply quote.
     var highlightedId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(highlightedId) {
         val target = highlightedId ?: return@LaunchedEffect
@@ -273,7 +359,6 @@ internal fun Conversation(
         if (highlightedId == target) highlightedId = null
     }
 
-    // Track unread messages genuinely below the current viewport or arriving while scrolled up.
     val knownIds = remember { messages.mapTo(HashSet(), ChatMessage::id) }
     var liveUnread by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(messages, scrolledUp, me) {
@@ -328,6 +413,7 @@ internal fun Conversation(
                     val newerDay = newerIdx?.let(dayList::get)
                     val newerMsg = newerIdx?.let(messages::get)
                     val newerUnread = newerMsg != null && firstUnread != null && newerMsg.id == firstUnread
+                    val isLastInRun = newerMsg == null || newerMsg.by != message.by || newerDay != day || newerUnread
                     val mine = message.by != null && message.by == me
                     val myState = if (mine) deliveryLabel(message, seenSeq) else null
                     val newerState = if (mine && newerMsg != null && newerMsg.by == me) deliveryLabel(newerMsg, seenSeq) else null
@@ -365,6 +451,7 @@ internal fun Conversation(
                             mine = mine,
                             me = me,
                             starts = starts,
+                            isLastInRun = isLastInRun,
                             bought = bought,
                             listed = listed,
                             quoted = quoted,
@@ -374,7 +461,7 @@ internal fun Conversation(
                             stateText = myState,
                             canEdit = canEdit(message),
                             canDelete = canDelete(message),
-                            onOpen = { onOpen(message) },
+                            onOpen = { bounds -> onOpen(message, bounds) },
                             onReply = { onReply(message) },
                             onQuoteClick = quoteId?.let { ref ->
                                 {
@@ -396,50 +483,52 @@ internal fun Conversation(
                 }
             }
 
+            // Jump button: 44 circle #2A2A2A, down icon 22, 48 target, coral count badge 20 at top right.
             androidx.compose.animation.AnimatedVisibility(
                 visible = scrolledUp,
                 enter = fadeIn(coming()),
                 exit = fadeOut(going()),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp)
             ) {
-                val label = if (jumpUnread > 0) "↓ $jumpUnread" else "↓"
-                TextButton(
-                    onClick = { scope.launch { state.animateScrollToItem(0) } },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .background(Color(0xFF161616), RoundedCornerShape(24.dp))
-                        .border(1.dp, if (jumpUnread > 0) notice else Color(0xFF8A8A8A), RoundedCornerShape(24.dp))
-                        .padding(horizontal = 4.dp)
+                Box(
+                    Modifier.size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { scope.launch { state.animateScrollToItem(0) } }
                         .semantics {
                             contentDescription = if (jumpUnread > 0) "jump to newest, $jumpUnread unread" else "jump to newest"
-                        }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(label, color = if (jumpUnread > 0) notice else ink, style = MaterialTheme.typography.bodyMedium)
+                    Box(
+                        Modifier.size(44.dp).background(surfaceRaised, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        DownIcon(size = 22.dp, color = iconBright)
+                    }
+                    if (jumpUnread > 0) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .sizeIn(minWidth = 20.dp, minHeight = 20.dp)
+                                .background(notice, CircleShape)
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                jumpUnread.toString(),
+                                color = Color.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        Appearing(
-            deleted,
-            Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(Color(0xFF161616), RoundedCornerShape(8.dp))
-                    .border(1.dp, ink.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-                    .padding(start = 14.dp, end = 4.dp)
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    MESSAGE_DELETED,
-                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                    color = ink,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                TextButton(onClick = onUndoDelete, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("undo", color = notice)
-                }
+        if (showInlineUndo) {
+            Appearing(deleted) {
+                ConversationUndoBar(MESSAGE_DELETED, onUndoDelete)
             }
         }
     }
@@ -447,14 +536,11 @@ internal fun Conversation(
 
 @Composable
 private fun DayDivider(label: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp).semantics { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
+        contentAlignment = Alignment.Center
     ) {
-        HorizontalDivider(Modifier.weight(1f), color = ink.copy(alpha = 0.14f))
-        Text(label, color = muted, style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider(Modifier.weight(1f), color = ink.copy(alpha = 0.14f))
+        Text(label, color = iconMuted, fontSize = 12.sp, fontFamily = mono)
     }
 }
 
@@ -464,14 +550,11 @@ private fun UnreadDivider(unread: Int) {
         unread <= 1 -> "new message"
         else -> "$unread new messages"
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp).semantics { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).semantics { heading() },
+        contentAlignment = Alignment.Center
     ) {
-        HorizontalDivider(Modifier.weight(1f), color = notice.copy(alpha = 0.65f))
-        Text(label, color = notice, style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider(Modifier.weight(1f), color = notice.copy(alpha = 0.65f))
+        Text(label, color = notice, fontSize = 12.sp, fontFamily = mono)
     }
 }
 
@@ -484,6 +567,7 @@ private fun ChatBubble(
     mine: Boolean,
     me: String?,
     starts: Boolean,
+    isLastInRun: Boolean,
     bought: Boolean,
     listed: List<String>,
     quoted: Pair<String?, String>?,
@@ -493,7 +577,7 @@ private fun ChatBubble(
     stateText: String?,
     canEdit: Boolean,
     canDelete: Boolean,
-    onOpen: () -> Unit,
+    onOpen: (Rect?) -> Unit,
     onReply: () -> Unit,
     onQuoteClick: (() -> Unit)?,
     onReact: (String) -> Unit,
@@ -502,8 +586,8 @@ private fun ChatBubble(
     onDelete: () -> Unit,
     onWord: (Word) -> Unit
 ) {
-    val round = 16.dp
-    val point = 4.dp
+    val round = 18.dp
+    val point = if (isLastInRun) 4.dp else 18.dp
     val shape = RoundedCornerShape(round, round, if (mine) point else round, if (mine) round else point)
     val lines = remember { arrayOfNulls<TextLayoutResult>(1) }
     val finger = remember { arrayOfNulls<Offset>(1) }
@@ -512,8 +596,23 @@ private fun ChatBubble(
     val dragX = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { 44.dp.toPx() }
     val maxDrag = with(LocalDensity.current) { 64.dp.toPx() }
+    val firedHaptic = remember { booleanArrayOf(false) }
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val highlightAlpha by animateFloatAsState(if (highlighted) 1f else 0f, if (highlighted) coming() else going(), label = "quoteHighlight")
+    val bubbleBounds = remember { arrayOfNulls<Rect>(1) }
+
+    val density = LocalDensity.current
+    val paperSizeSp = 14.sp
+    val inlineContent = remember(paperSizeSp) {
+        mapOf(
+            PAPER_INLINE to InlineTextContent(
+                Placeholder(paperSizeSp, paperSizeSp, PlaceholderVerticalAlign.Center)
+            ) {
+                PaperListIcon(size = with(density) { paperSizeSp.toDp() }, color = notice)
+            }
+        )
+    }
 
     fun tapped(): Word? {
         val at = finger[0]?.also { finger[0] = null } ?: return null
@@ -529,6 +628,9 @@ private fun ChatBubble(
             Triple(emoji, users.size, me != null && me in users)
         }
     }
+    val emojiOnly = remember(message.text, quoted, listed, bought) {
+        quoted == null && listed.isEmpty() && !bought && isOnlyEmoji(message.text)
+    }
 
     val actions = buildList {
         add(CustomAccessibilityAction("reply") { onReply(); true })
@@ -540,181 +642,275 @@ private fun ChatBubble(
         }
     }
 
-    Column(
-        Modifier.fillMaxWidth().padding(top = if (starts) 12.dp else 4.dp),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start
-    ) {
-        // Whole row is swipeable (including empty space beside short bubbles like "ok").
-        // Reply arrow sits behind in the Box so it grows without pushing or re-wrapping the bubble.
-        Box(
-            Modifier.fillMaxWidth()
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    state = rememberDraggableState { delta ->
-                        val cur = dragX.value
-                        val step = if (cur >= threshold && delta > 0f) delta * 0.35f else delta
-                        val next = (cur + step).coerceIn(0f, maxDrag)
-                        scope.launch { dragX.snapTo(next) }
-                    },
-                    onDragStopped = {
-                        val fire = dragX.value >= threshold
-                        scope.launch {
-                            if (motionOn) dragX.animateTo(0f, gliding()) else dragX.snapTo(0f)
-                        }
-                        if (fire) onReply()
+    // Whole row (bubble + reactions + time) takes the swipe right.
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(top = if (starts) 12.dp else 3.dp, bottom = if (groupedReactions.isNotEmpty()) 20.dp else 0.dp)
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    val cur = dragX.value
+                    val step = if (cur >= threshold && delta > 0f) delta * 0.35f else delta
+                    val next = (cur + step).coerceIn(0f, maxDrag)
+                    if (next >= threshold && !firedHaptic[0]) {
+                        firedHaptic[0] = true
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    } else if (next < threshold) {
+                        firedHaptic[0] = false
                     }
-                )
-        ) {
-            Text(
-                "↩",
-                Modifier.align(Alignment.CenterStart)
-                    .padding(start = 6.dp)
-                    .graphicsLayer {
-                        val progress = (dragX.value / threshold).coerceIn(0f, 1f)
-                        alpha = progress
-                        val scale = 0.6f + 0.4f * progress
-                        scaleX = scale
-                        scaleY = scale
+                    scope.launch { dragX.snapTo(next) }
+                },
+                onDragStopped = {
+                    val fire = dragX.value >= threshold
+                    firedHaptic[0] = false
+                    scope.launch {
+                        if (motionOn) dragX.animateTo(0f, gliding()) else dragX.snapTo(0f)
                     }
-                    .clearAndSetSemantics {},
-                color = if (dragX.value >= threshold) notice else muted,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Row(
-                Modifier.fillMaxWidth()
-                    .offset { IntOffset(dragX.value.roundToInt(), 0) },
-                horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!mine) {
-                    Box(Modifier.width(TILE)) {
-                        if (starts) sender?.let { ElementTile(it.symbol, Modifier.clearAndSetSemantics {}, side = TILE) }
-                    }
-                    Spacer(Modifier.width(8.dp))
+                    if (fire) onReply()
                 }
-                Column(
-                    Modifier.weight(1f, fill = false).widthIn(max = 300.dp).heightIn(min = 48.dp)
-                        .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
-                        .then(if (highlightAlpha > 0f) Modifier.border(1.5.dp, notice.copy(alpha = highlightAlpha), shape) else Modifier)
-                        .combinedClickable(
-                            role = Role.Button,
-                            onClickLabel = "open",
-                            onLongClickLabel = "message menu",
-                            onLongClick = { finger[0] = null; onOpen() }
-                        ) { tapped()?.let(onWord) ?: onOpen() }
-                        .semantics(mergeDescendants = false) {
-                            val who = if (mine) "you" else sender?.name ?: "member"
-                            val parts = buildList {
-                                add("$who: ${message.text}")
-                                quoted?.let { (qWho, qText) -> add(if (qWho == null) "replying to $qText" else "replying to $qWho: $qText") }
-                                if (message.edited) add("edited")
-                                timeText?.let(::add)
-                                stateText?.let(::add)
-                                if (groupedReactions.isNotEmpty()) {
-                                    add("reactions: " + groupedReactions.joinToString { (e, c, m) -> "$e $c" + if (m) " you" else "" })
-                                }
+            )
+    ) {
+        // Swipe-to-reply 32 circle indicator behind the row; scales 0.6..1 and turns #E8E4EA at threshold.
+        val pastThreshold = dragX.value >= threshold
+        Box(
+            Modifier.align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+                .size(32.dp)
+                .graphicsLayer {
+                    val progress = (dragX.value / threshold).coerceIn(0f, 1f)
+                    alpha = progress
+                    val scale = 0.6f + 0.4f * progress
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(if (pastThreshold) iconBright else surfaceRaised, CircleShape)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center
+        ) {
+            ReplyIcon(size = 18.dp, color = if (pastThreshold) Color.Black else iconBright)
+        }
+
+        Row(
+            Modifier.fillMaxWidth().offset { IntOffset(dragX.value.roundToInt(), 0) },
+            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top
+        ) {
+            if (!mine) {
+                Box(Modifier.width(TILE)) {
+                    if (starts) sender?.let { ElementTile(it.symbol, Modifier.clearAndSetSemantics {}, side = TILE) }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+
+            Box(Modifier.weight(1f, fill = false)) {
+                val bubbleSemanticDesc = buildList {
+                    val who = if (mine) "you" else sender?.name ?: "member"
+                    add("$who: ${message.text}")
+                    quoted?.let { (qWho, qText) -> add(if (qWho == null) "replying to $qText" else "replying to $qWho: $qText") }
+                    if (message.edited) add("edited")
+                    timeText?.let(::add)
+                    stateText?.let(::add)
+                    if (groupedReactions.isNotEmpty()) {
+                        add("reactions: " + groupedReactions.joinToString { (e, c, m) ->
+                            buildString {
+                                append(e)
+                                if (c >= 2) append(" $c")
+                                if (m) append(" your reaction")
                             }
-                            contentDescription = parts.joinToString(", ")
-                            if (bought) stateDescription = "bought"
-                            else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
-                            customActions = actions
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    if (quoted != null) {
-                        val (qAuthor, qText) = quoted
-                        val missing = qAuthor == null
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                                .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
-                                .then(
-                                    if (onQuoteClick != null) Modifier.clickable(role = Role.Button, onClick = onQuoteClick)
-                                        .semantics { contentDescription = "jump to quoted message" }
-                                    else Modifier
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.width(2.dp).height(22.dp).background(if (missing) muted else notice))
-                            Column(Modifier.weight(1f)) {
-                                if (qAuthor != null) {
-                                    Text(qAuthor, color = notice, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Text(
-                                    qText.replace('\n', ' '),
-                                    color = muted,
-                                    fontStyle = if (missing) FontStyle.Italic else FontStyle.Normal,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        })
+                    }
+                }.joinToString(", ")
+
+                if (emojiOnly) {
+                    Row(
+                        Modifier.onGloballyPositioned { bubbleBounds[0] = it.boundsInRoot() }
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "open",
+                                onLongClickLabel = "message menu",
+                                onLongClick = { finger[0] = null; onOpen(bubbleBounds[0]) }
+                            ) { onOpen(bubbleBounds[0]) }
+                            .semantics(mergeDescendants = false) {
+                                contentDescription = bubbleSemanticDesc
+                                customActions = actions
                             }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(message.text, fontSize = 42.sp)
+                        if (showMeta) {
+                            BubbleMetaInline(message.edited, timeText, if (mine) stateText else null)
                         }
                     }
-                    Text(
-                        display,
-                        Modifier.onSizeChanged { tall[0] = it.height }
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()?.let {
-                                        if (it.changedToDown()) finger[0] = it.position
+                } else {
+                    Column(
+                        Modifier.widthIn(max = 300.dp).heightIn(min = 40.dp)
+                            .onGloballyPositioned { bubbleBounds[0] = it.boundsInRoot() }
+                            .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
+                            .then(if (highlightAlpha > 0f) Modifier.border(1.5.dp, notice.copy(alpha = highlightAlpha), shape) else Modifier)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "open",
+                                onLongClickLabel = "message menu",
+                                onLongClick = { finger[0] = null; onOpen(bubbleBounds[0]) }
+                            ) { tapped()?.let(onWord) ?: onOpen(bubbleBounds[0]) }
+                            .semantics(mergeDescendants = false) {
+                                contentDescription = bubbleSemanticDesc
+                                if (bought) stateDescription = "bought"
+                                else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
+                                customActions = actions
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (quoted != null) {
+                            val (qAuthor, qText) = quoted
+                            val missing = qAuthor == null
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .heightIn(min = if (onQuoteClick != null) 48.dp else 0.dp)
+                                    .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (onQuoteClick != null) Modifier.clickable(role = Role.Button, onClick = onQuoteClick)
+                                            .semantics { contentDescription = "jump to quoted message" }
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.width(3.dp).height(24.dp).background(if (missing) iconMuted else iconBright, RoundedCornerShape(2.dp)))
+                                Column(Modifier.weight(1f)) {
+                                    if (qAuthor != null) {
+                                        Text(qAuthor, color = iconBright, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(
+                                        qText.replace('\n', ' '),
+                                        color = iconMuted,
+                                        fontSize = 13.sp,
+                                        fontStyle = if (missing) FontStyle.Italic else FontStyle.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        // Text keeps its own layout so tapped() hits the exact letter.
+                        val textNode: @Composable () -> Unit = {
+                            Text(
+                                display,
+                                Modifier.onSizeChanged { tall[0] = it.height }
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()?.let {
+                                                if (it.changedToDown()) finger[0] = it.position
+                                            }
+                                        }
+                                    }
+                                    .wrapContentHeight(),
+                                inlineContent = inlineContent,
+                                onTextLayout = { lines[0] = it }
+                            )
+                        }
+
+                        if (showMeta && (timeText != null || message.edited || (mine && stateText != null))) {
+                            // Short single-line message: time sits inline at bottom right, 10 dp after text.
+                            val inlineLikely = message.text.length <= 18 && '\n' !in message.text
+                            if (inlineLikely) {
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(Modifier.weight(1f, fill = false)) { textNode() }
+                                    BubbleMetaInline(message.edited, timeText, if (mine) stateText else null)
+                                }
+                            } else {
+                                textNode()
+                                Spacer(Modifier.height(2.dp))
+                                Box(Modifier.align(Alignment.End)) {
+                                    BubbleMetaInline(message.edited, timeText, if (mine) stateText else null)
+                                }
+                            }
+                        } else {
+                            textNode()
+                        }
+                    }
+                }
+
+                // Reaction pills overlapping bottom edge by 6 dp, hanging 20 dp below, starting 10 dp from bubble LEFT edge.
+                if (groupedReactions.isNotEmpty()) {
+                    FlowRow(
+                        Modifier.align(Alignment.BottomStart)
+                            .padding(start = 10.dp)
+                            .offset(y = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        groupedReactions.forEach { (emoji, count, isMine) ->
+                            val pillHeight = with(density) { 26.sp.toDp().coerceAtLeast(26.dp) }
+                            Box(
+                                Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp)
+                                    .offset(y = -(48.dp - pillHeight) / 2f)
+                                    .clickable(role = Role.Button) { onReact(if (isMine) "" else emoji) }
+                                    .semantics {
+                                        selected = isMine
+                                        contentDescription = buildString {
+                                            append(emoji)
+                                            if (count >= 2) append(" $count")
+                                            append(if (isMine) ", your reaction, tap to remove" else ", tap to react")
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    Modifier.height(pillHeight)
+                                        .widthIn(min = 36.dp)
+                                        .background(charcoal, CircleShape)
+                                        .padding(2.dp) // 2 dp ring in screen background color
+                                        .background(if (isMine) ownReactionBg else surfaceRaised, CircleShape)
+                                        .then(
+                                            if (isMine) Modifier.border(1.dp, ownReactionEdge, CircleShape)
+                                            else Modifier
+                                        )
+                                        .padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(emoji, fontSize = 14.sp)
+                                    if (count >= 2) {
+                                        Text(
+                                            count.toString(),
+                                            color = if (isMine) iconBright else iconMuted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
-                            .heightIn(min = 24.dp).wrapContentHeight(),
-                        onTextLayout = { lines[0] = it }
-                    )
-                }
-            }
-        }
-
-        if (groupedReactions.isNotEmpty()) {
-            FlowRow(
-                Modifier.padding(top = 4.dp, start = if (mine) 0.dp else TILE + 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                groupedReactions.forEach { (emoji, count, isMine) ->
-                    Box(
-                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clickable(role = Role.Button) { onReact(if (isMine) "" else emoji) }
-                            .semantics {
-                                selected = isMine
-                                contentDescription = "$emoji $count" + if (isMine) ", your reaction, tap to remove" else ", tap to react"
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            Modifier.background(Color(0xFF161616), RoundedCornerShape(12.dp))
-                                .border(
-                                    width = if (isMine) 1.5.dp else 1.dp,
-                                    color = if (isMine) notice else Color(0xFF5A5A5A),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(emoji, fontSize = 13.sp)
-                            Text(count.toString(), color = if (isMine) notice else muted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        if (showMeta) {
-            val metaParts = listOfNotNull("edited".takeIf { message.edited }, timeText, stateText)
-            if (metaParts.isNotEmpty()) {
-                Text(
-                    metaParts.joinToString(" · "),
-                    Modifier.padding(top = 2.dp, start = if (mine) 0.dp else TILE + 8.dp).clearAndSetSemantics {},
-                    color = muted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+@Composable
+private fun BubbleMetaInline(edited: Boolean, timeText: String?, stateText: String?) {
+    Row(
+        Modifier.clearAndSetSemantics {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        val label = listOfNotNull("edited".takeIf { edited }, timeText).joinToString(" ")
+        if (label.isNotEmpty()) {
+            Text(label, color = iconMuted, fontSize = 11.sp, fontFamily = mono, maxLines = 1)
+        }
+        if (stateText != null) {
+            DeliveryIcon(stateText)
         }
     }
 }

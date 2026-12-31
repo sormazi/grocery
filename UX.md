@@ -135,8 +135,10 @@ Never apply these mechanically.
   creased (`Paper.kt`). Nothing else looks like paper. It has two moves of its own: a nudge
   when something lands on it, and unfolding.
 - Reuse: `PageHeader`, `Toggle` ([on]/[off]), `Fold` (> / v), `Note`,
-  `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`,
-  and the motion in Motion.kt. `> text` opens or does something.
+  `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`
+  (the message menu opens at the message),
+  and the motion in Motion.kt. `> text` opens or does something (not in the
+  message menu and message box, where icons take over).
 - One back button per page, top right, the same as the phone's own back.
 - Rare or risky options sit behind a `Fold` or a settings row.
 - Check every screen at 320 dp wide with 1.5x text.

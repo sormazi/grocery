@@ -17,7 +17,7 @@ In a shared list used as a chat, "Ok, see you at 8" arrives as "ok" and "see you
 | Hold someone else's | **reply**, **copy**. The list's owner also gets **delete** |
 | After delete | "message deleted" with **undo** |
 | Not sent yet | "waiting to send" |
-| Sent, seen | one tick and two overlapping ticks, read out as "sent" and "seen" |
+| Sent, seen | One tick, two crossing ticks. Read out as "sent" and "seen" |
 | Notification | "maya: see you at 8". For an item, as today: "maya added milk" |
 
 `UX.md` rules used: undo instead of a confirmation, plain words, no extra steps. A2 designs the screen and names the rest.
