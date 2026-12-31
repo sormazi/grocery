@@ -45,13 +45,15 @@ Changing one takes an accepted RFC in `docs/rfcs/` first. Why each exists: `docs
 - No item, list or member name and no location in logs, crash reports, analytics, test output or commits.
 
 ## Commands
-Run Android tests with no Supabase settings: some fail when those are set. JDK 17 and the Android SDK are needed.
+Run Android tests with no Supabase settings: some fail when those are set. JDK 17 and the Android SDK are needed, and a newer JDK fails.
+
+Before a review, push and let GitHub run everything: the `android` and `server` checks. On a computer that other agents use, run only what you need, and read "Several agents on one Mac" in `docs/PLAYBOOK.md` first.
 
 ```bash
 set -o pipefail   # without it, a pipe to tail reports success when the tests failed
 cd Android
 ./gradlew testDebugUnitTest --tests '*HouseTest*' --console=plain -q 2>&1 | tail -n 80   # while working
-./gradlew testDebugUnitTest checkTour assembleDebug --console=plain -q 2>&1 | tail -n 80 # before review
+./gradlew testDebugUnitTest checkTour assembleDebug --console=plain -q 2>&1 | tail -n 80 # everything, only on a computer of your own
 cd ..
 node --test relay/*.test.mjs stores/*.test.mjs invites/*.test.mjs supabase/tests/*.test.mjs
 node --test supabase/tests/*.cjs sharing/sharing.test.cjs   # needs @electric-sql/pglite
