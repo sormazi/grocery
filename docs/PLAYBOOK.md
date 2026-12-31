@@ -25,7 +25,7 @@ Never switch branches inside another agent's worktree. Never share a `build/` fo
 | **Ready** | Owner, scope, acceptance criteria and dependencies are filled in. Nobody starts before this |
 | **In progress** | The owner opens a draft pull request on the first day |
 | **CI** | All checks green on the newest commit |
-| **Cross-agent review** | A reviewer from `OWNERSHIP.md`, never the author, posts the review line. A new commit needs a new line |
+| **Cross-agent review** | A reviewer from `OWNERSHIP.md`, never the author, posts the review line. The reviewer reads the ticket, the whole diff and the changed tests; reads the full test run on GitHub, and runs the tests that matter for the change; and tries to break the change. A new commit needs a new line |
 | **Avi phone check** | For anything a person can see or feel: an installable app and at most five steps to try |
 | **Merge** | Avi says so for that pull request. Squash, then delete the branch and worktree |
 

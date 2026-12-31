@@ -57,7 +57,7 @@ node --test relay/*.test.mjs stores/*.test.mjs invites/*.test.mjs supabase/tests
 node --test supabase/tests/*.cjs sharing/sharing.test.cjs   # needs @electric-sql/pglite
 ```
 
-A green check on a pull request does not mean the Android tests ran, until the CI in RFC 001 exists. Say what you ran, on which commit, and what you could not test.
+The `android` and `server` checks run the Android and server tests on pull requests now. Say what you ran, on which commit, and what you could not test.
 
 ## Working together
 - One ticket, one branch, one worktree, one owner. Branch from the latest `main` as `<owner>/<ticket>-<slug>`, for example `a2/G-212-live-shopping`.

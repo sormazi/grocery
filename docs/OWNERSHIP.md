@@ -1,6 +1,6 @@
 # Ownership
 
-Four roles. The owner writes the code in their area and answers for it. Everyone else asks.
+Six roles. The owner writes the code in their area and answers for it. Everyone else asks.
 
 | Role | Who | Owns the outcome |
 |---|---|---|
@@ -9,6 +9,8 @@ Four roles. The owner writes the code in their area and answers for it. Everyone
 | **A2 Product** | Agent 2 | What people see and do, on Android and in the browser |
 | **A3 Platform** | Agent 3 | CI, environments, servers, releases, Play, cost and abuse limits |
 | **A4 Quality, then iOS** | Agent 4 | Independent proof that it works, old apps included. Later the iPhone app |
+| **A5 Review** | Agent 5 | First review and a full test run of every pull request it did not write |
+| **A6 Builds and screens** | Agent 6 | Test apps, and screen checks against UX.md and approved drawings |
 
 ## By path
 Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
@@ -34,6 +36,11 @@ Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
 | `UX.md` | **Avi** | |
 | `AGENTS.md`, `*/CLAUDE.md`, `docs/adrs/`, `docs/rfcs/` | **A1** | Avi |
 | `.github/`, `docs/PLAYBOOK.md`, release notes | A3 | A1 |
+| `tools/` | A6 | A5 |
+| `Flags.kt`, `invites/flags.json` | A3 | A1 |
+
+## Who reviews first
+A5 reviews every pull request first, and A6 reviews A5's. A6 also checks the screens of anything a person sees. Where the table by path says A4 as reviewer, A5 does it now. A1 reviews only what is listed under "A1 must review".
 
 ## A1 must review
 A1 replies within one working session. No reply means escalate to Avi, never merge anyway.
