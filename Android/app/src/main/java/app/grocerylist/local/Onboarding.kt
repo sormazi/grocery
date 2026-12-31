@@ -165,8 +165,10 @@ internal fun BoxScope.OnboardingOverlay(
             val shade = Color.Black.copy(alpha = .77f)
             if (target == null || target.width <= 0f || target.height <= 0f) drawRect(shade)
             else {
-                val left = target.left.coerceIn(0f, size.width)
-                val right = target.right.coerceIn(left, size.width)
+                // What fills the row has words right at its edge, so its frame goes around them. A control has room of its own.
+                val side = if (target.width > 200.dp.toPx()) 8.dp.toPx() else 0f
+                val left = (target.left - side).coerceIn(0f, size.width)
+                val right = (target.right + side).coerceIn(left, size.width)
                 val top = target.top.coerceIn(0f, size.height)
                 val bottom = target.bottom.coerceIn(top, size.height)
                 drawRect(shade, size = Size(size.width, top))
