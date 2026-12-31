@@ -1,0 +1,979 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 8.9.1" type="baseline" client="gradle" dependencies="false" name="AGP (8.9.1)" variant="all" version="8.9.1">
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        prefs(context).edit().remove(&quot;start&quot;).remove(&quot;locked&quot;).commit()"
+        errorLine2="                                                               ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="111"
+            column="64"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        prefs(context).edit().clear().putString(&quot;device&quot;, device).commit()"
+        errorLine2="                                                                  ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="135"
+            column="67"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().putLong(&quot;checked&quot;, System.currentTimeMillis()).remove(&quot;problem&quot;).commit()"
+        errorLine2="                                                                                          ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="158"
+            column="91"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        prefs.edit().putString(&quot;saved&quot;, print).putLong(&quot;last&quot;, at).putLong(&quot;checked&quot;, at).putInt(&quot;replaced&quot;, content.replace).remove(&quot;problem&quot;).commit()"
+        errorLine2="                                                                                                                                                ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="174"
+            column="145"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        prefs(context).edit().putLong(&quot;opened&quot;, System.currentTimeMillis()).commit()"
+        errorLine2="                                                                            ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="189"
+            column="77"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="                .putString(&quot;problem&quot;, (error as? AccountError)?.display ?: (error as? BackupError)?.display ?: &quot;couldn&apos;t save online&quot;).commit()"
+        errorLine2="                                                                                                                                       ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="207"
+            column="136"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().putBoolean(&quot;older&quot;, newest != null).run { if (locked) putString(&quot;locked&quot;, newest!!.id) else remove(&quot;locked&quot;) }.commit()"
+        errorLine2="                                                                                                                                        ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="348"
+            column="137"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        editor.putString(&quot;house&quot;,shared).putString(&quot;file&quot;,next?.let { listFile(it,uid) }).commit()"
+        errorLine2="                                                                                          ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="321"
+            column="91"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="    prefs.edit().putString(&quot;house&quot;, id).putString(&quot;file&quot;, &quot;shared-$uid-$id.db&quot;).commit()"
+        errorLine2="                                                                                ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="34"
+            column="81"/>
+    </issue>
+
+    <issue
+        id="InlinedApi"
+        message="Field requires API level 33 (current min is 29): `android.Manifest.permission#POST_NOTIFICATIONS`"
+        errorLine1="                Permission.Notifications -> listOf(POST_NOTIFICATIONS)"
+        errorLine2="                                                   ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="223"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="InlinedApi"
+        message="Field requires API level 33 (current min is 29): `android.Manifest.permission#POST_NOTIFICATIONS`"
+        errorLine1="        notificationPermission.launch(POST_NOTIFICATIONS)"
+        errorLine2="                                      ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="1240"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="CredentialManagerMisuse"
+        message="Call to `CredentialManager.getCredential` without use of `NoCredentialException`"
+        errorLine1="        CredentialManager.create(app).getCredentialAsync("
+        errorLine2="        ^">
+        <location
+            file="src/main/java/app/grocerylist/local/GmailSignIn.kt"
+            line="26"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="internal fun OutlineButton(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) ="
+        errorLine2="                                                                  ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/ListUi.kt"
+            line="443"
+            column="67"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="internal fun NoticeButton(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) ="
+        errorLine2="                                                                 ~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/ListUi.kt"
+            line="447"
+            column="66"/>
+    </issue>
+
+    <issue
+        id="MutableCollectionMutableState"
+        message="Creating a MutableState object with a mutable collection type"
+        errorLine1="    var lessons by rememberSaveable { mutableStateOf(ArrayList(lessonsDue(shownBefore))) }"
+        errorLine2="                                      ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryScreen.kt"
+            line="89"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 29. Merge all the resources in this folder into `mipmap-anydpi`.">
+        <location
+            file="src/main/res/mipmap-anydpi-v26"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    internal var openListSignal by mutableStateOf(0)"
+        errorLine2="                                   ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="119"
+            column="36"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    internal var mutedStores by mutableStateOf(0)"
+        errorLine2="                                ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="386"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putLong(&quot;lastBackup&quot;, it).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/BackupScreen.kt"
+            line="149"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        getString(&quot;device&quot;, null) ?: UUID.randomUUID().toString().also { edit().putString(&quot;device&quot;, it).commit() }"
+        errorLine2="                                                                         ~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="86"
+            column="74"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val edit = prefs(context).edit().putString(&quot;on&quot;, user).remove(&quot;saved&quot;).remove(&quot;last&quot;).remove(&quot;problem&quot;).remove(&quot;paused&quot;).remove(&quot;checked&quot;).remove(&quot;start&quot;).remove(&quot;locked&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="91"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val edit = prefs(context).edit().putInt(&quot;replace&quot;, prefs(context).getInt(&quot;replace&quot;, 0) + 1)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="99"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        if (on(context) || prefs(context).contains(&quot;paused&quot;)) prefs(context).run { edit().putInt(&quot;replace&quot;, getInt(&quot;replace&quot;, 0) + 1).commit() }"
+        errorLine2="                                                                                   ~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="106"
+            column="84"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        check(prefs(context).edit().putString(&quot;paused&quot;, user).remove(&quot;on&quot;).commit())"
+        errorLine2="              ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="113"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        return prefs(context).edit().putString(&quot;on&quot;, user).remove(&quot;paused&quot;).remove(&quot;problem&quot;).commit().also { opened(context) }"
+        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="123"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        check(prefs(context).edit().putString(&quot;start&quot;, user).commit())"
+        errorLine2="              ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="130"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().clear().putString(&quot;device&quot;, device).commit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="135"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putLong(&quot;checked&quot;, System.currentTimeMillis()).remove(&quot;problem&quot;).commit()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="158"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;saved&quot;, print).putLong(&quot;last&quot;, at).putLong(&quot;checked&quot;, at).putInt(&quot;replaced&quot;, content.replace).remove(&quot;problem&quot;).commit()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="174"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().putLong(&quot;opened&quot;, System.currentTimeMillis()).commit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="189"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            if (error != null &amp;&amp; error !is IOException &amp;&amp; CloudBackup.on(applicationContext)) CloudBackup.prefs(applicationContext).edit()"
+        errorLine2="                                                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="206"
+            column="95"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    fun chooseDaily(on: Boolean) { prefs.edit().putBoolean(&quot;daily&quot;, on).apply(); daily = on }"
+        errorLine2="                                   ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="256"
+            column="36"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putBoolean(&quot;older&quot;, newest != null).run { if (locked) putString(&quot;locked&quot;, newest!!.id) else remove(&quot;locked&quot;) }.commit()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Cloud.kt"
+            line="348"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))"
+        errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="117"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Bitmap.toDrawable` instead?"
+        errorLine1="        ListHandoff.shot?.let { if (it.width == resources.displayMetrics.widthPixels) window.setBackgroundDrawable(BitmapDrawable(resources, it)) }"
+        errorLine2="                                                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="242"
+            column="116"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SQLiteDatabase.transaction` instead?"
+        errorLine1="                    db.beginTransaction()"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="443"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SQLiteDatabase.transaction` instead?"
+        errorLine1="                    db.beginTransaction()"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="564"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse(&quot;package:$packageName&quot;)))"
+        errorLine2="                                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryActivity.kt"
+            line="1244"
+            column="75"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = prefs.edit()"
+        errorLine2="                     ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryData.kt"
+            line="51"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(key, array.toString()).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryData.kt"
+            line="64"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        uiPrefs.edit().putBoolean(&quot;restoreOffer&quot;, restoreOffer).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryScreen.kt"
+            line="101"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        uiPrefs.edit().allLessonsShown().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryScreen.kt"
+            line="112"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            uiPrefs.edit().remove(&quot;restoreOffer&quot;).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryScreen.kt"
+            line="295"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                            Notice.Backup -> { backupNotice = false; uiPrefs.edit().putBoolean(&quot;dailyNoticeSeen&quot;, true).apply() }"
+        errorLine2="                                                                     ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/GroceryScreen.kt"
+            line="392"
+            column="70"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        check(prefs.edit().putString(&quot;session&quot;,Base64.encodeToString(bytes,Base64.NO_WRAP))"
+        errorLine2="              ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/HouseApi.kt"
+            line="77"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            val link = android.net.Uri.parse(code)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/HouseApi.kt"
+            line="125"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            if (link.scheme!=&quot;https&quot; || link.authority!=android.net.Uri.parse(url).authority ||"
+        errorLine2="                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/HouseApi.kt"
+            line="127"
+            column="57"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().remove(&quot;pendingInvite&quot;).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="217"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;pendingInvite&quot;,code).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="223"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;pendingInvite&quot;,code).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="293"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor=prefs.edit()"
+        errorLine2="                   ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="308"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;names&quot;,JSONObject(known).toString()).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="344"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                            prefs.edit().putString(LINK+arg,next).apply()"
+        errorLine2="                            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="433"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                        prefs.edit().putString(LINK+token,current).apply()"
+        errorLine2="                        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="442"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SQLiteDatabase.transaction` instead?"
+        errorLine1="                            db.beginTransaction()"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="503"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SQLiteDatabase.transaction` instead?"
+        errorLine1="                                    db.beginTransaction()"
+        errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Household.kt"
+            line="568"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    set(value) = getSharedPreferences(&quot;grocery_ui&quot;, 0).edit().putString(NAME, value).apply()"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/InviteScreen.kt"
+            line="34"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    set(value) = getSharedPreferences(&quot;grocery_ui&quot;, 0).edit().putString(&quot;personalName&quot;, value).apply()"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/ListContract.kt"
+            line="65"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SQLiteDatabase.transaction` instead?"
+        errorLine1="                db.beginTransaction()"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Memory.kt"
+            line="55"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        }.onSuccess { prefs.edit().putInt(key, SORTED).apply() }"
+        errorLine2="                      ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Memory.kt"
+            line="58"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="        val copy = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Motion.kt"
+            line="189"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                prefs.edit().clear().putStringSet(&quot;muted&quot;, muted).apply()"
+        errorLine2="                ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="85"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    fun mute(id: String) = prefs.edit().putStringSet(&quot;muted&quot;, muted + id).apply()"
+        errorLine2="                           ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="92"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    fun unmuteAll() = prefs.edit().remove(&quot;muted&quot;).apply()"
+        errorLine2="                      ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="93"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    fun forget() = prefs.edit().remove(&quot;spots&quot;).remove(&quot;at&quot;).remove(&quot;kinds&quot;).apply()"
+        errorLine2="                   ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="103"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                prefs.edit().putLong(&quot;tried&quot;, now()).apply()"
+        errorLine2="                ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="120"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;spots&quot;, rows.toString()).putLong(&quot;at&quot;, now()).putStringSet(&quot;kinds&quot;, kinds).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="138"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    private fun area(lat: Double, lon: Double, radius: Float, waiting: Boolean) = prefs.edit()"
+        errorLine2="                                                                                  ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="149"
+            column="83"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    private fun hush(id: String, ms: Long) = prefs.edit().putLong(&quot;quiet:$id&quot;, now() + ms).apply()"
+        errorLine2="                                             ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Nearby.kt"
+            line="209"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="internal fun Context.savePrivateLists(lists: List&lt;ListSummary>) = check(names().edit().putString(&quot;lists&quot;,"
+        errorLine2="                                                                        ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/PrivateLists.kt"
+            line="28"
+            column="73"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    prefs.edit().putString(&quot;house&quot;, id).putString(&quot;file&quot;, &quot;shared-$uid-$id.db&quot;).commit()"
+        errorLine2="    ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="34"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putStringSet(&quot;muted&quot;, if (on) now + list else now - list).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="50"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                    prefs.edit().putString(&quot;pushTo&quot;, &quot;$uid $token&quot;).putLong(&quot;pushAt&quot;, System.currentTimeMillis()).apply()"
+        errorLine2="                    ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="68"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            .setAction(Intent.ACTION_VIEW).setData(Uri.parse(LIST_LINK + list))"
+        errorLine2="                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="96"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        applicationContext.getSharedPreferences(&quot;house&quot;, 0).edit().remove(&quot;pushTo&quot;).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Push.kt"
+            line="119"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    val read = { prefs.edit().putLong(&quot;referrerRead&quot;, info.firstInstallTime).apply() }"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Referrer.kt"
+            line="16"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="    private val sound = Uri.parse("
+        errorLine2="                        ^">
+        <location
+            file="src/main/java/app/grocerylist/local/Reminders.kt"
+            line="47"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                check(prefs.edit().putString(&quot;back:${copy.id}&quot;, it).remove(&quot;backDone:${copy.id}&quot;).commit())"
+        errorLine2="                      ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/SharedCopies.kt"
+            line="97"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        check(prefs.edit().putBoolean(&quot;backDone:${copy.id}&quot;, true).commit())"
+        errorLine2="              ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/SharedCopies.kt"
+            line="104"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    private fun keep(rows: List&lt;JSONObject>) = prefs.edit().putString(&quot;outbox&quot;, JSONArray(rows).toString()).apply()"
+        errorLine2="                                               ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="122"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(&quot;asked&quot;, true).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="129"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(&quot;asked&quot;, true).putBoolean(&quot;on&quot;, true).putString(&quot;secret&quot;, secret)"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="136"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(&quot;state&quot;, state).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="147"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putLong(&quot;pastReady&quot;, ready).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="167"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="    fun dropUnsent() = prefs.edit().remove(&quot;outbox&quot;).apply()"
+        errorLine2="                       ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="195"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(&quot;on&quot;, false).putBoolean(&quot;deleting&quot;, true).remove(&quot;outbox&quot;).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="207"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(&quot;on&quot;, true).remove(&quot;deleting&quot;).putString(&quot;outbox&quot;, outbox).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="214"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(&quot;sent&quot;, true).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="227"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().remove(&quot;deleting&quot;).remove(&quot;sent&quot;).remove(&quot;secret&quot;).remove(&quot;since&quot;).remove(&quot;state&quot;).remove(&quot;pastReady&quot;).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/app/grocerylist/local/Sharing.kt"
+            line="261"
+            column="9"/>
+    </issue>
+
+</issues>
