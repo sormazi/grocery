@@ -1,6 +1,6 @@
 # RFC 005: What a chat message saves
 
-**Status:** Draft | **Author:** A1 | **Reviewer:** A4 | **Avi approval:** both questions in section 10, December 30, 2026
+**Status:** Accepted, December 30, 2026 (reviewed by A4 at f30151b) | **Author:** A1 | **Reviewer:** A4 | **Avi approval:** both questions in section 10, December 30, 2026
 **Tickets:** G-301. Unblocks G-302 to G-306.
 
 ## 1. Problem and goal
@@ -38,7 +38,7 @@ Everything is an ordinary change with `kind: "list"`. No new `kind` and no new s
 
 **Edit:** `{"id","name","text","say":true,"action":"edit"}`. An edit without `text` (an older app) shows its `name`. Any edit that changes the text shows "edited", also when only capitals change, which `GroceryActivity.edit` ignores for items.
 
-**Delete:** the existing `delete` row with `say`. It is saved on the phone at once, marked as held: this phone hides the message, and no sync sends the row. It is released when the undo line goes away, when another message is sent, or when the app leaves the list or the screen, and at the next start if the app died. **undo** removes the held row, so the message never went away for anyone else. Held is a local mark and never part of the change.
+**Delete:** the existing `delete` row with `say`. It is saved on the phone at once, marked as held: this phone hides the message, and no sync sends the row. It is released when the undo line goes away, when another message is sent, or when the app leaves the list or the screen, and at the next start if the app died. **undo** removes the held row, so the message never went away for anyone else. Undo also rebuilds the open list, since removing the row alone does not bring the message back. Held is a local mark and never part of the change: `pending()` and `Outbox` skip held rows, leaving the screen saves the release before the job is planned, and signing out releases them before it checks for unsent changes.
 
 **React:** `{"id":"<message uuid>","name":"reaction","say":true,"action":"react","emoji":"👍"}`. The last one per person and message counts, and `""` takes it back. `emoji` is one emoji, at most 32 characters; readers skip anything longer. `name` is the fixed word, so a reaction never copies a message. Members only for now.
 
@@ -48,11 +48,11 @@ Everything is an ordinary change with `kind: "list"`. No new `kind` and no new s
 
 **Not saved in the journal:** typing, unread counts, drafts, sounds. Unread is counted on the phone: rows with `say`, from others, after the last `seq` it saw. Sent and seen come from `seq` and `house_seen`, as today.
 
-**Notifications.** In `describe`, an `add` with `say` becomes "maya: " and the message, by the `text` rule, line breaks as spaces, cut at 200 characters. Several in one sync each get a line, oldest first, the newest three. Other changes in the same sync follow on their own line as today, except `from` rows, which add nothing beside their message. The whole text stays within 400. Every other row with `say` sends nothing in this version.
+**Notifications.** In `describe`, an `add` with `say` becomes "maya: " and the message, by the `text` rule, line breaks as spaces, cut at 200 characters. Several in one sync each get a line, oldest first, the newest three. Other changes in the same sync follow on their own line as today, except `from` rows, which add nothing beside their message. The whole text stays within 400. Every other row with `say` sends nothing in this version, and neither do rows with `source: "restore"`.
 
 **Lists.** The new app never shows a `say` row on the paper, in home, in suggestions or in store alerts, and its replay makes no home item or purchase from one. Older apps do, as they do today.
 
-**Backup.** A copy keeps messages from the conversation, not from the open list, so one that an older app bought is in it. Their rows carry `text`, `say` and one more optional field, `at`, the time shown. It replaces the time only on rows with `source: "restore"`. Restoring splits a list into changes of at most 500 rows and 500,000 characters, oldest part first, with ids made from the copy and the part, so a repeat adds nothing. A restored message has `source: "restore"`: it shows no author, and only the owner may delete it.
+**Backup.** A copy keeps messages from the conversation, not from the open list, so one that an older app bought is in it. Their rows carry `text`, `say` and one more optional field, `at`, the time shown. It replaces the time only on rows with `source: "restore"`. Restoring splits a list into changes of at most 500 rows and 500,000 characters, oldest part first, with ids made from the copy and the part, so a repeat adds nothing. One request carries at most 1,000,000 characters of changes, here and in ordinary syncs, so a slow connection can finish it. Copied into a list that already has messages, old ones stand under the latest day, with their own times. A restored message has `source: "restore"`: it shows no author, and only the owner may delete it.
 
 **Claims.** Unchanged. The claim row of RFC 003 can sit in the same change as the message.
 
