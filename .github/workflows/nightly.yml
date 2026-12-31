@@ -38,7 +38,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0'
       - name: Build release APK
         working-directory: Android
         run: ./gradlew --no-daemon --console=plain assembleRelease
@@ -360,12 +360,17 @@ jobs:
           for p in RECORD_AUDIO POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
             adb shell pm grant app.grocerylist.local android.permission.$p 2>/dev/null || true
           done
+          set +e
           python3 -u "$RUNNER_TEMP/smoke.py"
-          if adb logcat -d -b crash | grep -q "app.grocerylist.local"; then
+          SMOKE=$?
+          set -e
+          timeout 15 adb logcat -d -b crash -v threadtime > "$OUT/crash-api$API.txt" 2>/dev/null || true
+          if grep -q "app.grocerylist.local" "$OUT/crash-api$API.txt"; then
             echo "The release app crashed."
             cat "$OUT/crash-api$API.txt" || true
             exit 1
           fi
+          exit "$SMOKE"
       - name: Retrace crash with mapping.txt
         if: failure()
         run: |
