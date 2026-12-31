@@ -93,6 +93,11 @@ jobs:
           fi
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->grocerylist" -string app.grocerylist.local || true
+          xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->app.grocerylist.local" -string app.grocerylist.local || true
+          xcrun simctl shutdown "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
           DATA=""
           clean_install() {
             xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
