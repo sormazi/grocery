@@ -112,6 +112,43 @@ class TourTest {
         heading(1, Lesson.entries.size, Lesson.Add)
     }
 
+    @Test fun storeAlertsKeepsSavedStoresSentenceWithoutStoresServer() {
+        val was = Nearby.available
+        try {
+            Nearby.available = false
+            open()
+            tap("continue")
+            answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.").assertIsDisplayed()
+        } finally { Nearby.available = was }
+    }
+
+    @Test fun storeAlertsNamesNearbyStoresWhenStoresServerAvailable() {
+        val was = Nearby.available
+        try {
+            Nearby.available = true
+            open()
+            tap("continue")
+            answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists.").assertIsDisplayed()
+        } finally { Nearby.available = was }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h480dp-mdpi", fontScale = 1.5f)
+    fun storeAlertsSentenceAndBothButtonsAreReachableOnASmallScreenWithLargeText() {
+        val was = Nearby.available
+        try {
+            Nearby.available = true
+            open()
+            tap("continue")
+            answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists.")
+                .performScrollTo().assertIsDisplayed()
+            screen.onNodeWithText("continue").assertIsDisplayed().assertHasClickAction()
+            screen.onNodeWithText("not now").assertIsDisplayed().assertHasClickAction()
+        } finally { Nearby.available = was }
+    }
+
     @Test fun turningEverythingDownStillLeadsToTheListAndIsNotAskedAgain() {
         open()
         tap("continue")
