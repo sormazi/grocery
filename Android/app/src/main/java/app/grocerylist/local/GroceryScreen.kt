@@ -176,7 +176,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 listOf(TO_BUY to things.sortedBy { rooms.indexOf(app.roomOf(it.name)) }, CHAT to said).filter { it.second.isNotEmpty() }
             }
             talking -> listOf(null to active)
-            else -> grouped(active, chatIn(active.map { normalized(it.name) }) + active.filter { it.id in app.claimLines }.map { normalized(it.name) }, app::roomOf)
+            else -> grouped(active, chatIn(active.map { normalized(it.name) }) + active.filter { it.id in app.claimLines || app.chat.isSent(it.id) }.map { normalized(it.name) }, app::roomOf)
         }
     }
     /** What the list shows from the top: each room's heading, then its items. */

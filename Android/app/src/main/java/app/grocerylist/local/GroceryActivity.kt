@@ -808,18 +808,22 @@ class GroceryActivity : ComponentActivity() {
 
     /** What new lines put on the shopping list by themselves. */
     internal class Landing(val heard: ChatList, val picks: List<ChatPick>, val changes: List<Change>)
-    internal fun landing(lines: List<Item>, list: List<Item>): Landing {
+    internal fun landing(lines: List<Item>, list: List<Item>, asMessage: Boolean = false): Landing {
         val house = household.house
-        val heard = chat.hearing(lines)
+        val heard = chat.hearing(lines, asMessage)
         // The answer that makes it a conversation counts as well.
         if (house == null || lines.isEmpty() || !chat.isTalk(items) && !heard.isConversation(lines + list)) return Landing(heard, emptyList(), emptyList())
         val picks = notItems.leftOut(heard.asked(lines, lines + list, household.uid, chatPicks))
         return Landing(heard, picks, heard.changes(picks, house, list).filter { new -> list.none { it.id == new.item.id } })
     }
-    internal fun landed(landing: Landing) {
+    internal fun landed(landing: Landing, asMessage: Boolean = false) {
         val new = landing.changes
         status = ""
-        if (new.isEmpty()) return
+        if (new.isEmpty()) {
+            // A message counts as one at once, so the conversation doesn't turn into a list until it is read back.
+            if (asMessage) chat = landing.heard
+            return
+        }
         onList(landing.heard, landing.picks, new)
         say(if (new.size == 1) "${new[0].item.name} is on the list." else "${new.size} things are on the list.")
     }

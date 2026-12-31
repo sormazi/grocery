@@ -42,7 +42,7 @@ internal class Talk(private val app: GroceryActivity) {
         val clean = typed(text)
         val line = Item(normalized(clean))
         if (line.name.isEmpty()) return false
-        val landing = app.landing(listOf(line), app.items)
+        val landing = app.landing(listOf(line), app.items, asMessage = true)
         val op = saying(line.id, clean, re?.id, landing.changes) ?: return false
         said = line.id
         household.caughtUp()
@@ -50,7 +50,7 @@ internal class Talk(private val app: GroceryActivity) {
         // One undo takes back both. A message that put nothing on the list is deleted like any other.
         app.update(listOf(line) + put + app.items, landing.changes, if (put.isEmpty()) emptySet() else (put + line).mapTo(HashSet(), Item::id), op = op)
         messages = messages + ChatMessage(line.id, clean, true, household.uid, null, op.getLong("time"), re?.id)
-        app.landed(landing)
+        app.landed(landing, asMessage = true)
         return true
     }
 

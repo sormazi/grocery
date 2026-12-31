@@ -25,7 +25,9 @@ internal class ChatList(
     /** Who last tapped "i'll get this" or took it back, by product. */
     private val taps: Map<String, Tap> = emptyMap(),
     /** How many had been said when a product was last bought. Who was getting it is settled then. */
-    private val fetched: Map<String, Int> = emptyMap()
+    private val fetched: Map<String, Int> = emptyMap(),
+    /** Lines whose writer sent them as a message, also those deleted since. Older ones have to be told by their words. */
+    private val sent: Set<String> = emptySet()
 ) {
     /** [by] is null for this phone when it isn't sent yet. [at] is how many lines had been said. */
     internal class Tap(val by: String?, val on: Boolean, val at: Int)
@@ -35,7 +37,7 @@ internal class ChatList(
 
     fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
         taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } },
-        keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched)
+        keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched, sent)
 
     /** The product an item on the shopping list is, also after it was bought. */
     fun productOf(id: String): String? = keys[id]
@@ -47,26 +49,31 @@ internal class ChatList(
         return from.isNotEmpty() && from.any { it in bought || it in done } && items.none { it.id in from && !it.done }
     }
 
+    /** Sent as a message, whatever its words look like. */
+    fun isSent(id: String) = id in sent
+
     /** The members talk here, so what is typed is a message, even when it repeats something. */
-    fun isTalk(items: List<Item>) = exists || isConversation(items) || items.map { normalized(it.name) }.let { lines ->
+    fun isTalk(items: List<Item>) = exists || isConversation(items) || items.let { lines ->
         // A few jokes between the groceries don't make it a chat.
-        val talk = chatIn(lines)
-        talk.size >= 3 && lines.count { it in talk } * 3 >= lines.size
+        val talk = chatIn(lines.map { normalized(it.name) })
+        val said = lines.filter { isSent(it.id) || normalized(it.name) in talk }
+        said.distinctBy { normalized(it.name) }.size >= 3 && said.size * 3 >= lines.size
     }
 
     /**
      * Shown as messages, which have no checkboxes. So two or more people say things to each other, and that is at least
-     * half of what is there: groceries with a few questions between them stay a list.
+     * half of what is there: groceries with a few questions between them stay a list. Deleting a message doesn't end it.
      */
-    fun isConversation(items: List<Item>) = conversations && (exists || items.filter { isMessage(it.name) }.let { lines ->
-        lines.size >= 3 && lines.size * 2 >= items.size && lines.mapNotNullTo(HashSet()) { said[it.id] }.size > 1
+    fun isConversation(items: List<Item>) = conversations && (exists || items.filter { isSent(it.id) || isMessage(it.name) }.let { lines ->
+        val ever = lines.mapTo(HashSet(), Item::id) + sent
+        ever.size >= 3 && lines.size * 2 >= items.size && ever.mapNotNullTo(HashSet()) { said[it] }.size > 1
     })
 
     /** How many things are still to buy, or lines to read when nobody made a list. */
     fun open(items: List<Item>) = items.count { !it.done && (!exists || it.id in made) }
 
     /** What there is to shop for: the shopping list, or everything when nobody made one. */
-    fun toBuy(items: List<Item>) = items.filter { if (exists) it.id in made else !isChat(it.name) }
+    fun toBuy(items: List<Item>) = items.filter { if (exists) it.id in made else !isSent(it.id) && !isChat(it.name) }
 
     private fun chat(items: List<Item>, me: String?): List<Said> {
         val byId = items.associateBy(Item::id)
@@ -111,7 +118,7 @@ internal class ChatList(
 
     /** The list as it is right after a tap, before that is saved. */
     fun tapped(item: Item, on: Boolean) = ChatList(made, bought, said, settled, taken, keys,
-        taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched)
+        taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched, sent)
 
     /** What the chat agreed on that is not on the shopping list yet. */
     fun picks(items: List<Item>, me: String?): List<ChatPick> {
@@ -128,9 +135,9 @@ internal class ChatList(
         return if (exists || isConversation(items) || found.size >= ENOUGH_TO_BUY) found else emptyList()
     }
 
-    /** The list with [lines] just said on this phone, before they are saved. */
-    fun hearing(lines: List<Item>) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken,
-        keys + lines.associate { it.id to productKey(it.name) }, taps, fetched)
+    /** The list with [lines] just said on this phone, before they are saved. [asMessage] is for the ones [Talk] sends. */
+    fun hearing(lines: List<Item>, asMessage: Boolean = false) = ChatList(made, bought, said + lines.associate { it.id to null }, settled, taken,
+        keys + lines.associate { it.id to productKey(it.name) }, taps, fetched, if (asMessage) sent + lines.map(Item::id) else sent)
 
     /**
      * What [lines], said just now, put on the shopping list of a conversation, or on one that exists: what they name, and what they agree to.
@@ -171,6 +178,7 @@ internal fun SQLiteDatabase.chatList(): ChatList {
     val keys = HashMap<String, String>()
     val taps = HashMap<String, ChatList.Tap>()
     val fetched = HashMap<String, Int>()
+    val sent = HashSet<String>()
     /** What a trip settled about who gets what, so undoing it brings that back. */
     val before = HashMap<String, List<Triple<String, Int?, ChatList.Tap?>>>()
     rawQuery("SELECT payload,actor FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
@@ -184,6 +192,7 @@ internal fun SQLiteDatabase.chatList(): ChatList {
                         "add" -> if (id !in said) {
                             said[id] = rows.getString(1)
                             names[id] = row.getString("name")
+                            if (row.optBoolean("say")) sent += id
                             keys[id] = productKey(row.getString("name"))
                             row.optJSONArray("from")?.let { from -> made[id] = List(from.length()) { from.getString(it) }.also { lines -> taken[id] = lines.map { it to productKey(row.getString("name")) } } }
                         }
@@ -218,5 +227,5 @@ internal fun SQLiteDatabase.chatList(): ChatList {
             }
         }
     }
-    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, taps, fetched)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, taps, fetched, sent)
 }

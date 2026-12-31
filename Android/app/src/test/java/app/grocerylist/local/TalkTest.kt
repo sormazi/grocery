@@ -150,6 +150,45 @@ class TalkTest {
         assertNull("nothing landed, so there is nothing to undo", app.undoLabel)
     }
 
+    /** What was sent as a message is one, whatever its words look like. */
+    @Test fun plainSentencesKeepItAConversation() {
+        maya("Where are you?"); maya("lol, on my way"); open()
+        log += "u1" to saying("mine", "I'm on my way")!!; app.household.sync(); idle()
+        assertTrue(app.chat.isConversation(app.items))
+        for (line in listOf("Leo has the projector", "Door code 4411", "Parking behind the building", "Second floor", "Apartment 12", "Gate B", "Blue door")) {
+            talk.send(line)
+            assertTrue("$line, at once", app.chat.isConversation(app.items))
+            idle()
+            assertTrue("$line, saved", app.chat.isConversation(app.items))
+            maya("$line, got it".take(12)); app.household.sync(); idle()
+            assertTrue("$line, answered", app.chat.isConversation(app.items))
+        }
+        assertTrue(app.chat.made.isEmpty())
+        assertTrue("nobody shops for a message", app.chat.toBuy(app.items).isEmpty())
+        close(); open()
+        assertTrue("opened again", app.chat.isConversation(app.items))
+    }
+
+    @Test fun deletingAMessageDoesNotEndTheConversation() {
+        maya("Leo has the projector"); maya("Second floor"); open()
+        log += "u1" to saying("mine", "Door code 4411")!!; app.household.sync(); idle()
+        assertTrue(app.chat.isConversation(app.items))
+        talk.delete(message("Door code 4411"))
+        assertTrue("at once", app.chat.isConversation(app.items))
+        idle(); pass(60)
+        assertTrue("and once it is gone", app.chat.isConversation(app.items))
+    }
+
+    @Test fun aFewMessagesLeaveAGroceryListAList() {
+        maya("Leo has the projector"); maya("Second floor")
+        open()
+        app.add("milk, eggs, bread, rice, apples, butter, cheese, onions"); idle()
+        app.add("Where are you, Maya?"); idle()
+        assertEquals(3, talk.messages.count { it.said })
+        assertFalse(app.chat.isConversation(app.items))
+        assertEquals(8, app.chat.toBuy(app.items).size)
+    }
+
     @Test fun onlyYourOwnWordsChange() {
         maya("Movie at 8?")
         open()
