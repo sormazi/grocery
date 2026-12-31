@@ -124,7 +124,7 @@ class LocationTest {
         screen.onNodeWithText("store alerts").assertIsDisplayed()
         screen.onNodeWithText("even when the app is closed or not in use", substring = true).assertIsDisplayed()
         assertTrue("the explanation says location", screen.onAllNodesWithText("location", substring = true).fetchSemanticsNodes().isNotEmpty())
-        screen.onNodeWithText("saved store", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("reminded about once", substring = true).assertIsDisplayed()
         assertFalse("Android is still not asked for background location", ACCESS_BACKGROUND_LOCATION in shadowOf(app).lastRequestedPermission.requestedPermissions)
 
         tap("continue")
@@ -178,21 +178,24 @@ class LocationTest {
     }
 
     @Test fun withBackgroundRefusedTheListStillWorksAndExplainsAllTheTime() {
-        phone.grantPermissions(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS)
-        GroceryData(Fixture.context).stores = listOf(Store("corner shop", 40.0, -74.0))
-        launch()
-        screen.onNodeWithText("milk").assertIsDisplayed()
-        tap("stores")
-        screen.onNodeWithText("corner shop").assertIsDisplayed()
-        screen.onNodeWithText("Grocery uses your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.").assertIsDisplayed()
-        screen.onNodeWithText("choose \"allow all the time\".", substring = true).assertIsDisplayed()
-        assertNull("no alert geofence is registered without background location",
-            Reminders(Fixture.context).register(GroceryData(Fixture.context).stores))
-        Nearby.available = true
-        app.runOnUiThread { app.setContent { Surface { NoticeStores(app) } } }
-        screen.onNodeWithText("nearby stores").assertIsOff().performClick()
-        screen.onNodeWithText("agree").performClick()
-        screen.onNodeWithText("nearby stores").assertIsOn()
-        assertFalse(app.isFinishing)
+        val was = Nearby.available
+        try {
+            Nearby.available = true
+            phone.grantPermissions(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS)
+            GroceryData(Fixture.context).stores = listOf(Store("corner shop", 40.0, -74.0))
+            launch()
+            screen.onNodeWithText("milk").assertIsDisplayed()
+            tap("stores")
+            screen.onNodeWithText("corner shop").assertIsDisplayed()
+            screen.onNodeWithText(backgroundLocationExplanation()).assertIsDisplayed()
+            screen.onNodeWithText("choose \"allow all the time\".", substring = true).assertIsDisplayed()
+            assertNull("no alert geofence is registered without background location",
+                Reminders(Fixture.context).register(GroceryData(Fixture.context).stores))
+            app.runOnUiThread { app.setContent { Surface { NoticeStores(app) } } }
+            screen.onNodeWithText("nearby stores").assertIsOff().performClick()
+            screen.onNodeWithText("agree").performClick()
+            screen.onNodeWithText("nearby stores").assertIsOn()
+            assertFalse(app.isFinishing)
+        } finally { Nearby.available = was }
     }
 }

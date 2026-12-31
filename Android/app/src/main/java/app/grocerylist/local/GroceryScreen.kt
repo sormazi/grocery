@@ -729,8 +729,7 @@ private fun MissingPermissions(app: GroceryActivity) {
             TextButton(onClick = if (app.alertsEnabled) app::backgroundSettings else app::notificationSettings) { Text("> android settings") }
         }
     } else {
-        Text("Grocery uses your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.",
-            style = MaterialTheme.typography.bodyMedium)
+        Text(backgroundLocationExplanation(), style = MaterialTheme.typography.bodyMedium)
         Text("choose \"allow all the time\".", color = notice, style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = app::backgroundSettings) { Text("> location settings") }
     }

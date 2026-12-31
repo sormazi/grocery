@@ -119,7 +119,7 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store.").assertIsDisplayed()
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once.").assertIsDisplayed()
         } finally { Nearby.available = was }
     }
 
@@ -130,7 +130,7 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists.").assertIsDisplayed()
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.").assertIsDisplayed()
         } finally { Nearby.available = was }
     }
 
@@ -142,8 +142,9 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists.")
+            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.")
                 .performScrollTo().assertIsDisplayed()
+            screen.onNodeWithText("choose ", substring = true).assertIsDisplayed()
             screen.onNodeWithText("continue").assertIsDisplayed().assertHasClickAction()
             screen.onNodeWithText("not now").assertIsDisplayed().assertHasClickAction()
         } finally { Nearby.available = was }

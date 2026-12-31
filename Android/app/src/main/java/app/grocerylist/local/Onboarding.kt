@@ -105,6 +105,11 @@ internal enum class Permission(val title: String, val why: String) {
     Location("precise location", "save or find stores. finding sends your rough location to a map service.")
 }
 
+/** Google Play asks for this, in these terms, before background location is requested. */
+internal fun backgroundLocationExplanation(nearbyStores: Boolean = Nearby.available): String =
+    "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once" +
+        if (nearbyStores) " and, if you turn on nearby stores, when a store near you may sell something on your lists." else "."
+
 /** Shown once, before the list. Android's own prompts follow the button, and any answer to them leads on. */
 @Composable
 internal fun SetupScreen(app: GroceryActivity) {
@@ -119,13 +124,7 @@ internal fun SetupScreen(app: GroceryActivity) {
                     fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
                 if (step == Setup.Background) {
                     // Google Play asks for this, in these terms, before background location is requested.
-                    Text(
-                        if (Nearby.available)
-                            "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store and, if you turn on nearby stores, when a store near you may sell something on your lists."
-                        else
-                            "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store."
-                    )
-                    Text("choose \"${app.allTheTime}\".", color = notice)
+                    Text(backgroundLocationExplanation())
                 } else {
                     app.missingPermissions.forEach {
                         Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -137,6 +136,7 @@ internal fun SetupScreen(app: GroceryActivity) {
                 }
             }
             Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).arrive(1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (step == Setup.Background) Text("choose \"${app.allTheTime}\".", color = notice)
                 NoticeButton("continue", !app.askingSetup, Modifier.fillMaxWidth(), app::continueSetup)
                 if (step == Setup.Background) TextButton(app::skipBackground, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("not now") }
             }

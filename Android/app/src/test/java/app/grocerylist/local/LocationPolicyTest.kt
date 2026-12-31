@@ -30,17 +30,22 @@ class LocationPolicyTest {
         assertTrue(policy.contains("Your items are not sent"))
         assertTrue(policy.contains("even when the app is closed or not in use"))
 
-        assertTrue(onboarding.contains("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store."))
+        assertTrue(onboarding.contains("backgroundLocationExplanation()"))
+        assertTrue(screen.contains("backgroundLocationExplanation()"))
         assertTrue(onboarding.contains("save or find stores. finding sends your rough location to a map service."))
-        assertTrue(screen.contains("Grocery uses your location in the background, even when the app is closed or not in use, to alert you when you arrive at a saved store."))
         assertTrue(screen.contains("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists."))
         assertTrue(screen.contains("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server. Your items are not sent."))
+        assertTrue(backgroundLocationExplanation(false).startsWith("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once"))
+        assertTrue(backgroundLocationExplanation(false).endsWith("reminded about once."))
+        assertTrue(backgroundLocationExplanation(true).contains("and, if you turn on nearby stores, when a store near you may sell something on your lists."))
     }
 
     @Test fun everyBackgroundLocationFeatureHasItsOwnDisclosure() {
-        val onboarding = repoFile("Android/app/src/main/java/app/grocerylist/local/Onboarding.kt")
         val screen = repoFile("Android/app/src/main/java/app/grocerylist/local/GroceryScreen.kt")
-        assertTrue("saved store alerts are disclosed", onboarding.contains("saved store"))
-        assertTrue("automatic store detection is disclosed", screen.contains("store nearby"))
+        val all = backgroundLocationExplanation(true)
+        assertTrue("saved store alerts are disclosed", all.contains("store you saved"))
+        assertTrue("one-time reminders are disclosed", all.contains("reminded about once"))
+        assertTrue("automatic store detection is disclosed", all.contains("store near you") && screen.contains("store nearby"))
+        assertFalse("no stores server does not name nearby stores", "nearby stores" in backgroundLocationExplanation(false))
     }
 }
