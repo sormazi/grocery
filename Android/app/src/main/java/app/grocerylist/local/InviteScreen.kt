@@ -51,7 +51,7 @@ internal fun InviteScreen(app: GroceryActivity, onLater: () -> Unit) {
         }
     }
     BackHandler(onBack = onLater)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.pageFrame()) {
         val ended = state == InviteState.Ended
         // Signing in sits low, within reach of a thumb, and scrolls when there is no room.
         BoxWithConstraints(Modifier.weight(1f)) {
