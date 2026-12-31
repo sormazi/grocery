@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -272,20 +273,38 @@ internal fun GroceryScreen(app: GroceryActivity) {
     var replyToId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var savedDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusRequestCount by remember { mutableIntStateOf(0) }
     val messageFocus = remember { FocusRequester() }
+    val windowInfo = LocalWindowInfo.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val wasConversing = remember { booleanArrayOf(false) }
+    val hadMessages = remember { booleanArrayOf(false) }
+    if (app.talk.messages.isNotEmpty()) hadMessages[0] = true
     fun finishEdit() { editingMessageId = null; draft = savedDraft.orEmpty(); savedDraft = null }
-    fun startEdit(msg: ChatMessage) { if (editingMessageId == null) savedDraft = draft; editingMessageId = msg.id; replyToId = null; draft = msg.text }
-    fun startReply(msg: ChatMessage) { if (editingMessageId != null) finishEdit(); replyToId = msg.id }
+    fun startEdit(msg: ChatMessage) { if (editingMessageId == null) savedDraft = draft; editingMessageId = msg.id; replyToId = null; draft = msg.text; focusRequestCount++ }
+    fun startReply(msg: ChatMessage) { if (editingMessageId != null) finishEdit(); replyToId = msg.id; focusRequestCount++ }
     /** The word that opened the message, when a tap on one did. */
     var tappedWord by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(editId, menuMessageId) { if (editId == null && menuMessageId == null) tappedWord = null }
-    LaunchedEffect(conversing) { if (!conversing) { menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit() } }
-    LaunchedEffect(editingMessageId, app.talk.messages) {
-        if (editingMessageId != null && app.talk.messages.none { it.id == editingMessageId }) finishEdit()
+    LaunchedEffect(conversing) {
+        if (conversing) {
+            wasConversing[0] = true
+            app.currentVoice?.let { if (!it.stopped) it.cancelled = true }
+        } else if (wasConversing[0] || tour) {
+            wasConversing[0] = false
+            menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit()
+        }
     }
-    LaunchedEffect(replyToId, editingMessageId, menuMessageId, conversing) {
-        if (conversing && menuMessageId == null && (replyToId != null || editingMessageId != null)) {
+    LaunchedEffect(editingMessageId, app.talk.messages) {
+        if (hadMessages[0] && editingMessageId != null && app.talk.messages.none { it.id == editingMessageId }) finishEdit()
+    }
+    LaunchedEffect(focusRequestCount, menuMessageId, conversing) {
+        if (focusRequestCount > 0 && conversing && menuMessageId == null && (replyToId != null || editingMessageId != null)) {
+            // Wait until the dialog window (MessageMenu) closes and Activity window regains focus before requesting IME.
+            withTimeoutOrNull(500) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }
+            withFrameNanos {}
             runCatching { messageFocus.requestFocus() }
+            keyboard?.show()
         }
     }
     var editName by rememberSaveable { mutableStateOf("") }
@@ -638,10 +657,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             editing = editingMessage != null,
                             onCancelEdit = ::finishEdit,
                             onFocusChange = { typing = it },
-                            focusRequester = messageFocus,
-                            onDictate = { focus.clearFocus(); app.dictate() },
-                            sendingVoice = app.sending,
-                            recordingVoice = app.currentVoice != null
+                            focusRequester = messageFocus
                         )
                     } else Row(
                         Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),

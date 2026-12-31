@@ -52,10 +52,7 @@ internal fun MessageBox(
     editing: Boolean = false,
     onCancelEdit: (() -> Unit)? = null,
     onFocusChange: (Boolean) -> Unit = {},
-    focusRequester: FocusRequester? = null,
-    onDictate: (() -> Unit)? = null,
-    sendingVoice: Boolean = false,
-    recordingVoice: Boolean = false
+    focusRequester: FocusRequester? = null
 ) {
     val canSend = normalized(typed(value)).isNotEmpty()
     val banner: Pair<String, String>? = when {
@@ -148,20 +145,6 @@ internal fun MessageBox(
                     color = if (canSend) notice else muted,
                     maxLines = 1
                 )
-            }
-            if (onDictate != null && !editing) {
-                TextButton(
-                    onClick = onDictate,
-                    enabled = !sendingVoice,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(bottom = 4.dp).semantics {
-                        contentDescription = if (sendingVoice) "Adding what you said"
-                        else if (!recordingVoice) "Dictate items"
-                        else "Stop recording"
-                    }
-                ) {
-                    Text(if (sendingVoice) "…" else if (!recordingVoice) "mic" else "stop", maxLines = 1)
-                }
             }
         }
     }

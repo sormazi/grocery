@@ -2,6 +2,7 @@ package app.grocerylist.local
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,14 +40,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,6 +92,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // A shared list that people talk in is shown as a conversation. What there is to buy is written on a piece of paper that
@@ -172,6 +184,24 @@ internal fun formatDay(day: LocalDate, today: LocalDate): String = when (day) {
 internal fun formatBubbleTime(message: ChatMessage, now: Long): String? =
     message.shownTime(now)?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)).lowercase() }
 
+/** True when a message should display its time / delivery-state line below the bubble. */
+internal fun shouldShowMeta(
+    message: ChatMessage,
+    newer: ChatMessage?,
+    sameDay: Boolean,
+    newerStartsUnread: Boolean,
+    mine: Boolean,
+    myState: String?,
+    newerState: String?,
+    now: Long
+): Boolean {
+    if (message.edited || newer == null || newer.by != message.by || !sameDay || newerStartsUnread) return true
+    val ta = message.shownTime(now)
+    val tb = newer.shownTime(now)
+    if (ta == null || tb == null || ta / 60_000L != tb / 60_000L) return true
+    return mine && myState != newerState
+}
+
 /** Text delivery label on your own messages. Never encoded in color alone. */
 internal fun deliveryLabel(message: ChatMessage, seenSeq: Long?): String = when {
     message.seq == null -> "waiting to send"
@@ -211,15 +241,70 @@ internal fun Conversation(
     place: @Composable (String) -> Int? = { null }
 ) {
     // Messages arrive oldest first; reverseLayout expects newest first at index 0.
-    // Read again for every new message. One time kept for as long as the chat is open would hide the time of what comes later.
-    val currentNow = remember(messages) { clock() }
+    // Re-read the clock whenever messages change OR the screen resumes (so "today" updates after a night in the background).
+    var resumeCount by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeCount++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val currentNow = remember(messages, resumeCount) { clock() }
     val dayList = remember(messages, currentNow, zone) { days(messages, currentNow, zone) }
     val byId = remember(messages) { messages.associateBy(ChatMessage::id) }
     val seenSeq = remember(byId, seenId) { seenId?.let { byId[it]?.seq } }
     val newestFirst = remember(messages, dayList) { messages.indices.toList().asReversed() }
+    val posById = remember(newestFirst, messages) {
+        HashMap<String, Int>(newestFirst.size).also { map ->
+            newestFirst.forEachIndexed { pos, idx -> map[messages[idx].id] = pos }
+        }
+    }
     val today = remember(currentNow, zone) { Instant.ofEpochMilli(currentNow).atZone(zone).toLocalDate() }
     val scope = rememberCoroutineScope()
     val scrolledUp by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 80 } }
+
+    // Highlighted message after tapping a reply quote.
+    var highlightedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(highlightedId) {
+        val target = highlightedId ?: return@LaunchedEffect
+        delay(1_200)
+        if (highlightedId == target) highlightedId = null
+    }
+
+    // Track unread messages genuinely below the current viewport or arriving while scrolled up.
+    val knownIds = remember { messages.mapTo(HashSet(), ChatMessage::id) }
+    var liveUnread by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(messages, scrolledUp, me) {
+        val fresh = messages.filter { knownIds.add(it.id) && it.by != me }.map(ChatMessage::id)
+        if (scrolledUp && fresh.isNotEmpty()) liveUnread = liveUnread + fresh
+        else if (!scrolledUp && liveUnread.isNotEmpty()) liveUnread = emptySet()
+    }
+    val visibleKeys by remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key.toString() } }
+    }
+    LaunchedEffect(visibleKeys, scrolledUp) {
+        if (!scrolledUp) {
+            if (liveUnread.isNotEmpty()) liveUnread = emptySet()
+        } else if (liveUnread.isNotEmpty()) {
+            val remaining = liveUnread - visibleKeys
+            if (remaining.size != liveUnread.size) liveUnread = remaining
+        }
+    }
+    val initialUnreadBelow by remember(firstUnread, posById, state, messages) {
+        derivedStateOf {
+            if (firstUnread == null) 0
+            else {
+                val firstPos = posById[firstUnread] ?: return@derivedStateOf 0
+                val newestVisible = state.firstVisibleItemIndex
+                (0 until newestVisible).count { pos ->
+                    pos <= firstPos && messages[newestFirst[pos]].by != me
+                }
+            }
+        }
+    }
+    val jumpUnread = if (!scrolledUp) 0 else maxOf(initialUnreadBelow, liveUnread.size)
 
     Column(modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -238,11 +323,30 @@ internal fun Conversation(
                     val showUnread = firstUnread != null && message.id == firstUnread
                     val olderMsg = olderIdx?.let(messages::get)
                     val starts = olderMsg == null || olderMsg.by != message.by || showDay || showUnread
+
+                    val newerIdx = newestFirst.getOrNull(pos - 1)
+                    val newerDay = newerIdx?.let(dayList::get)
+                    val newerMsg = newerIdx?.let(messages::get)
+                    val newerUnread = newerMsg != null && firstUnread != null && newerMsg.id == firstUnread
+                    val mine = message.by != null && message.by == me
+                    val myState = if (mine) deliveryLabel(message, seenSeq) else null
+                    val newerState = if (mine && newerMsg != null && newerMsg.by == me) deliveryLabel(newerMsg, seenSeq) else null
+                    val showMeta = shouldShowMeta(
+                        message = message,
+                        newer = newerMsg,
+                        sameDay = newerDay == day,
+                        newerStartsUnread = newerUnread,
+                        mine = mine,
+                        myState = myState,
+                        newerState = newerState,
+                        now = currentNow
+                    )
+
                     val meta = linked[message.id]
                     val listed = meta?.listed.orEmpty()
                     val bought = meta?.bought == true
-                    val mine = message.by != null && message.by == me
                     val sender = if (mine) null else message.by?.let(by)
+                    val quoteId = message.re?.takeIf { it in byId }
                     val quoted = message.re?.let { ref ->
                         val target = byId[ref]
                         if (target == null) null to MESSAGE_DELETED
@@ -264,12 +368,24 @@ internal fun Conversation(
                             bought = bought,
                             listed = listed,
                             quoted = quoted,
+                            highlighted = highlightedId == message.id,
+                            showMeta = showMeta,
                             timeText = formatBubbleTime(message, currentNow),
-                            stateText = if (mine) deliveryLabel(message, seenSeq) else null,
+                            stateText = myState,
                             canEdit = canEdit(message),
                             canDelete = canDelete(message),
                             onOpen = { onOpen(message) },
                             onReply = { onReply(message) },
+                            onQuoteClick = quoteId?.let { ref ->
+                                {
+                                    posById[ref]?.let { targetPos ->
+                                        scope.launch {
+                                            state.animateScrollToItem(targetPos)
+                                            highlightedId = ref
+                                        }
+                                    }
+                                }
+                            },
                             onReact = { emoji -> onReact(message, emoji) },
                             onCopy = { onCopy(message) },
                             onEdit = { onEdit(message) },
@@ -286,19 +402,19 @@ internal fun Conversation(
                 exit = fadeOut(going()),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp)
             ) {
-                val label = if (unread > 0) "↓ $unread" else "↓"
+                val label = if (jumpUnread > 0) "↓ $jumpUnread" else "↓"
                 TextButton(
                     onClick = { scope.launch { state.animateScrollToItem(0) } },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .background(Color(0xFF161616), RoundedCornerShape(24.dp))
-                        .border(1.dp, if (unread > 0) notice else Color(0xFF8A8A8A), RoundedCornerShape(24.dp))
+                        .border(1.dp, if (jumpUnread > 0) notice else Color(0xFF8A8A8A), RoundedCornerShape(24.dp))
                         .padding(horizontal = 4.dp)
                         .semantics {
-                            contentDescription = if (unread > 0) "jump to newest, $unread unread" else "jump to newest"
+                            contentDescription = if (jumpUnread > 0) "jump to newest, $jumpUnread unread" else "jump to newest"
                         }
                 ) {
-                    Text(label, color = if (unread > 0) notice else ink, style = MaterialTheme.typography.bodyMedium)
+                    Text(label, color = if (jumpUnread > 0) notice else ink, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -371,12 +487,15 @@ private fun ChatBubble(
     bought: Boolean,
     listed: List<String>,
     quoted: Pair<String?, String>?,
+    highlighted: Boolean,
+    showMeta: Boolean,
     timeText: String?,
     stateText: String?,
     canEdit: Boolean,
     canDelete: Boolean,
     onOpen: () -> Unit,
     onReply: () -> Unit,
+    onQuoteClick: (() -> Unit)?,
     onReact: (String) -> Unit,
     onCopy: () -> Unit,
     onEdit: () -> Unit,
@@ -391,9 +510,10 @@ private fun ChatBubble(
     val near = with(LocalDensity.current) { 6.dp.toPx() }
     val tall = remember { intArrayOf(0) }
     val dragX = remember { Animatable(0f) }
-    val threshold = with(LocalDensity.current) { 56.dp.toPx() }
-    val maxDrag = with(LocalDensity.current) { 76.dp.toPx() }
+    val threshold = with(LocalDensity.current) { 44.dp.toPx() }
+    val maxDrag = with(LocalDensity.current) { 64.dp.toPx() }
     val scope = rememberCoroutineScope()
+    val highlightAlpha by animateFloatAsState(if (highlighted) 1f else 0f, if (highlighted) coming() else going(), label = "quoteHighlight")
 
     fun tapped(): Word? {
         val at = finger[0]?.also { finger[0] = null } ?: return null
@@ -421,15 +541,19 @@ private fun ChatBubble(
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(top = if (starts) 12.dp else 6.dp),
+        Modifier.fillMaxWidth().padding(top = if (starts) 12.dp else 4.dp),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start
     ) {
-        Row(
-            Modifier.offset { IntOffset(dragX.value.roundToInt(), 0) }
+        // Whole row is swipeable (including empty space beside short bubbles like "ok").
+        // Reply arrow sits behind in the Box so it grows without pushing or re-wrapping the bubble.
+        Box(
+            Modifier.fillMaxWidth()
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
-                        val next = (dragX.value + delta).coerceIn(0f, maxDrag)
+                        val cur = dragX.value
+                        val step = if (cur >= threshold && delta > 0f) delta * 0.35f else delta
+                        val next = (cur + step).coerceIn(0f, maxDrag)
                         scope.launch { dragX.snapTo(next) }
                     },
                     onDragStopped = {
@@ -439,84 +563,110 @@ private fun ChatBubble(
                         }
                         if (fire) onReply()
                     }
-                ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                )
         ) {
-            if (dragX.value > threshold * 0.35f) {
-                Text("↩", color = if (dragX.value >= threshold) notice else muted, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (!mine) Box(Modifier.width(TILE)) {
-                if (starts) sender?.let { ElementTile(it.symbol, Modifier.clearAndSetSemantics {}, side = TILE) }
-            }
-            Column(
-                Modifier.weight(1f, fill = false).widthIn(max = 300.dp).heightIn(min = 48.dp)
-                    .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = "open",
-                        onLongClickLabel = "message menu",
-                        onLongClick = { finger[0] = null; onOpen() }
-                    ) { tapped()?.let(onWord) ?: onOpen() }
-                    .semantics(mergeDescendants = false) {
-                        val who = if (mine) "you" else sender?.name ?: "member"
-                        val parts = buildList {
-                            add("$who: ${message.text}")
-                            quoted?.let { (qWho, qText) -> add(if (qWho == null) "replying to $qText" else "replying to $qWho: $qText") }
-                            if (message.edited) add("edited")
-                            timeText?.let(::add)
-                            stateText?.let(::add)
-                            if (groupedReactions.isNotEmpty()) {
-                                add("reactions: " + groupedReactions.joinToString { (e, c, m) -> "$e $c" + if (m) " you" else "" })
-                            }
-                        }
-                        contentDescription = parts.joinToString(", ")
-                        if (bought) stateDescription = "bought"
-                        else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
-                        customActions = actions
+            Text(
+                "↩",
+                Modifier.align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .graphicsLayer {
+                        val progress = (dragX.value / threshold).coerceIn(0f, 1f)
+                        alpha = progress
+                        val scale = 0.6f + 0.4f * progress
+                        scaleX = scale
+                        scaleY = scale
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.Center
+                    .clearAndSetSemantics {},
+                color = if (dragX.value >= threshold) notice else muted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(
+                Modifier.fillMaxWidth()
+                    .offset { IntOffset(dragX.value.roundToInt(), 0) },
+                horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (quoted != null) {
-                    val (qAuthor, qText) = quoted
-                    val missing = qAuthor == null
-                    Row(
-                        Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                            .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.width(2.dp).height(22.dp).background(if (missing) muted else notice))
-                        Column(Modifier.weight(1f)) {
-                            if (qAuthor != null) {
-                                Text(qAuthor, color = notice, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(
-                                qText.replace('\n', ' '),
-                                color = muted,
-                                fontStyle = if (missing) FontStyle.Italic else FontStyle.Normal,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                if (!mine) {
+                    Box(Modifier.width(TILE)) {
+                        if (starts) sender?.let { ElementTile(it.symbol, Modifier.clearAndSetSemantics {}, side = TILE) }
                     }
+                    Spacer(Modifier.width(8.dp))
                 }
-                Text(
-                    display,
-                    Modifier.onSizeChanged { tall[0] = it.height }
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()?.let {
-                                    if (it.changedToDown()) finger[0] = it.position
+                Column(
+                    Modifier.weight(1f, fill = false).widthIn(max = 300.dp).heightIn(min = 48.dp)
+                        .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
+                        .then(if (highlightAlpha > 0f) Modifier.border(1.5.dp, notice.copy(alpha = highlightAlpha), shape) else Modifier)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = "open",
+                            onLongClickLabel = "message menu",
+                            onLongClick = { finger[0] = null; onOpen() }
+                        ) { tapped()?.let(onWord) ?: onOpen() }
+                        .semantics(mergeDescendants = false) {
+                            val who = if (mine) "you" else sender?.name ?: "member"
+                            val parts = buildList {
+                                add("$who: ${message.text}")
+                                quoted?.let { (qWho, qText) -> add(if (qWho == null) "replying to $qText" else "replying to $qWho: $qText") }
+                                if (message.edited) add("edited")
+                                timeText?.let(::add)
+                                stateText?.let(::add)
+                                if (groupedReactions.isNotEmpty()) {
+                                    add("reactions: " + groupedReactions.joinToString { (e, c, m) -> "$e $c" + if (m) " you" else "" })
                                 }
                             }
+                            contentDescription = parts.joinToString(", ")
+                            if (bought) stateDescription = "bought"
+                            else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
+                            customActions = actions
                         }
-                        .heightIn(min = 24.dp).wrapContentHeight(),
-                    onTextLayout = { lines[0] = it }
-                )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    if (quoted != null) {
+                        val (qAuthor, qText) = quoted
+                        val missing = qAuthor == null
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                                .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                                .then(
+                                    if (onQuoteClick != null) Modifier.clickable(role = Role.Button, onClick = onQuoteClick)
+                                        .semantics { contentDescription = "jump to quoted message" }
+                                    else Modifier
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.width(2.dp).height(22.dp).background(if (missing) muted else notice))
+                            Column(Modifier.weight(1f)) {
+                                if (qAuthor != null) {
+                                    Text(qAuthor, color = notice, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(
+                                    qText.replace('\n', ' '),
+                                    color = muted,
+                                    fontStyle = if (missing) FontStyle.Italic else FontStyle.Normal,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        display,
+                        Modifier.onSizeChanged { tall[0] = it.height }
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()?.let {
+                                        if (it.changedToDown()) finger[0] = it.position
+                                    }
+                                }
+                            }
+                            .heightIn(min = 24.dp).wrapContentHeight(),
+                        onTextLayout = { lines[0] = it }
+                    )
+                }
             }
         }
 
@@ -555,14 +705,16 @@ private fun ChatBubble(
             }
         }
 
-        val metaParts = listOfNotNull("edited".takeIf { message.edited }, timeText, stateText)
-        if (metaParts.isNotEmpty()) {
-            Text(
-                metaParts.joinToString(" · "),
-                Modifier.padding(top = 2.dp, start = if (mine) 0.dp else TILE + 8.dp).clearAndSetSemantics {},
-                color = muted,
-                style = MaterialTheme.typography.bodySmall
-            )
+        if (showMeta) {
+            val metaParts = listOfNotNull("edited".takeIf { message.edited }, timeText, stateText)
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    metaParts.joinToString(" · "),
+                    Modifier.padding(top = 2.dp, start = if (mine) 0.dp else TILE + 8.dp).clearAndSetSemantics {},
+                    color = muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }

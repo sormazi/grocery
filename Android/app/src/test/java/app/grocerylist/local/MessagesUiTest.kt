@@ -271,4 +271,71 @@ class MessagesUiTest {
         compose.waitForIdle()
         compose.onNode(hasContentDescription("Later", substring = true) and hasContentDescription(formatBubbleTime(later, todayLater)!!, substring = true)).assertExists()
     }
+
+    @Test fun todayUpdatesAfterResume() {
+        var fakeNow = Instant.parse("2026-12-31T15:00:00Z").toEpochMilli()
+        val msg = ChatMessage("m1", "Happy new year soon", true, "u2", 1L, todayEarly)
+        host {
+            Conversation(
+                messages = listOf(msg),
+                linked = emptyMap(),
+                me = "u1",
+                by = { Adder("Ma", "maya") },
+                seenId = null,
+                firstUnread = null,
+                unread = 0,
+                deleted = null,
+                state = rememberLazyListState(),
+                onOpen = {}, onReply = {}, onReact = { _, _ -> }, onCopy = {},
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> },
+                canEdit = { false }, canDelete = { false },
+                clock = { fakeNow },
+                zone = zone
+            )
+        }
+        compose.onNodeWithText("today").assertExists()
+        fakeNow = Instant.parse("2027-01-01T09:00:00Z").toEpochMilli()
+        controller!!.pause().resume()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithText("yesterday").assertExists()
+    }
+
+    @Test fun sameMinuteSameStateShowsTimeOnce() {
+        val t = Instant.parse("2026-12-31T14:00:10Z").toEpochMilli()
+        val a = ChatMessage("a", "first", true, "u1", 1L, t)
+        val b = ChatMessage("b", "second", true, "u1", 2L, t + 15_000L)
+        val c = ChatMessage("c", "later minute", true, "u1", 3L, t + 90_000L)
+        val d = ChatMessage("d", "edited", true, "u1", 4L, t + 20_000L, edited = true)
+        val other = ChatMessage("e", "maya", true, "u2", 5L, t + 20_000L)
+        // Same sender, same minute, same state: first hides meta, last shows it
+        assertFalse(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(b, null, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = null, now = now))
+        // Different state, different minute, edited, different sender, different day, or unread boundary: always shows meta
+        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓✓ seen", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(b, c, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(d, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(b, other, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = null, now = now))
+        assertTrue(shouldShowMeta(a, b, sameDay = false, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = true, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    fun putOnListNamesAllItemsAtSmallScreenLargeText() {
+        val items = "chips, salsa, guacamole, limes, wine, cheese, crackers, ice, soda"
+        val msg = ChatMessage("m1", items, true, "u2", 1L, todayEarly)
+        host {
+            MessageMenu(
+                message = msg,
+                authorName = "maya",
+                myReaction = null,
+                canEdit = false,
+                canDelete = true,
+                onReact = {}, onReply = {}, onCopy = {}, onEdit = {}, onDelete = {}, onDismiss = {},
+                putOnListLabel = "put on the list: $items",
+                onPutOnList = {}
+            )
+        }
+        compose.onNodeWithText("> put on the list: $items").assertExists()
+    }
 }
