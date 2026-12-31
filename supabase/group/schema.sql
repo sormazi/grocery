@@ -84,7 +84,9 @@ begin
    end loop;
    update public.households set revision=n where id=h and revision<>n;
    return jsonb_build_object('house',h,'revision',n,'changes',coalesce((
-     select jsonb_agg(jsonb_build_object('seq',seq,'actor',actor,'payload',payload) order by seq)
+     select jsonb_agg(jsonb_build_object('seq',seq,'actor',actor,'payload',payload,
+       -- When it arrived, because a phone's clock can be wrong. Apps from before this skip it.
+       'at',floor(extract(epoch from recorded_at)*1000)::bigint) order by seq)
      from public.house_changes where household=h and seq>after_seq and seq<=after_seq+100
    ),'[]'::jsonb));
  elsif command not in ('status','create','join') then raise exception 'forbidden'; end if;

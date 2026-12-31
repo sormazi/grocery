@@ -97,6 +97,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     }
     internal val push = Push(app.applicationContext)
 
+    // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
+    init { Memory.queue.execute { Outbox.release(app.applicationContext) } }
+
     fun resume() {
         lastRefresh=0L
         active = true
@@ -405,8 +408,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             val result=runCatching {
                 if (command in listOf("leave","drop_list","delete","logout")) {
                     val files=if (command=="logout" || command=="delete") cacheNames(user) else listOf(local)
-                    if (files.any { path -> Memory(app.applicationContext,path).use { it.readableDatabase.pending().length()>0 } })
+                    if (files.any { path -> Memory(app.applicationContext,path).use { it.writableDatabase.release(); it.readableDatabase.pending().length()>0 } }) {
+                        main.post { sync() }
                         throw AccountError("sync pending changes first")
+                    }
                 }
                 when(command) {
                     "otp" -> { api.otp(email); JSONObject() }
