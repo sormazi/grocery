@@ -124,7 +124,7 @@ jobs:
             await sharing.exec('create role anon; create role authenticated;');
             const sharingSql = [read('sharing/schema.sql'), read('sharing/products.sql')];
             for (const sql of sharingSql) await sharing.exec(sql);
-            await sharing.exec('drop function public.share_purchases(text,text,jsonb), public.forget_purchases(text); drop schema sharing cascade;');
+            await sharing.exec(read('sharing/rollback.sql'));
             for (const sql of sharingSql) await sharing.exec(sql);
             await sharing.close();
             console.log('schemas applied, rolled back and applied again');
