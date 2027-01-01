@@ -179,7 +179,7 @@ struct OpRow: Codable, Equatable {
         action = try? c.decode(String.self, forKey: .action)
         source = try? c.decode(String.self, forKey: .source)
         say = try? c.decode(Bool.self, forKey: .say)
-        from = try? c.decode([String].self, forKey: .from)
+        from = c.contains(.from) ? ((try? c.decode([String].self, forKey: .from)) ?? []) : nil
         was = try? c.decode(String.self, forKey: .was)
         text = try? c.decode(String.self, forKey: .text)
         re = try? c.decode(String.self, forKey: .re)

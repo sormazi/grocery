@@ -301,6 +301,39 @@ do {
     exit(1)
 }
 
+// MARK: - Rows with a from key that is not a list of strings
+
+do {
+    let rows: [(String, String, Bool)] = [
+        ("from missing", "", true),
+        ("from empty", ",\"from\":[]", false),
+        ("from null", ",\"from\":null", false),
+        ("from number", ",\"from\":7", false),
+        ("from list with number", ",\"from\":[\"a\",7]", false),
+    ]
+    for (index, item) in rows.enumerated() {
+        let (name, from, isMessage) = item
+        let text = "{\"kind\":\"list\",\"id\":\"from-op-\(index)\",\"time\":10,\"rows\":[{\"id\":\"f1\",\"name\":\"first\",\"action\":\"add\",\"source\":\"typed\",\"say\":true,\"text\":\"First\"\(from)}]}"
+        let op = try opFromJSON(text)
+        let wantFrom: [String]? = isMessage ? nil : []
+        same(op.rows?.first?.from, wantFrom, "\(name) decodes as nil only when the key is missing")
+        let direct = Conversation(me: U1)
+        direct.apply(op, actor: U2, seq: 1, at: nil)
+        same(direct.all.map(\.text), isMessage ? ["First"] : [], "\(name) directly: only a missing key is a message")
+        var cache = CacheFile()
+        cache.journal.append(JournalEntry(seq: 1, actor: U2, payload: op))
+        let saved = try JSONEncoder().encode(cache)
+        let loaded = try JSONDecoder().decode(CacheFile.self, from: saved)
+        same(loaded.journal.first?.op?.rows?.first?.from, wantFrom,
+             "\(name) keeps nil or [] after writing and reading the cache")
+        same(conversation(loaded, me: U1).map(\.text), isMessage ? ["First"] : [],
+             "\(name) after writing and reading the cache: only a missing key is a message")
+    }
+} catch {
+    print("from test error: \(error)")
+    exit(1)
+}
+
 // MARK: - Held deletes
 
 let fm = FileManager.default
