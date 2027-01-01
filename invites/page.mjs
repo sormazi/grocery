@@ -16,9 +16,10 @@ try {
  const saved=JSON.parse(localStorage.getItem(guestKey))
  if (saved && typeof saved.id==='string' && (saved.name===undefined || typeof saved.name==='string')) guest=saved
 } catch {}
-const who=by=>by?.you===true?'you':typeof by?.name==='string'&&by.name?by.name:'taken'
+const otherName=by=>typeof by?.name==='string'&&by.name&&by.name.trim().toLowerCase()!=='you'?by.name:''
+const who=by=>by?.you===true?'you':otherName(by)||'taken'
 const describe=by=>' · '+who(by)
-const conflictText=by=>typeof by?.name==='string'&&by.name?by.name+' just took this':'someone just took this'
+const conflictText=by=>otherName(by)?otherName(by)+' just took this':'someone just took this'
 function askName(done) {
  if (guest) { done(); return }
  if (question) return
@@ -87,7 +88,8 @@ function row(item) {
  box.onchange=()=>change(item.id,{done:box.checked})
  remove.type='button'; remove.className='remove'; remove.textContent='remove'
  remove.onclick=()=>{
-  const text=name.textContent
+  const current=shown().find(i=>i.id===item.id)
+  const text=current?current.name:item.name
   change(item.id,{gone:true})
   // Back in the box, so a typo is quick to fix and a slip is quick to undo.
   if (!$('new').value) $('new').value=text

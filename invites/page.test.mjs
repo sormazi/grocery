@@ -243,3 +243,34 @@ test('new controls are large enough and respect reduced motion',async()=>{
  assert.match(p.html,/\.guest-actions button\{min-width:44px;min-height:44px/)
  assert.match(p.html,/@media\(prefers-reduced-motion:reduce\)/)
 })
+
+test('removing a claimed item puts only the item name back in the add box',async()=>{
+ const p=await open()
+ p.$('new').value='ice';p.$('add').onsubmit({preventDefault(){}});await settle()
+ await p.answer('maya')
+ const ice=p.server.items.find(i=>i.name==='ice')
+ ice.name='ice cubes';ice.by={name:'leo'};p.server.revision++
+ await p.poll()
+ assert.equal(p.name(ice.id),'ice cubes · leo')
+ p.row(ice.id).querySelector('.remove').click();await settle()
+ assert.equal(p.$('new').value,'ice cubes')
+ assert.equal(p.$('hint').textContent,'removed ice cubes.')
+})
+
+test('another guest who calls themselves you is shown as taken',async()=>{
+ for(const name of ['you',' YOU ','You']){
+  const p=await open({items:[
+   {id:'wine',name:'wine',done:false},
+   {id:'chips',name:'chips',done:false,by:{name}},
+   {id:'milk',name:'milk',done:false}
+  ]})
+  assert.equal(p.name('chips'),'chips · taken')
+  assert.equal(p.claim('chips').hidden,true)
+  p.claim('milk').click();await settle()
+  await p.answer(null)
+  assert.equal(p.name('milk'),'milk · you')
+  p.server.items[0].by={name};p.server.revision++
+  await p.poll()
+  assert.equal(p.name('wine'),'wine · taken')
+ }
+})
