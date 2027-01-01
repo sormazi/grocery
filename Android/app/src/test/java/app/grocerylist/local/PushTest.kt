@@ -86,6 +86,10 @@ class PushTest {
         val raw = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
         return Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw).map { it.senderPerson }
     }
+    private fun timesOf(notification: Notification): List<Long> {
+        val raw = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw).map { it.timestamp }
+    }
     private fun shortcuts() = Fixture.context.getSystemService(ShortcutManager::class.java).dynamicShortcuts
     private fun open(intent: Intent) {
         Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
@@ -212,6 +216,7 @@ class PushTest {
         val people = sendersOf(n)
         assertEquals(listOf("maya", "leo"), people.map { it?.name?.toString() })
         assertTrue(people.all { it?.icon != null })
+        assertTrue(people.none { it?.isImportant == true })
         assertTrue(shortcuts().any { it.id == home })
         val public = n.publicVersion!!
         assertEquals("new message", public.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
@@ -294,5 +299,79 @@ class PushTest {
         assertTrue(messagePush(listOf("leo" to "ok"), list = trip))
         assertTrue(shortcuts().none { it.id == home })
         assertTrue(shortcuts().any { it.id == trip })
+    }
+
+    @Test fun olderMessagesKeepTheirTimes() {
+        assertTrue(messagePush(listOf("maya" to "old"), at = 1_000_000))
+        assertTrue(messagePush(listOf("leo" to "new"), at = 1_030_000))
+        assertEquals(listOf(1_000_000L, 1_030_000L), timesOf(messageShown()!!))
+        assertTrue(messagePush(listOf("maya" to "again"), at = 1_060_000))
+        assertEquals(listOf(1_000_000L, 1_030_000L, 1_060_000L), timesOf(messageShown()!!))
+    }
+
+    @Test fun shortcutsStayWithinThePhoneLimitAndNeverBlockMessages() {
+        val third = "33333333-3333-3333-3333-333333333333"
+        prefs.edit().putString("lists", """[
+            {"id":"$home","name":"home","temporary":false,"owner":"me"},
+            {"id":"$trip","name":"trip","temporary":false,"owner":"leo"},
+            {"id":"$third","name":"school","temporary":false,"owner":"leo"}]""").commit()
+        val sm = Fixture.context.getSystemService(ShortcutManager::class.java)
+        shadowOf(sm).setMaxShortcutCountPerActivity(2)
+        assertTrue(messagePush(listOf("maya" to "one"), list = home, at = 1_000_000))
+        assertTrue(messagePush(listOf("maya" to "two"), list = trip, at = 1_030_000))
+        assertTrue(messagePush(listOf("maya" to "three"), list = third, at = 1_060_000))
+        assertNotNull(messageShown(third))
+        assertTrue(shortcuts().size <= 2)
+        assertTrue(shortcuts().any { it.id == third })
+    }
+
+    @Test fun creatingPushRemovesShortcutsForListsThatAreGone() {
+        assertTrue(messagePush(listOf("maya" to "hi"), list = home))
+        assertTrue(shortcuts().any { it.id == home })
+        prefs.edit().putString("lists", "[]").commit()
+        Push(Fixture.context)
+        assertTrue(shortcuts().isEmpty())
+    }
+
+    @Test fun messagesVibrateByDefault() {
+        assertTrue(messagePush(listOf("maya" to "hi")))
+        val messages = manager.getNotificationChannel("shared-list-messages")!!
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, messages.importance)
+        assertTrue(messages.shouldVibrate())
+    }
+
+    @Test fun loweredListChannelKeepsMessagesQuiet() {
+        manager.createNotificationChannel(NotificationChannel("shared-list-changes", "Shared list changes",
+            NotificationManager.IMPORTANCE_LOW))
+        assertTrue(messagePush(listOf("maya" to "hi")))
+        val messages = manager.getNotificationChannel("shared-list-messages")!!
+        assertEquals(NotificationManager.IMPORTANCE_LOW, messages.importance)
+        assertFalse(messages.shouldVibrate())
+    }
+
+    @Test fun silentListChannelKeepsMessagesSilentAndStill() {
+        manager.createNotificationChannel(NotificationChannel("shared-list-changes", "Shared list changes",
+            NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+        assertTrue(messagePush(listOf("maya" to "hi")))
+        val messages = manager.getNotificationChannel("shared-list-messages")!!
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, messages.importance)
+        assertNull(messages.sound)
+        assertFalse(messages.shouldVibrate())
+    }
+
+    @Test fun allowedUsesListChannelUntilMessagesExists() {
+        manager.createNotificationChannel(NotificationChannel("shared-list-changes", "Shared list changes",
+            NotificationManager.IMPORTANCE_NONE))
+        assertNull(manager.getNotificationChannel("shared-list-messages"))
+        assertFalse(Push(Fixture.context).allowed)
+        manager.createNotificationChannel(NotificationChannel("shared-list-messages", "Messages",
+            NotificationManager.IMPORTANCE_HIGH))
+        assertTrue(Push(Fixture.context).allowed)
+    }
+
+    @Test fun senderLettersAreLikeTheApp() {
+        assertEquals("Ma", senderLetters("maya"))
+        assertEquals("M", senderLetters("m"))
+        assertEquals("Le", senderLetters("Leo"))
     }
 }
