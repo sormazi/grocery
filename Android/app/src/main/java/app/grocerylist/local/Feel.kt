@@ -40,26 +40,56 @@ internal fun hapticFor(moment: FeelMoment, sdkInt: Int = Build.VERSION.SDK_INT):
 
 /**
  * Tracks which message IDs have already been seen in the currently open list so
- * "receive" only sounds for someone else's new messages arriving while the chat is open,
- * once per batch, and never for messages missed while away.
+ * "receive" only sounds for someone else's new messages arriving while the chat is open
+ * and resumed, after the first sync succeeds, once per batch, and never for messages
+ * loaded from the phone or missed while away.
  */
 internal class ReceiveFeelGate {
     private var openListId: String? = null
     private val knownIds = HashSet<String>()
     private var primed = false
+    private var resumed = false
+    private var awaitingSync = true
 
-    /** Call when switching lists or returning from background so missed messages stay silent. */
+    /** Call when switching lists so missed messages stay silent until the first sync finishes. */
     fun prime(listId: String?, currentIds: Collection<String>) {
         openListId = listId
         knownIds.clear()
         knownIds.addAll(currentIds)
         primed = listId != null
+        awaitingSync = true
+    }
+
+    /** Call on ON_RESUME: stays quiet until the first successful sync after returning. */
+    fun onResume(listId: String?, currentIds: Collection<String>) {
+        resumed = true
+        prime(listId, currentIds)
+    }
+
+    /** Call on ON_PAUSE: no sound while the screen is not resumed. */
+    fun onPause() {
+        resumed = false
+        awaitingSync = true
+    }
+
+    /**
+     * Call when a sync attempt completes. Every message present on the list is absorbed;
+     * only a successful sync unlocks receive sounds.
+     */
+    fun onSyncFinished(listId: String?, currentIds: Collection<String>, succeeded: Boolean) {
+        if (listId == null || listId != openListId) return
+        knownIds.addAll(currentIds)
+        if (succeeded) awaitingSync = false
     }
 
     /** Returns true at most once when one or more new messages from someone else arrive on the open list. */
     fun shouldPlay(listId: String?, messages: List<ChatMessage>, me: String?): Boolean {
         if (listId == null || listId != openListId || !primed) {
             prime(listId, messages.map(ChatMessage::id))
+            return false
+        }
+        if (!resumed || awaitingSync) {
+            knownIds.addAll(messages.map(ChatMessage::id))
             return false
         }
         var freshFromOther = false

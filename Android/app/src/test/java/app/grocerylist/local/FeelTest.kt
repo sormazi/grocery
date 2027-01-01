@@ -88,8 +88,9 @@ class FeelTest {
         val m3 = ChatMessage("m3", "yo", true, "u3", 3L, 2_100L)
         val self = ChatMessage("m4", "sup", true, "u1", 4L, 3_000L)
 
-        // Priming on open suppresses messages missed while away.
-        gate.prime("l1", listOf("m1"))
+        // Priming on resume suppresses messages until first successful sync.
+        gate.onResume("l1", listOf("m1"))
+        gate.onSyncFinished("l1", listOf("m1"), succeeded = true)
         assertFalse(gate.shouldPlay("l1", listOf(m1), me = "u1"))
 
         // Several messages from others arriving together sound once.
@@ -104,6 +105,37 @@ class FeelTest {
         assertFalse(gate.shouldPlay("l2", listOf(m1, m2, m3), me = "u1"))
         // No list open stays silent.
         assertFalse(gate.shouldPlay(null, listOf(m1, m2, m3), me = "u1"))
+    }
+
+    @Test fun receiveGateStaysSilentUntilFirstSyncAfterResumeAndWhenPaused() {
+        val gate = ReceiveFeelGate()
+        val m1 = ChatMessage("m1", "old", true, "u2", 1L, 1_000L)
+        val fromDisk = ChatMessage("m2", "loaded from phone", true, "u2", 2L, 2_000L)
+        val firstSync = ChatMessage("m3", "missed while away", true, "u2", 3L, 3_000L)
+        val afterSync = ChatMessage("m4", "live now", true, "u2", 4L, 4_000L)
+        val whilePaused = ChatMessage("m5", "while paused", true, "u2", 5L, 5_000L)
+
+        // Return from background with only m1 loaded.
+        gate.onResume("l1", listOf("m1"))
+        assertFalse(gate.shouldPlay("l1", listOf(m1), me = "u1"))
+
+        // Messages loaded from disk right after returning stay silent.
+        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk), me = "u1"))
+
+        // Offline/failed sync keeps gate quiet.
+        gate.onSyncFinished("l1", listOf("m1", "m2", "m3"), succeeded = false)
+        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync), me = "u1"))
+
+        // First successful sync absorbs missed messages without sounding.
+        gate.onSyncFinished("l1", listOf("m1", "m2", "m3"), succeeded = true)
+        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync), me = "u1"))
+
+        // A new message arriving after the first sync DOES sound.
+        assertTrue(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync, afterSync), me = "u1"))
+
+        // When paused, nothing sounds.
+        gate.onPause()
+        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync, afterSync, whilePaused), me = "u1"))
     }
 
     @Test fun allFiveRawResourcesExistAndAreKept() {
