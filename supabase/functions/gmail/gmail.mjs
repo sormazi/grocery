@@ -4,6 +4,28 @@ const ISSUER = 'https://verifiablecredentials-pa.googleapis.com'
 const KEYS = ISSUER + '/.well-known/vc-public-jwks'
 // Who the answer was made for: the app, by the certificate it is signed with. Add the Play signer at release, as in invites/worker.mjs.
 export const APPS = ['961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659']
+const HEX = /^[0-9a-f]{64}$/i
+function fingerprintList(value) {
+  let items
+  if (Array.isArray(value)) items = value
+  else if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text) return []
+    if (text.startsWith('[')) {
+      try { items = JSON.parse(text) } catch { return [] }
+    } else if (text.includes(',')) items = text.split(',').map(part => part.trim())
+    else items = [text]
+  } else return []
+  if (!Array.isArray(items) || !items.length) return []
+  if (!items.every(item => typeof item === 'string' && HEX.test(item))) return []
+  return items.map(item => item.toLowerCase())
+}
+export function audiencesFor(apps = APPS) {
+  return fingerprintList(apps).flatMap(app => {
+    const print = Uint8Array.from(app.match(/../g), pair => parseInt(pair, 16))
+    return [base64(print), base64url(print)].map(hash => 'origin:android:apk-key-hash:' + hash)
+  })
+}
 const LIFE = 5 * 60, SKEW = 60
 
 const text = new TextEncoder()
@@ -12,10 +34,6 @@ const base64url = bytes => base64(bytes).replaceAll('+', '-').replaceAll('/', '_
 const bytes = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
 const json = value => JSON.parse(new TextDecoder().decode(bytes(value)))
 const sha256 = async value => base64url(await crypto.subtle.digest('SHA-256', text.encode(value)))
-const audiences = APPS.flatMap(app => {
-  const print = Uint8Array.from(app.match(/../g), pair => parseInt(pair, 16))
-  return [base64(print), base64url(print)].map(hash => 'origin:android:apk-key-hash:' + hash)
-})
 
 class Refused extends Error {}
 const must = (fact, why) => { if (!fact) throw new Refused(why) }
@@ -60,7 +78,8 @@ async function signed(jwt, jwk, algorithms) {
 }
 
 /** The address in Google's answer. Throws unless Google signed it, for this phone, this app and this request. */
-export async function verifiedEmail(answer, now, send, isOurs) {
+export async function verifiedEmail(answer, now, send, isOurs, apps = APPS) {
+  const audiences = audiencesFor(apps)
   const vp = (answer?.data ?? answer)?.vp_token?.user_info_query
   const token = Array.isArray(vp) ? vp[0] : vp
   must(typeof token === 'string' && token.length < 20000, 'no credential')
@@ -103,7 +122,7 @@ export async function verifiedEmail(answer, now, send, isOurs) {
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store' } })
 
 /** Without an answer it hands out a request number. With one it returns a token that /auth/v1/verify takes once. */
-export async function handle(request, env, send = fetch, now = Math.floor(Date.now() / 1000)) {
+export async function handle(request, env, send = fetch, now = Math.floor(Date.now() / 1000), apps = APPS) {
   if (request.method !== 'POST') return new Response(null, { status: 405 })
   const raw = await request.text()
   if (raw.length > 30000) return new Response(null, { status: 413 })
@@ -112,7 +131,7 @@ export async function handle(request, env, send = fetch, now = Math.floor(Date.n
     try { body = JSON.parse(raw || '{}') } catch { throw new Refused('not json') }
     if (!body?.answer) return reply({ nonce: await newNonce(env, now) })
     let found
-    try { found = await verifiedEmail(body.answer, now, send, nonce => ours(env, nonce, now)) }
+    try { found = await verifiedEmail(body.answer, now, send, nonce => ours(env, nonce, now), apps) }
     // Anything that can't be read is refused like anything that isn't right.
     catch (error) { throw error instanceof SyntaxError || error instanceof TypeError || error instanceof DOMException ? new Refused('unreadable') : error }
     must(await server(env, send, '/rest/v1/rpc/gmail_nonce', { value: found.nonce }) === true, 'used')

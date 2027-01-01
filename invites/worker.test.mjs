@@ -1,7 +1,7 @@
 // Run with: node --test invites/worker.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import worker from './worker.mjs'
+import worker, { assetLinks } from './worker.mjs'
 
 const code = '36b3e1ae-0229-4139-911d-65b1d4c43555', op = '9f1c0a52-7f0e-4c55-8a7e-2d1b6f0f3c11'
 const env = {SUPABASE_URL:'https://db.example', SUPABASE_KEY:'public'}
@@ -135,6 +135,22 @@ test('the policy pages stay unpublished until every detail is set', async () => 
 })
 test('each policy page links to the other', async () => {
   for (const [i, path] of pages.entries()) assert.ok((await (await ask(path, {}, policy)).text()).includes(`href="${pages[1-i]}"`))
+})
+test('asset links take one fingerprint or a list, and refuse broken settings', async () => {
+  const old = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
+  const newOne = 'b'.repeat(64), unknown = 'c'.repeat(64)
+  const colon = hex => hex.toUpperCase().match(/../g).join(':')
+  const certs = value => assetLinks(value)[0].target.sha256_cert_fingerprints
+  assert.deepEqual(certs(old), [colon(old)])
+  assert.deepEqual(certs([old]), [colon(old)])
+  assert.deepEqual(certs([old, newOne]), [colon(old), colon(newOne)])
+  assert.ok(certs([old, newOne]).includes(colon(newOne)))
+  assert.ok(!certs([old]).includes(colon(unknown)), 'an unknown fingerprint is not accepted')
+  assert.deepEqual(certs([]), [])
+  assert.deepEqual(certs(''), [])
+  assert.deepEqual(certs([old, 'broken']), [])
+  assert.deepEqual(certs([old, 'g'.repeat(64)]), [])
+  assert.deepEqual(await (await ask('/.well-known/assetlinks.json')).json(), assetLinks(old))
 })
 test('invite pages stay out of search', async () => {
   assert.equal((await ask('/grocery/join/'+code)).headers.get('X-Robots-Tag'), 'noindex, nofollow')
