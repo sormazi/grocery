@@ -17,6 +17,7 @@ In a shared list used as a chat, "Ok, see you at 8" arrives as "ok" and "see you
 | Hold someone else's | **reply**, **copy**. The list's owner also gets **delete** |
 | After delete | "message deleted" with **undo** |
 | Not sent yet | "waiting to send" |
+| Sent, seen | One tick, two crossing ticks. Read out as "sent" and "seen" |
 | Notification | "maya: see you at 8". For an item, as today: "maya added milk" |
 
 `UX.md` rules used: undo instead of a confirmation, plain words, no extra steps. A2 designs the screen and names the rest.
@@ -49,6 +50,8 @@ Everything is an ordinary change with `kind: "list"`. No new `kind` and no new s
 **Not saved in the journal:** typing, unread counts, drafts, sounds. Unread is counted on the phone: rows with `say`, from others, after the last `seq` it saw. Sent and seen come from `seq` and `house_seen`, as today.
 
 **Notifications.** In `describe`, an `add` with `say` becomes "maya: " and the message, by the `text` rule, line breaks as spaces, cut at 200 characters. Several in one sync each get a line, oldest first, the newest three. Other changes in the same sync follow on their own line as today, except `from` rows, which add nothing beside their message. The whole text stays within 400. Every other row with `say` sends nothing in this version, and neither do rows with `source: "restore"`. A message deleted in the same sync is left out, and an edited one shows its new words.
+
+Beside `text`, a push with a message carries `data.messages` as a JSON array of `{"who","text"}`, oldest first, the newest three, `text` cut at 200 UTF-16 units as above and `who` at 40, and `data.changes` with today's summary line without messages, left out when there is none; a push without a message keeps today's `data`. `text` and the iPhone alert are unchanged. The whole message, `JSON.stringify({ message })`, stays within 3,800 UTF-8 bytes including this device's token, `android`, `data` and the `apns` headers and payload: when over, the oldest messages are dropped first, then the last one is shortened, and if it still does not fit, `messages` and `changes` are left out and today's message is sent.
 
 **Lists.** The new app never shows a `say` row on the paper, in home, in suggestions or in store alerts, and its replay makes no home item or purchase from one. Older apps do, as they do today.
 

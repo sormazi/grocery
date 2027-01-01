@@ -87,6 +87,20 @@ internal fun isChat(name: String): Boolean {
     return words.size > 2 && words.drop(1).dropLast(1).any { it == "is" || it == "are" || it == "was" || it == "were" }
 }
 
+private val inSentences = subjects + contractions + set("youd wed theyd hed shed is are was were needed please pls")
+
+/**
+ * Whether [name] reads like something said to the others, also when it names something to buy: "i'll get the wine". Not
+ * "salsa?", which people also write on a list. Only for telling a conversation from a list. The line can still be an item.
+ */
+internal fun isMessage(name: String): Boolean {
+    if (isChat(name)) return true
+    val words = nameWords(normalized(name))
+    if (normalized(name).endsWith("?") && words.size > 2 && !isJustAProduct(normalized(name).trimEnd('?', ' '))) return true
+    val text = words.joinToString(" ")
+    return words.size > 1 && !brands.containsMatchIn(text) && !printed.containsMatchIn(text) && words.any { it in inSentences }
+}
+
 /**
  * The lines of one list that are chat. When a list is mostly used to talk, longer lines that name nothing we know
  * count too, such as "avi and sam at 8".
@@ -104,3 +118,6 @@ internal fun List<Stock>.withoutChat(): List<Stock> {
     val chat = chatIn(map(Stock::name))
     return filterNot { it.name in chat && it.level == "have" && it.room == roomFor(it.name) }
 }
+
+/** Whether [word] is only ever part of a sentence, and no thing by itself. */
+internal fun isTalkWord(word: String) = word in inSentences || word in asks || word in verbs || word in politeAsks || word in asked || word in smallTalk || word in openers || isChat(word)
