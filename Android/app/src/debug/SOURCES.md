@@ -19,3 +19,6 @@ All 15 audio files in `res/raw/` are **original procedural syntheses** generated
 | `res/raw/feel_typewriter_send.wav` | typewriter | send | 117.0 ms | 10362 B |
 | `res/raw/feel_typewriter_receive.wav` | typewriter | receive | 95.0 ms | 8422 B |
 | `res/raw/feel_typewriter_claim.wav` | typewriter | claim | 123.0 ms | 10890 B |
+| `res/raw/notify_typewriter_message.wav` | typewriter (notification) | message (two soft keys) | 280.0 ms | 24740 B |
+| `res/raw/notify_typewriter_list.wav` | typewriter (notification) | list change (one key + short carriage slide) | 520.0 ms | 45908 B |
+| `res/raw/notify_typewriter_store.wav` | typewriter (notification) | arriving at a store (clear bell) | 720.0 ms | 63548 B |
