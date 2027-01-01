@@ -33,9 +33,9 @@ class LocationPolicyTest {
         assertTrue(onboarding.contains("backgroundLocationExplanation()"))
         assertTrue(screen.contains("backgroundLocationExplanation()"))
         assertTrue(onboarding.contains("save or find stores. finding sends your rough location to a map service."))
-        assertTrue(screen.contains("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists."))
+        assertTrue(screen.contains("Wingding collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists."))
         assertTrue(screen.contains("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server. Your items are not sent."))
-        assertTrue(backgroundLocationExplanation(false).startsWith("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once"))
+        assertTrue(backgroundLocationExplanation(false).startsWith("Wingding collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once"))
         assertTrue(backgroundLocationExplanation(false).endsWith("reminded about once."))
         assertTrue(backgroundLocationExplanation(true).contains("and, if you turn on nearby stores, when a store near you may sell something on your lists."))
     }

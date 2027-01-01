@@ -109,8 +109,8 @@ internal fun Snapshot.encode(created: Long, stores: List<Store>? = null, lists: 
 internal fun decodeSnapshot(content: ByteArray): Pair<Snapshot, Long> {
     try {
         val root = JSONObject(String(content))
-        if (root.getString("kind") != KIND) throw BackupError("this is not a personal grocery backup")
-        if (root.getInt("format") > FORMAT) throw BackupError("this backup needs a newer version of grocery")
+        if (root.getString("kind") != KIND) throw BackupError("this is not a personal wingding backup")
+        if (root.getInt("format") > FORMAT) throw BackupError("this backup needs a newer version of wingding")
         require(root.getInt("format") == FORMAT)
         return snapshotOf(root) to root.getLong("created")
     } catch (e: BackupError) {
@@ -217,9 +217,9 @@ internal object Archive {
     fun unpack(copy: ByteArray): ByteArray = unzip(copy.copyOfRange(open.size, copy.size))
 
     fun check(file: ByteArray) {
-        if (file.size > FILE_LIMIT) throw BackupError("file is too large to be a grocery backup")
-        if (file.size < HEADER + 16 || !file.copyOf(magic.size).contentEquals(magic)) throw BackupError("this is not a grocery backup")
-        if (file[8] > 1) throw BackupError("this backup needs a newer version of grocery")
+        if (file.size > FILE_LIMIT) throw BackupError("file is too large to be a wingding backup")
+        if (file.size < HEADER + 16 || !file.copyOf(magic.size).contentEquals(magic)) throw BackupError("this is not a wingding backup")
+        if (file[8] > 1) throw BackupError("this backup needs a newer version of wingding")
         if (file[8] != 1.toByte() || ByteBuffer.wrap(file, 9, 4).int !in ROUNDS..5_000_000) throw BackupError(DAMAGED)
     }
 

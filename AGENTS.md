@@ -1,4 +1,4 @@
-# Grocery: rules for every agent
+# Wingding: rules for every agent
 
 Android app (Kotlin/Compose), a browser guest page, three Cloudflare Workers, one Supabase project. The repository is public.
 Read this first. Then read only the scoped file for the directory you touch. `UX.md` governs anything a person sees.
@@ -43,6 +43,7 @@ Changing one takes an accepted RFC in `docs/rfcs/` first. Why each exists: `docs
 - All movement comes from `Motion.kt`. No debugging tools on screens people see.
 - Never say or imply that lists are encrypted. "Encrypted" is only for a backup with a recovery phrase.
 - No item, list or member name and no location in logs, crash reports, analytics, test output or commits.
+- The app is called **Wingding**, lowercase `wingding` inside the app's own sentences. `grocery` stays in everything a person doesn't read: package and bundle id, links, Keystore aliases, saved settings, file formats, database, Workers, build settings, classes and files. Renaming one of those loses data, breaks links or stops updates. "grocery" is still fine as an ordinary word.
 
 ## Commands
 Run Android tests with no Supabase settings: some fail when those are set. JDK 17 and the Android SDK are needed, and a newer JDK fails.

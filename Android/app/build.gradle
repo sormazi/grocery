@@ -92,6 +92,23 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+// Fetch the SDK jars before tests. Robolectric then reads this directory and cannot download.
+def robolectricJarDir = layout.buildDirectory.dir('robolectric-jars')
+def fetchRobolectricJars = tasks.register('fetchRobolectricJars') {
+    outputs.dir(robolectricJarDir)
+    outputs.upToDateWhen { false }
+    doLast {
+        def dest = robolectricJarDir.get().asFile
+        dest.mkdirs()
+        exec {
+            commandLine 'bash', rootProject.file('../.github/fetch-robolectric.sh').absolutePath, dest.absolutePath
+        }
+    }
+}
+tasks.withType(Test).configureEach {
+    dependsOn fetchRobolectricJars
+    systemProperty 'robolectric.dependency.dir', robolectricJarDir.get().asFile.absolutePath
+}
 kotlin { jvmToolchain(17) }
 dependencies {
     testImplementation 'junit:junit:4.13.2'
