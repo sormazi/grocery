@@ -292,6 +292,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             wasConversing[0] = true
             app.currentVoice?.let { if (!it.stopped) it.cancelled = true }
         } else if (wasConversing[0] || tour) {
+            household.setTyping(false)
             wasConversing[0] = false
             menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit()
         }
@@ -381,6 +382,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             } else {
                 val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                 if (app.talk.send(draft, reply)) {
+                    household.setTyping(false)
                     draft = ""
                     replyToId = null
                 }
@@ -663,7 +665,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         MessageBox(
                             value = draft,
-                            onValueChange = { draft = it },
+                            onValueChange = {
+                                draft = it
+                                household.setTyping(it.isNotEmpty())
+                            },
                             onSend = add,
                             modifier = Modifier.teaches(Lesson.Add),
                             replyingTo = replyTo?.text,

@@ -64,6 +64,41 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     internal var askSync:(String,Long,JSONArray)->JSONObject = { list,after,ops -> api.rpc("sync",list,after=after,ops=ops) }
     internal var listen:(String,String,(Set<String>)->Unit,()->Unit,()->Unit,()->Unit)->WebSocket = api::subscribe
     private val lookAgain = Runnable { askWhoSaw() }
+    internal val typingState = TypingState()
+    var typingNow by mutableStateOf<List<String>>(emptyList())
+        private set
+    private val expireTyping = Runnable {
+        if (typingState.expire()) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
+    private fun scheduleTypingExpiry() {
+        main.removeCallbacks(expireTyping)
+        val delay = typingState.nextExpiryDelayMs() ?: return
+        main.postDelayed(expireTyping, delay)
+    }
+    internal fun receiveTyping(payload: JSONObject?) {
+        val (id, on) = parseTyping(payload) ?: return
+        if (typingState.receive(id, on, uid, present, seen?.sharing == true)) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
+    internal fun setTyping(on: Boolean) {
+        val current = house ?: return
+        val me = uid ?: return
+        if (!conversations) return
+        if (typingState.shouldSend(on, present.any { it != me }, seen?.sharing == true)) {
+            runCatching { socket?.sayTyping(current, me, on) }
+        }
+    }
+    internal fun typingArrivedMessage(actor: String?) {
+        if (actor != null && typingState.onMessageFrom(actor)) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
     /** Whether the group invite link of this list is on. Only its owner is told. */
@@ -157,6 +192,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     /** [turning] when Android only makes the screen again, such as after turning the phone. */
     fun pause(turning:Boolean=false) {
+        if (!turning) setTyping(false)
         turned=if (turning) Turned(house,left,missed,opening) else null
         active = false
         visible = null
@@ -171,6 +207,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         socket?.cancel()
         socket=null
         present=emptySet()
+        typingState.clear()
+        typingState.resetSent()
+        typingNow=emptyList()
+        main.removeCallbacks(expireTyping)
         main.removeCallbacks(heartbeat)
         main.removeCallbacks(lookAgain)
     }
@@ -603,14 +643,25 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=askSync(current,cursor,pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=listen(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
-                                // Someone who just opened the list needs a moment before they have seen it.
-                                if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
-                                present=it
-                            } } },
-                            { main.post { if (generation==epoch && awaiting()) lookSoon() } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
-                            main.post { if (generation==epoch) { disconnect(); reconnect() } }
-                        })
+                        val onPresent: (Set<String>) -> Unit = { main.post { if (generation==epoch) {
+                            // Someone who just opened the list needs a moment before they have seen it.
+                            if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
+                            present=it
+                            if (typingState.onPresence(it)) {
+                                typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+                                scheduleTypingExpiry()
+                            }
+                        } } }
+                        val onLooked: () -> Unit = { main.post { if (generation==epoch && awaiting()) lookSoon() } }
+                        val onChanged: () -> Unit = { main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } }
+                        val onLost: () -> Unit = { main.post { if (generation==epoch) { disconnect(); reconnect() } } }
+                        val ws = if (listen === api::subscribe) {
+                            api.subscribe(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost) { payload ->
+                                main.post { if (generation==epoch) receiveTyping(payload) }
+                            }
+                        } else {
+                            listen(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost)
+                        }
                         main.post {
                             if (epoch==generation && active) {
                                 socket=ws
@@ -633,6 +684,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         switch(null,false)
                     } else {
                         val changes=response.getJSONArray("changes")
+                        for (i in 0 until changes.length()) {
+                            changes.optJSONObject(i)?.optString("actor")?.takeIf { it.isNotEmpty() }?.let(::typingArrivedMessage)
+                        }
                         val revision=app.revision
                         Memory.queue.execute {
                             val apply=runCatching {
