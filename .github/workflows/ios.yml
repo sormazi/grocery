@@ -44,6 +44,41 @@ jobs:
             echo "::error title=iOS build failed::$msg"
             exit "$status"
           fi
+      - name: Build Release for the simulator without signing
+        run: |
+          mkdir -p out
+          set +e
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO build > out/build-release.txt 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" out/build-release.txt | tail -40 || true
+            msg=$(python3 -c "text=open('out/build-release.txt').read(); lines=[l for l in text.splitlines() if ': error:' in l] or text.splitlines()[-25:]; print('%0A'.join(lines[-25:]).replace('%','%25'))")
+            echo "::error title=iOS Release build failed::$msg"
+            exit "$status"
+          fi
+          plist="build-release/Build/Products/Release-iphonesimulator/Grocery.app/Info.plist"
+          if [ ! -f "$plist" ]; then
+            echo "::error title=iOS Release Info.plist missing::no built Info.plist at $plist"
+            exit 1
+          fi
+          python3 - "$plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              root = plistlib.load(f)
+          def has_key(node, key):
+              if isinstance(node, dict):
+                  return key in node or any(has_key(v, key) for v in node.values())
+              if isinstance(node, list):
+                  return any(has_key(v, key) for v in node)
+              return False
+          if has_key(root, "NSAllowsLocalNetworking"):
+              print("::error title=iOS Release allows local networking::NSAllowsLocalNetworking is in the Release app's Info.plist")
+              sys.exit(1)
+          print("Release Info.plist has no NSAllowsLocalNetworking")
+          PY
       - name: Replay journals (fails on the first different list)
         run: |
           set -o pipefail
