@@ -17,6 +17,7 @@ private extension View {
 struct GroceryScreen: View {
     @ObservedObject var model: Grocery
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var draft = ""
     @State private var showLists = false
     @State private var showInvite = false
@@ -287,12 +288,12 @@ struct GroceryScreen: View {
 
     private func row(_ item: Item, firstTarget: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 0) {
                 Button {
                     model.toggle(item)
                 } label: {
                     Text(item.done ? "[x]" : "[ ]")
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .anchorPreference(key: TourTargets.self, value: .bounds) {
                             firstTarget ? [2: $0] : [:]
                         }
@@ -302,37 +303,63 @@ struct GroceryScreen: View {
                     editName = item.name
                     editItem = item
                 } label: {
-                    HStack(spacing: 0) {
-                        Text(item.name)
-                            .strikethrough(item.done)
-                            .foregroundStyle(item.done ? Color.secondary : Color.primary)
-                        if let getter = model.getter(item) {
-                            Text(" · \(getter.text)")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .accessibilityLabel(getter.spoken)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                                .strikethrough(item.done)
+                                .foregroundStyle(item.done ? Color.secondary : Color.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let getter = model.getter(item) {
+                                Text(getter.text)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityLabel(getter.spoken)
+                            }
                         }
-                        Spacer(minLength: 0)
-                        if let adder = model.adder(item) {
-                            Text(adder.initial)
-                                .font(.system(size: 12, weight: .regular, design: .monospaced))
-                                .frame(width: 24, height: 24)
-                                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
-                                .accessibilityLabel("added by \(adder.name)")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    } else {
+                        HStack(spacing: 0) {
+                            Text(item.name)
+                                .strikethrough(item.done)
+                                .foregroundStyle(item.done ? Color.secondary : Color.primary)
+                            if let getter = model.getter(item) {
+                                Text(" · \(getter.text)")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .accessibilityLabel(getter.spoken)
+                            }
+                            Spacer(minLength: 0)
+                            if let adder = model.adder(item) {
+                                Text(adder.initial)
+                                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                                    .accessibilityLabel("added by \(adder.name)")
+                            }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
                 .accessibilityLabel(rowLabel(item))
-                Button {
-                    model.delete(item)
-                } label: {
-                    Text("×")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
+                VStack(spacing: 2) {
+                    if let adder = model.adder(item), dynamicTypeSize.isAccessibilitySize {
+                        Text(adder.initial)
+                            .font(.system(size: 12, weight: .regular, design: .monospaced))
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                            .accessibilityLabel("added by \(adder.name)")
+                    }
+                    Button {
+                        model.delete(item)
+                    } label: {
+                        Text("×")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Delete \(item.name)")
                 }
-                .accessibilityLabel("Delete \(item.name)")
             }
             Divider().overlay(Color.primary.opacity(0.12))
         }

@@ -292,6 +292,7 @@ struct InviteView: View {
                     HStack {
                         Button("not now") { onClose() }
                             .tapTarget()
+                            .foregroundStyle(Color.primary)
                             .disabled(model.busy)
                         Spacer()
                         Button("decline") {
