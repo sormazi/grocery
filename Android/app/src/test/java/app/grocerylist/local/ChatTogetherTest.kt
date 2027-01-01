@@ -73,7 +73,7 @@ class ChatTogetherTest {
         context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java).create()
         app.household.askSync = { _, after, ops -> answer(after, ops) }
-        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
         controller!!.start().resume().visible()
         idle()
     }
@@ -155,7 +155,7 @@ class ChatTogetherTest {
         assertNotNull(talk.deleted)
         controller!!.recreate()
         app.household.askSync = { _, after, ops -> answer(after, ops) }
-        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
         idle()
         println("A5-ROTATE deletedMessages=" + words() + " undoBanner=" + (talk.deleted?.text) + " serverDeletes=" + sent("delete").size)
         assertFalse("Keep? delete?" in words())
@@ -174,7 +174,7 @@ class ChatTogetherTest {
         talk.delete(message("Keep? delete?")); idle()
         controller!!.recreate()
         app.household.askSync = { _, after, ops -> answer(after, ops) }
-        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
         idle()
         assertEquals("Keep? delete?", talk.deleted?.text)
         pass(60)
