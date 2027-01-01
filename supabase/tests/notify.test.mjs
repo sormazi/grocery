@@ -296,3 +296,127 @@ test('a missing Apple key leaves the iPhone token and still reaches Android', as
   const logged = errors.join('\n')
   for (const word of ['iphone-token', 'android-token', 'milk', 'leo']) assert.ok(!logged.includes(word))
 })
+
+const sentFor = async (changes, who = 'maya', extra = {}) => {
+  const w = world({ house:'h', list:'home', who, changes, devices:[{ token:'one', user:'a' }], ...extra })
+  assert.equal((await w.run()).status, 204)
+  return JSON.parse(w.sent()[0].body).message
+}
+const partBytes = message => Buffer.byteLength(JSON.stringify(message.data), 'utf8') +
+  Buffer.byteLength(JSON.stringify(message.apns.payload), 'utf8')
+
+test('a message adds messages beside today\'s text and iPhone alert', async () => {
+  const changes = [say(message('Ok, see you at 8!'))]
+  const sent = await sentFor(changes)
+  assert.deepEqual(JSON.parse(sent.data.messages), [{ who:'maya', text:'Ok, see you at 8!' }])
+  assert.equal(Object.hasOwn(sent.data, 'changes'), false)
+  assert.equal(sent.data.text, 'maya: Ok, see you at 8!')
+  assert.deepEqual(sent.apns.payload.aps,
+    { alert:{ title:'home', body:'maya: Ok, see you at 8!' }, sound:'default', 'thread-id':'h' })
+  assert.ok(partBytes(sent) <= 3800)
+})
+
+test('several messages go oldest first, newest three, with who cut at 40', async () => {
+  const sent = await sentFor([
+    say(message('first')), say(message('second')), say(message('third')), say(message('fourth'))
+  ])
+  assert.deepEqual(JSON.parse(sent.data.messages).map(({ text }) => text), ['second', 'third', 'fourth'])
+  assert.ok(JSON.parse(sent.data.messages).every(({ who }) => who === 'maya'))
+  const long = await sentFor([say(message('hi'))], 'm'.repeat(60))
+  assert.deepEqual(JSON.parse(long.data.messages), [{ who:'m'.repeat(39) + '…', text:'hi' }])
+  assert.ok(JSON.parse(long.data.messages)[0].who.length <= 40)
+})
+
+test('a message and an item in one sync split into messages and changes', async () => {
+  const changes = [{ kind:'list', rows: [
+    message("I'll get the Milk", { id:'m1' }),
+    { id:'milk', name:'milk', action:'add', source:'typed', from:['m1'] },
+    { id:'eggs', name:'eggs', action:'add', source:'typed' }
+  ] }]
+  const sent = await sentFor(changes)
+  assert.deepEqual(JSON.parse(sent.data.messages), [{ who:'maya', text:"I'll get the Milk" }])
+  assert.equal(sent.data.changes, 'maya added eggs')
+  assert.equal(sent.data.text, "maya: I'll get the Milk\nmaya added eggs")
+  assert.equal(sent.apns.payload.aps.alert.body, sent.data.text)
+})
+
+test('only an item leaves data exactly as today', async () => {
+  const sent = await sentFor([list(['add', 'milk'])], 'leo')
+  assert.equal(JSON.stringify(sent.data),
+    JSON.stringify({ user:'a', house:'h', list:'home', text:'leo added milk' }))
+})
+
+test('an edit and a delete in the same sync reach messages', async () => {
+  const changes = [
+    say(message('See you at 8', { id:'m1' })),
+    say({ id:'m1', name:'See you at 9', text:'See you at 9', action:'edit', say:true, source:'typed' }),
+    say(message('oops wrong chat', { id:'m2' })),
+    say({ id:'m2', name:'oops wrong chat', action:'delete', say:true, source:'typed' }),
+    say(message('still here', { id:'m3' }))
+  ]
+  const sent = await sentFor(changes)
+  assert.deepEqual(JSON.parse(sent.data.messages), [
+    { who:'maya', text:'See you at 9' }, { who:'maya', text:'still here' }
+  ])
+  assert.equal(sent.data.text, 'maya: See you at 9\nmaya: still here')
+})
+
+test('size limit counts emoji, quotes and long Japanese in UTF-8 bytes', async () => {
+  const family = '👨‍👩‍👧‍👦'
+  const changes = [
+    say(message(`"hi" ${family}`, { id:'m1' })),
+    say(message('あ'.repeat(200), { id:'m2' })),
+    say(message('"'.repeat(200), { id:'m3' }))
+  ]
+  const sent = await sentFor(changes)
+  assert.ok(partBytes(sent) <= 3800)
+  assert.ok(Buffer.byteLength(JSON.stringify(sent), 'utf8') <= 4096)
+  const messages = JSON.parse(sent.data.messages)
+  assert.ok(messages.length >= 1 && messages.length <= 3)
+  assert.ok(messages.length > 0)
+  for (const { text } of messages) assert.ok(text.length <= 200)
+  const first = await sentFor([say(message(`"hi" ${family}`, { id:'m1' }))])
+  assert.deepEqual(JSON.parse(first.data.messages), [{ who:'maya', text:`"hi" ${family}` }])
+})
+
+test('over 3800 bytes drops oldest messages first', async () => {
+  const long = 'あ'.repeat(400)
+  // Long actor text and the messages array push all three over the limit.
+  const changes = [
+    say(message('あ'.repeat(200), { id:'m1' })),
+    say(message('い'.repeat(200), { id:'m2' })),
+    say(message('う'.repeat(200), { id:'m3' }))
+  ]
+  const sent = await sentFor(changes, long)
+  assert.ok(partBytes(sent) <= 3800)
+  const messages = JSON.parse(sent.data.messages)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].text, 'う'.repeat(200))
+  assert.equal(sent.data.text, describe(changes, long))
+  // A short unicode-free set stays complete.
+  const short = await sentFor([say(message('oldest')), say(message('middle')), say(message('newest'))])
+  assert.deepEqual(JSON.parse(short.data.messages).map(({ text }) => text), ['oldest', 'middle', 'newest'])
+})
+
+test('over 3800 bytes shortens the last message before falling back', async () => {
+  const changes = [say(
+    message('い'.repeat(200), { id:'m1' }),
+    { id:'milk', name:'milk', action:'add', source:'typed' }
+  )]
+  const actor = 'あ'.repeat(300)
+  const sent = await sentFor(changes, actor)
+  assert.ok(partBytes(sent) <= 3800)
+  const messages = JSON.parse(sent.data.messages)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].who.length, 40)
+  assert.ok(messages[0].text.length < 200 && messages[0].text.endsWith('…'))
+  assert.ok(sent.data.text.length <= 400)
+  assert.equal(sent.apns.payload.aps.alert.body, sent.data.text)
+
+  const huge = 'あ'.repeat(500)
+  const fallback = await sentFor(changes, huge)
+  assert.ok(partBytes(fallback) <= 3800)
+  assert.equal(Object.hasOwn(fallback.data, 'messages'), false)
+  assert.equal(Object.hasOwn(fallback.data, 'changes'), false)
+  assert.equal(fallback.data.text, fallback.apns.payload.aps.alert.body)
+})
