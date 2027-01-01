@@ -100,7 +100,9 @@ async function list(request, env, code) {
     const result = await answer.json()
     if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)
     if (!result) return status(410)
-    return Response.json(names ? {...result, guest_names:true} : result, {headers})
+    const {items, ...rest} = result
+    return Response.json(names ? {...result, guest_names:true}
+      : items ? {...rest, items:items.map(({by, ...item}) => item)} : result, {headers})
   } catch { return status(502) }
 }
 
