@@ -240,31 +240,55 @@ internal class ChatList(
 
     /**
      * Explicit `claim` / `unclaim` rows to append to the same change when [me] writes [line].
-     * - Claim ("i'll get the wine"): appends a `claim` row AFTER any `add` row of the item,
-     *   targeting the item in [adding], an open item matching the claim, an earlier line, or [line] itself.
-     * - Backing out ("actually i can't", "i can't get the ice"): appends `unclaim` rows for open items
-     *   that [me] currently holds and that the line is about.
+     * - Claims are read from `chat(items, me) + line` ONLY (never polluting "it" with held items).
+     *   Emits one `claim` row per claim whose `by == me`, after any `add` row of the item.
+     * - Backing out ("actually i can't", "i can't get the wine", "i can't make it") matches against
+     *   what [holders] says [me] holds, in a separate read so held items never affect claim targets.
+     *   "actually i can't" frees what [me] took last (including tapped items); "i can't make it"
+     *   frees everything [me] holds.
      */
     fun claimRowsFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>): List<Change> {
-        val currentHolders = if (me != null) holders(items, me) else emptyMap()
-        val heldIdeas = if (me != null) items.filter { it.id in made && !it.done && currentHolders[it.id]?.member == me }.map { Said(it.id, me, it.name) } else emptyList()
-        val reading = readChat(chat(items, me) + heldIdeas + Said(line.id, me, text))
+        if (me == null) return emptyList()
+        val chatLines = chat(items, me)
+        val clauses = if (Regex("\\b(?:but|however)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            text.split(Regex("\\b(?:but|however)\\b", RegexOption.IGNORE_CASE)).map { it.trim() }.filter { it.isNotEmpty() }
+        } else listOf(text)
+        val claimReading = readChat(chatLines + clauses.map { Said(line.id, me, it) })
         val out = mutableListOf<Change>()
-        val claim = reading.claims.firstOrNull { it.line == line.id }
-        if (claim != null) {
+        val claimedIds = HashSet<String>()
+        for (claim in claimReading.claims) {
+            if (claim.line != line.id || claim.by != me) continue
             val target = adding.firstOrNull { productKey(it.item.name) == claim.key }?.item
                 ?: items.firstOrNull { (!exists || it.id in made) && !it.done && (it.id in claim.about || productKey(it.name) == claim.key) }
                 ?: items.firstOrNull { !it.done && productKey(it.name) == claim.key }
                 ?: line
-            out += Change(target, "claim", "chat")
+            if (claimedIds.add(target.id)) out += Change(target, "claim", "chat")
         }
-        val drops = reading.dropped.filter { it.line == line.id && it.by == me }
-        if (drops.isNotEmpty() && me != null) {
+
+        // For backing out, read drops against held items in a separate pass (never affecting claimReading).
+        val currentHolders = holders(items, me)
+        val myHeldItems = items.filter { !it.done && currentHolders[it.id]?.member == me }
+        val drops = if (myHeldItems.isNotEmpty()) {
+            // Order held items by when they were last claimed so "actually i can't" frees the latest one.
+            val orderedHeld = myHeldItems.sortedBy { item ->
+                val reachable = reach(item.id)
+                val lastTapOrder = reachable.asSequence()
+                    .flatMap { idTaps[it].orEmpty().asSequence() }
+                    .filter { it.on && it.holder?.member == me }
+                    .maxOfOrNull(IdTap::order) ?: -1
+                val lastSayOrder = saidOrder[item.id] ?: -1
+                maxOf(lastTapOrder, lastSayOrder)
+            }
+            val syntheticHeld = orderedHeld.map { Said(it.id, me, "i'll get ${it.name}") }
+            readChat(syntheticHeld + clauses.map { Said(line.id, me, it) }).dropped
+                .filter { it.line == line.id && it.by == me }
+        } else emptyList()
+
+        if (drops.isNotEmpty()) {
             val released = HashSet<String>()
             for (drop in drops) {
-                for (item in items) {
-                    if (item.done || item.id in released) continue
-                    if (currentHolders[item.id]?.member != me) continue
+                for (item in myHeldItems) {
+                    if (item.id in released) continue
                     val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
                     val matches = drop.key.isEmpty() || drop.key in names || item.id in drop.about || drop.about.any { it in reach(item.id) }
                     if (matches) {

@@ -1,7 +1,11 @@
 package app.grocerylist.local
 
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import okhttp3.Request
+import okhttp3.WebSocket
+import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,7 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -263,6 +269,193 @@ class GuestClaimsTest {
             val getters = db.chatList().getters(items, me = null)
             // Only the shopping list item counts on the tile, not the chat line it came from.
             assertEquals(mapOf("item1" to m), getters)
+        }
+    }
+
+    @Test fun claimRowsTableAndMixedLineRoundTripThroughHolders() {
+        val me = "10000000-0000-4000-8000-000000000001"
+        val maya = "10000000-0000-4000-8000-000000000002"
+
+        fun runCase(dbName: String, initial: JSONArray, text: String, check: (List<Change>, Map<String, ClaimHolder>) -> Unit) {
+            freshDb(dbName).use { memory ->
+                val db = memory.writableDatabase
+                db.receive(initial)
+                val items = db.listItems()
+                val chat = db.chatList(me)
+                val line = Item(normalized(text), false, "new-line")
+                val rows = chat.claimRowsFor(line, text, me, items, emptyList())
+                val op = saying(line.id, text, null, rows)!!
+                val nextSeq = initial.length() + 1L
+                db.receive(JSONArray().put(JSONObject().put("seq", nextSeq).put("actor", me).put("payload", op)))
+                val afterHolders = db.chatList(me).holders(db.listItems(), me)
+                check(rows, afterHolders)
+            }
+        }
+
+        // 1. "i'll get the wine and ice" -> claims BOTH wine and ice
+        val list1 = JSONArray().put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+            {"kind":"list","id":"c1","time":1,"rows":[
+                {"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]},
+                {"id":"i1","name":"ice","done":false,"action":"add","source":"chat","from":["p1"]}
+            ]}
+        """.trimIndent())))
+        runCase("tbl-1.db", list1, "i'll get the wine and ice") { rows, holders ->
+            assertEquals(setOf("w1", "i1"), rows.filter { it.action == "claim" }.map { it.item.id }.toSet())
+            assertEquals(me, holders["w1"]?.member)
+            assertEquals(me, holders["i1"]?.member)
+        }
+
+        // 2. "yes please" after maya asked "should i get the ice?" -> NO row written; maya holds ice
+        val list2 = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"i1","name":"ice","done":false,"action":"add","source":"chat","from":["p1"]}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", maya).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"m1","name":"should i get the ice?","done":false,"action":"add","source":"typed","say":true,"text":"should i get the ice?"}]}
+            """.trimIndent())))
+        runCase("tbl-2.db", list2, "yes please") { rows, holders ->
+            assertTrue("expected no row when confirming maya's offer, got $rows", rows.isEmpty())
+            assertEquals(maya, holders["i1"]?.member)
+        }
+
+        // 3. "i'll get it" after "can you get the milk?" while holding wine -> claims milk, NOT wine
+        val list3 = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[
+                    {"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]},
+                    {"id":"k1","name":"milk","done":false,"action":"add","source":"chat","from":["p1"]}
+                ]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", maya).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"m1","name":"can you get the milk?","done":false,"action":"add","source":"typed","say":true,"text":"can you get the milk?"}]}
+            """.trimIndent())))
+        runCase("tbl-3.db", list3, "i'll get it") { rows, holders ->
+            assertEquals(listOf("claim" to "k1"), rows.map { it.action to it.item.id })
+            assertEquals(me, holders["k1"]?.member)
+            assertEquals(me, holders["w1"]?.member)
+        }
+
+        // 4. "actually i can't" after tapping wine -> unclaim wine
+        val list4 = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+        runCase("tbl-4.db", list4, "actually i can't") { rows, holders ->
+            assertEquals(listOf("unclaim" to "w1"), rows.map { it.action to it.item.id })
+            assertNull(holders["w1"])
+        }
+
+        // 5. "i can't make it" frees everything you hold
+        val list5 = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[
+                    {"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]},
+                    {"id":"i1","name":"ice","done":false,"action":"add","source":"chat","from":["p1"]}
+                ]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[
+                    {"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"},
+                    {"id":"i1","name":"ice","done":false,"action":"claim","source":"manual"}
+                ]}
+            """.trimIndent())))
+        runCase("tbl-5.db", list5, "i can't make it") { rows, holders ->
+            assertEquals(setOf("w1", "i1"), rows.filter { it.action == "unclaim" }.map { it.item.id }.toSet())
+            assertNull(holders["w1"])
+            assertNull(holders["i1"])
+        }
+
+        // 6. Mixed line: "i can't get the wine but i'll get ice" -> unclaim wine AND claim ice
+        val list6 = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[
+                    {"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]},
+                    {"id":"i1","name":"ice","done":false,"action":"add","source":"chat","from":["p1"]}
+                ]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+        runCase("tbl-6.db", list6, "i can't get the wine but i'll get ice") { rows, holders ->
+            assertEquals(setOf("unclaim" to "w1", "claim" to "i1"), rows.map { it.action to it.item.id }.toSet())
+            assertNull(holders["w1"])
+            assertEquals(me, holders["i1"]?.member)
+        }
+    }
+
+    private object QuietSocket : WebSocket {
+        override fun cancel() {}
+        override fun close(code: Int, reason: String?) = true
+        override fun queueSize() = 0L
+        override fun request() = Request.Builder().url("https://example.com").build()
+        override fun send(text: String) = true
+        override fun send(bytes: ByteString) = true
+    }
+
+    private fun idleQueues() {
+        Memory.queue.submit {}.get()
+        Household.network.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun talkSendAndAddNamesBothWriteClaimRows() {
+        val me = "u1"
+        val shared = "shared-$me-l1.db"
+        context.deleteDatabase(shared)
+        context.getSharedPreferences("house", 0).edit()
+            .putString("uid", me)
+            .putString("names", """{"u1":"avi","u2":"maya"}""")
+            .putString("house", "l1")
+            .putString("file", shared)
+            .putString("lists", """[{"id":"l1","name":"party","temporary":false,"owner":"u1"}]""")
+            .commit()
+        context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
+        context.getSharedPreferences("GroceryActivity", 0).edit()
+            .putBoolean("walkthroughSeen", true)
+            .putBoolean("historyNoticeSeen", true)
+            .commit()
+
+        val built = Robolectric.buildActivity(GroceryActivity::class.java).create()
+        val app = built.get()
+        app.household.askSync = { _, _, _ -> JSONObject().put("house", "l1").put("revision", 0).put("changes", JSONArray()) }
+        app.household.listen = { _, _, _, _, _, _, _ -> QuietSocket }
+        built.start().resume().visible()
+        idleQueues()
+
+        try {
+            // 1. Conversation: Talk.send("i'll get wine and ice") writes claim rows in the same op.
+            assertTrue(app.talk.send("i'll get wine and ice"))
+            idleQueues()
+            Memory(context, shared).use { memory ->
+                val db = memory.readableDatabase
+                val ops = db.rawQuery("SELECT payload FROM journal ORDER BY rowid", null).use { c ->
+                    buildList { while (c.moveToNext()) add(JSONObject(c.getString(0))) }
+                }
+                val claimRows = ops.last().getJSONArray("rows").objects().filter { it.optString("action") == "claim" }
+                assertTrue("Talk.send should write claim rows in same change", claimRows.isNotEmpty())
+            }
+
+            // 2. Ordinary text box: GroceryActivity.add("i'll get chips") writes claim row.
+            app.add("i'll get chips")
+            idleQueues()
+            Memory(context, shared).use { memory ->
+                val db = memory.readableDatabase
+                val ops = db.rawQuery("SELECT payload FROM journal ORDER BY rowid", null).use { c ->
+                    buildList { while (c.moveToNext()) add(JSONObject(c.getString(0))) }
+                }
+                val allClaimRows = ops.flatMap { it.optJSONArray("rows")?.objects().orEmpty() }
+                    .filter { it.optString("action") == "claim" && it.optString("name").contains("chips") }
+                assertTrue("GroceryActivity.add should write claim row for chips", allClaimRows.isNotEmpty())
+            }
+        } finally {
+            built.pause().stop().destroy()
+            idleQueues()
         }
     }
 }
