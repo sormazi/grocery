@@ -61,8 +61,6 @@ Merge · deploy · live SQL · publish · new company or data · policy text · 
 ## What GitHub can enforce today
 Every agent works through one GitHub account, `sormazi`. GitHub does not let an account approve its own pull request, so a required approval would block every merge, and `CODEOWNERS` cannot tell the agents apart.
 
-Devin is the exception: it has a GitHub identity of its own, so rules on `main` can stop it from merging.
-
 Until each agent has its own GitHub identity, the rule is kept this way:
 1. Branch protection requires the CI checks and resolved conversations, not an approval.
 2. The reviewer posts one comment: `Review: A4 · <commit> · pass` or `changes needed`, with what they ran.
