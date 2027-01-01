@@ -201,13 +201,13 @@ From the Android screens on `main` (order and words copied):
   `testCopyPersonalItemsWithCancel` (adds tea on the personal list; cancel
   sends no op; copy sends one `import` op and shows `Edit tea` on the shared
   list).
-- **GitHub checks on `7fb221c`**: `ios`, `ui`, `pictures`, `server`,
-  `contracts` and `secrets` **passed**; `Supabase Preview` skipped.
-  `android` failed in "Test and build" because Robolectric could not fetch
+- **GitHub checks on `7fb221c`**: `ios`, `ui`, `pictures`, `android`,
+  `server`, `contracts` and `secrets` all **passed**; `Supabase Preview`
+  skipped. The first `android` run failed in "Test and build" because
+  Robolectric could not fetch
   `org.robolectric:android-all-instrumented:14-robolectric-10818077-i7`
   from Maven; all 15 `TourTest` cases failed with that fetch error in the
-  `android-test-report` artifact. No Android file changed, and the same
-  Android tree passed `android` on `a4/G-223-ios-live` at `43273c7`.
+  `android-test-report` artifact. The rerun passed. No Android file changed.
 - **Local networking only in Debug**: `cpp -P -DDEBUG=1 iOS/Grocery/Info.plist`
   contains `NSAllowsLocalNetworking` once; `cpp -P iOS/Grocery/Info.plist`
   has none, and both outputs parse as plists. `INFOPLIST_PREPROCESS = YES`
