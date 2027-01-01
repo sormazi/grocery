@@ -1,5 +1,7 @@
 # Deploy guest names and meal drafts
 
+#113 and #107 must be on `main` before the Worker is deployed.
+
 Release owner only for every live step below: publishing the policy text, running live SQL, deploying a Worker, changing a Worker secret/flag, and publishing the app. Other agents test and review. No keys, addresses or account names are in this file.
 
 Both features use the same privacy policy text PR. Publish that text once before the first feature goes live; if the two ship separately, the same publish covers both. From `invites/`, run `npx wrangler deploy` with `GUEST_NAMES` off to publish the policy text; update `POLICY_DATE` first with `npx wrangler secret put POLICY_DATE` from `invites/` when the text changes (do not commit the date or other secrets). Worked when the privacy page shows the new text for both features. Undo the text by reverting the policy change and running `npx wrangler deploy` from `invites/`.
