@@ -19,8 +19,12 @@ async function open(...more) {
   (await db.query('select public.grocery_guest($1,$2,$3,$4,$5) r',[token,known,item,checked,op])).rows[0].r
  const edit=async(token,item,op,name=null,remove=false)=>(await db.query(
   'select public.grocery_guest(link:=$1,item:=$2,change:=$3,name:=$4,remove:=$5) r',[token,item,op,name,remove])).rows[0].r
- return {db,a,b,as,rpc,look,edit}
+ const act=async(token,{known=-1,item=null,checked=null,op=null,name=null,remove=false,person=null,called=null,claiming=null}={})=>(await db.query(
+  'select public.grocery_guest(link:=$1,known:=$2,item:=$3,checked:=$4,change:=$5,name:=$6,remove:=$7,person:=$8,called:=$9,claiming:=$10) r',
+  [token,known,item,checked,op,name,remove,person,called,claiming])).rows[0].r
+ return {db,a,b,as,rpc,look,edit,act}
 }
+const namesSchema=['group/schema.sql','names/schema.sql','names/rollback.sql','names/schema.sql']
 const names=list=>list.items.map(i=>[i.name,i.done])
 
 require('node:test')('a browser guest sees and checks one list until the link ends',async()=>{
@@ -78,18 +82,27 @@ require('node:test')('a browser guest sees and checks one list until the link en
 
 // InviteTest.kt checks the same file, so the app and the browser cannot drift apart.
 require('node:test')('works out the same list as the app',async()=>{
- const {db,a,as,rpc}=await open()
+ const {db,a,as,rpc}=await open(...namesSchema)
  const journals=JSON.parse(require('fs').readFileSync(process.env.JOURNALS??__dirname+'/journals.json','utf8'))
  await as(a)
  const house=(await rpc('create',null,null,[],{name:'home'})).house
  await as(null,'postgres')
- for (const {ops,items} of journals) {
+ for (const {ops,items,claims} of journals) {
   await db.exec('truncate public.house_changes')
+  for (const op of ops) {
+   if (op.actor===guest) continue
+   await db.query('insert into auth.users(id,email) values ($1,$2) on conflict do nothing',[op.actor,op.actor.slice(-8)+'@x'])
+   await db.query('insert into public.house_members(user_id,household) values ($1,$2) on conflict do nothing',[op.actor,house])
+  }
   await db.query(`insert into public.house_changes(household,seq,op,actor,payload)
    select $1,n,(o->'payload'->>'id')::uuid,(o->>'actor')::uuid,o->'payload' from jsonb_array_elements($2::jsonb) with ordinality x(o,n)`,[house,JSON.stringify(ops)])
   const got=(await db.query('select public.grocery_items($1) r',[house])).rows[0].r
   const plain=list=>list.map(({id,name,done})=>({id,name,done}))
   assert.deepEqual(plain(got),plain(items))
+  if (claims!==undefined) {
+   const held=(await db.query('select public.grocery_claims($1) r',[house])).rows[0].r
+   assert.deepEqual(held,claims)
+  }
  }
  await db.close()
 })
@@ -249,5 +262,161 @@ require('node:test')('a change says when the server got it, and a message keeps 
  assert.ok(Number.isInteger(change.at) && Math.abs(change.at-before)<60000,'its own clock, and not the one of the phone')
  assert.deepEqual(change.payload,op)
  assert.equal((await rpc('sync',house,null,[op])).changes[0].at,change.at,'a repeat keeps the first time')
+ await db.close()
+})
+
+
+
+require('node:test')('a guest gives a name once, claims one item, and frees only their own claim',async()=>{
+ const {db,a,b,as,rpc,act,look}=await open(...namesSchema)
+ await db.query("update auth.users set email='hiddenmember@example' where id=$1",[a])
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'party'})).house
+ const milk=id()
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:1,rows:[{id:milk,name:'milk',done:false,action:'add',source:'typed'}]}])
+ const token=(await rpc('invite',house,null,[],{group:true})).invite
+ await as(null,'anon')
+ const p1=id(),p2=id()
+ const clean=value=>{const text=JSON.stringify(value);assert.ok(!text.includes('hiddenmember'),'no member name');assert.ok(!text.includes(a),'no member id');assert.ok(!text.includes(p1),'no guest id');assert.ok(!text.includes(p2),'no guest id');return value}
+ assert.equal((await look(token)).items.length,1,'the old page still works with defaults')
+ for (const called of ['','   ','x'.repeat(25),'a\nb','a/b','a:b','a@b','a<b','a>b'])
+  await assert.rejects(act(token,{called}),/bad change/,JSON.stringify(called))
+ assert.ok(Array.isArray((await act(token,{called:'x'.repeat(24)})).items),'24 characters is allowed')
+ let answer=clean(await act(token,{item:milk,op:id(),person:p1,called:'  Leo  ',claiming:true}))
+ assert.deepEqual(answer.items[0].by,{you:true})
+ assert.ok(!JSON.stringify(answer).includes('Leo'),'my own claim says you, not my name')
+ await as(a)
+ let change=(await rpc('sync',house)).changes.at(-1)
+ assert.equal(change.actor,guest)
+ assert.deepEqual(change.payload.guest,{id:p1,name:'Leo'})
+ assert.deepEqual(change.payload.rows[0],{id:milk,name:'milk',done:false,action:'claim',source:'browser'})
+ const rev=answer.revision
+ await as(null,'anon')
+ answer=clean(await act(token,{item:milk,op:id(),person:p2,called:'Mia',claiming:true}))
+ assert.equal(answer.revision,rev,'taking an item someone else holds changes nothing')
+ assert.deepEqual(answer.items[0].by,{name:'Leo'})
+ answer=clean(await act(token,{item:milk,op:id(),person:p2,called:'Mia',claiming:false}))
+ assert.equal(answer.revision,rev,'a guest cannot free another guest claim')
+ assert.deepEqual(answer.items[0].by,{name:'Leo'})
+ answer=clean(await act(token,{item:milk,op:id(),person:p1,claiming:false}))
+ assert.ok(answer.revision>rev)
+ assert.equal(answer.items[0].by,undefined)
+ // A member claim shows only as taken, leaks no member name or id, and a guest cannot free it.
+ await as(a)
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:2,rows:[{id:milk,name:'milk',done:false,action:'claim',source:'typed'}]}])
+ await as(null,'anon')
+ answer=clean(await act(token,{person:p1}))
+ assert.deepEqual(answer.items[0].by,{member:true})
+ const memberRev=answer.revision
+ answer=clean(await act(token,{item:milk,op:id(),person:p1,called:'Leo',claiming:false}))
+ assert.equal(answer.revision,memberRev)
+ assert.deepEqual(answer.items[0].by,{member:true})
+ // After the member unclaims, a guest claims again without a name.
+ await as(a)
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:3,rows:[{id:milk,name:'milk',done:false,action:'unclaim',source:'typed'}]}])
+ await as(null,'anon')
+ answer=clean(await act(token,{item:milk,op:id(),person:p2,claiming:true}))
+ assert.deepEqual(answer.items[0].by,{you:true})
+ await as(a)
+ change=(await rpc('sync',house)).changes.at(-1)
+ assert.deepEqual(change.payload.guest,{id:p2})
+ await as(null,'anon')
+ answer=clean(await act(token,{person:p1}))
+ assert.deepEqual(answer.items[0].by,{member:true})
+ answer=clean(await act(token,{item:milk,op:id(),person:p2,claiming:false}))
+ assert.equal(answer.items[0].by,undefined)
+ const freeRev=answer.revision
+ answer=clean(await act(token,{item:id(),op:id(),person:p1,called:'Leo',claiming:true}))
+ assert.equal(answer.revision,freeRev,'claiming an unknown item changes nothing')
+ // A single-use link can still check an item, but cannot claim one.
+ await as(b)
+ const single=(await rpc('create',null,null,[],{name:'single'})).house
+ const singleItem=id()
+ await rpc('sync',single,null,[{id:id(),kind:'list',time:1,rows:[{id:singleItem,name:'tea',done:false,action:'add',source:'typed'}]}])
+ const singleToken=(await rpc('invite',single)).invite
+ await as(null,'anon')
+ await assert.rejects(act(singleToken,{item:singleItem,op:id(),person:p1,called:'Leo',claiming:true}),/bad change/)
+ assert.equal((await look(singleToken,-1,singleItem,true,id())).items[0].done,true)
+ // Claims count toward the same daily limit.
+ await as(null,'postgres')
+ await db.query(`insert into public.house_changes(household,seq,op,actor,payload)
+   select $1,1000+n,gen_random_uuid(),$2,'{"kind":"feedback"}' from generate_series(1,500) n`,[house,guest])
+ await as(null,'anon')
+ await assert.rejects(act(token,{item:milk,op:id(),person:p1,called:'Leo',claiming:true}),/too many changes/)
+ // Turning the link off ends claims for every guest.
+ await as(a)
+ await rpc('uninvite',house)
+ await as(null,'anon')
+ assert.equal(await act(token,{item:milk,op:id(),person:p1,claiming:true}),null)
+ await db.close()
+})
+
+require('node:test')('two guests taking one item at the same moment leave one claim',async()=>{
+ const {db,a,as,rpc,act}=await open(...namesSchema)
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'party'})).house
+ const milk=id()
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:1,rows:[{id:milk,name:'milk',done:false,action:'add',source:'typed'}]}])
+ const token=(await rpc('invite',house,null,[],{group:true})).invite
+ await as(null,'anon')
+ const p1=id(),p2=id()
+ const answers=await Promise.all([
+  act(token,{item:milk,op:id(),person:p1,called:'leo',claiming:true}),
+  act(token,{item:milk,op:id(),person:p2,called:'mia',claiming:true})
+ ])
+ const held=answers.map(x=>x.items.find(i=>i.id===milk))
+ const own=answers.map((x,i)=>x.items.find(i=>i.id===milk).by?.you?i:-1).filter(i=>i>=0)
+ assert.equal(own.length,1,'exactly one guest got it')
+ const winner=own[0],winnerId=winner===0?p1:p2,winnerName=winner===0?'leo':'mia'
+ assert.deepEqual(held[winner].by,{you:true})
+ assert.deepEqual(held[1-winner].by,{name:winnerName})
+ await as(null,'postgres')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{[milk]:{guest:winnerId,name:winnerName}})
+ assert.equal((await db.query("select count(*)::int c from public.house_changes c where c.household=$1 and c.payload->>'kind'='list' and c.payload->'rows'->0->>'action'='claim'",[house])).rows[0].c,1)
+ await db.close()
+})
+
+require('node:test')('claims are internal, drop removed members, and end on a circle',async()=>{
+ const {db,a,b,as,rpc}=await open(...namesSchema)
+ await as(a)
+ const house=(await rpc('create',null,null,[],{name:'party'})).house
+ const milk=id()
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:1,rows:[{id:milk,name:'milk',done:false,action:'add',source:'typed'}]}])
+ const token=(await rpc('invite',house,null,[],{group:true})).invite
+ await as(b)
+ await rpc('join',null,token)
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:2,rows:[{id:milk,name:'milk',done:false,action:'claim',source:'typed'}]}])
+ await as(null,'postgres')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{[milk]:{member:b}})
+ for (const [who,role] of [[null,'anon'],[a,'authenticated']]) {
+  await as(who,role)
+  await assert.rejects(db.query('select public.grocery_claims($1)',[house]))
+ }
+ await as(a)
+ await rpc('remove',house,b)
+ await as(null,'postgres')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{},'a removed member claim no longer counts')
+ await as(a)
+ const bread=id(),trip=id()
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:3,rows:[{id:bread,name:'bread',done:false,action:'add',source:'typed'}]}])
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:4,rows:[{id:bread,name:'bread',done:false,action:'claim',source:'typed'}]}])
+ await rpc('sync',house,null,[{id:id(),kind:'list',time:5,rows:[{id:bread,name:'bread',done:true,action:'check',source:'typed'}]}])
+ await rpc('sync',house,null,[{id:trip,kind:'buy',time:6,rows:[{id:bread,name:'bread',done:true}]}])
+ await as(null,'postgres')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{},'a bought item is no longer open')
+ await as(a)
+ await rpc('sync',house,null,[{id:id(),kind:'undo',time:7,trip}])
+ await as(null,'postgres')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{[bread]:{member:a}},'undoing the purchase brings the claim back')
+ const x=id(),y=id()
+ await db.exec('truncate public.house_changes')
+ const changes=[
+  {id:id(),kind:'list',time:1,rows:[{id:x,name:'x',done:false,action:'add',source:'typed',was:y}]},
+  {id:id(),kind:'list',time:2,rows:[{id:y,name:'y',done:false,action:'add',source:'typed',was:x}]},
+  {id:id(),kind:'list',time:3,rows:[{id:x,name:'x',done:false,action:'claim',source:'typed'}]}
+ ]
+ await db.query(`insert into public.house_changes(household,seq,op,actor,payload)
+  select $1,n,(o->>'id')::uuid,$2,o from jsonb_array_elements($3::jsonb) with ordinality x(o,n)`,[house,a,JSON.stringify(changes)])
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{[x]:{member:a},[y]:{member:a}})
  await db.close()
 })

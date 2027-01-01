@@ -16,16 +16,17 @@ const sign = async (key, head, body) => {
   return unsigned + '.' + b64(new Uint8Array(await crypto.subtle.sign(how, key.privateKey, Buffer.from(unsigned))))
 }
 const hash = async value => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', Buffer.from(value))))
-const origin = 'origin:android:apk-key-hash:' + Buffer.from(APPS[0], 'hex').toString('base64').replaceAll('=', '')
+const originOf = app => 'origin:android:apk-key-hash:' + Buffer.from(app, 'hex').toString('base64').replaceAll('=', '')
+const origin = originOf(APPS[0])
 
 /** What Android hands the app. Each option breaks one thing. */
-async function answer(nonce, { facts = {}, claims = {}, proof = {}, issuer = google, holder = phone, after = x => x, old = false } = {}) {
+async function answer(nonce, { facts = {}, claims = {}, proof = {}, issuer = google, holder = phone, after = x => x, old = false, aud = origin } = {}) {
   const all = { email:'Sam@gmail.com', email_verified:true, hd:'', ...facts }
   const shown = Object.entries(all).map(([name, value]) => b64(JSON.stringify(['salt-' + name, name, value])))
   const issued = await sign(issuer, { alg:'EdDSA', typ:'dc+sd-jwt' }, { iss:'https://verifiablecredentials-pa.googleapis.com', vct:'UserInfoCredential',
     iat: NOW - 100, exp: NOW + 1000, cnf: { jwk: await jwk(phone) }, _sd: await Promise.all(shown.map(hash)), _sd_alg:'sha-256', ...claims })
   const signedPart = [issued, ...shown].join('~') + '~'
-  const bound = await sign(holder, { alg:'ES256', typ:'kb+jwt' }, { iat: NOW, aud: origin, nonce, sd_hash: await hash(signedPart), ...proof })
+  const bound = await sign(holder, { alg:'ES256', typ:'kb+jwt' }, { iat: NOW, aud, nonce, sd_hash: await hash(signedPart), ...proof })
   const vp_token = { user_info_query: [after(signedPart) + bound] }
   return old ? { vp_token } : { protocol:'openid4vp-v1-unsigned', data: { vp_token } }
 }
@@ -39,7 +40,7 @@ function world() {
     if (url.endsWith('generate_link')) return Response.json({ hashed_token:'one-time', verification_type:'signup' })
     return new Response(null, { status: 404 })
   }
-  const ask = (body, at = NOW, vars = env) => handle(new Request('https://f', { method:'POST', body: JSON.stringify(body) }), vars, send, at)
+  const ask = (body, at = NOW, vars = env, apps) => handle(new Request('https://f', { method:'POST', body: JSON.stringify(body) }), vars, send, at, apps)
   const nonce = async () => (await (await ask({})).json()).nonce
   return { ask, nonce, calls }
 }
@@ -84,6 +85,21 @@ test('refuses anything Google, this phone or this app did not make', () => quiet
   assert.ok(!calls.some(c => c.url.endsWith('generate_link')), 'nobody was signed in')
 }))
 
+test('APPS takes one plain value or a list, and refuses unknown, empty or broken lists', () => quiet(async () => {
+  const { ask, nonce } = world()
+  const newApp = 'b'.repeat(64), unknown = 'c'.repeat(64)
+  const attempt = async (apps, aud = origin) =>
+    ask({ answer: await answer(await nonce(), { aud }) }, NOW, env, apps)
+  assert.equal((await attempt(APPS[0])).status, 200, 'one plain value as today')
+  assert.equal((await attempt(APPS)).status, 200, 'today\'s one-entry list')
+  assert.equal((await attempt([APPS[0], newApp], originOf(newApp))).status, 200, 'new certificate in a two-entry list')
+  assert.equal((await attempt([newApp], origin)).status, 403, 'unknown certificate is refused')
+  assert.equal((await attempt([], origin)).status, 403, 'empty list refuses everyone')
+  assert.equal((await attempt(APPS[0] + ',', origin)).status, 403, 'a broken entry refuses everyone')
+  assert.equal((await attempt([APPS[0], 'bad'], origin)).status, 403, 'a broken entry in a list refuses everyone')
+  assert.equal((await attempt([APPS[0], 'g'.repeat(64)], origin)).status, 403, 'a non-hex entry refuses everyone')
+  assert.ok(originOf(unknown) !== originOf(newApp))
+}))
 test('answers for another server are not taken here, and a broken server is not a refusal', () => quiet(async () => {
   const { ask, nonce } = world()
   const other = { ...env, SUPABASE_SECRET_KEYS:'{"default":"sb_secret_y"}' }

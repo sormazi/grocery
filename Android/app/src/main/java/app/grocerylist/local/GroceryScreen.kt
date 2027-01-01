@@ -65,6 +65,8 @@ internal val charcoal = Color.Black
 internal val ink = Color.White
 internal val mono = FontFamily.Monospace
 internal val pixel = FontFamily(Font(R.font.press_start))
+/** The version line in settings. Screenshot tests omit it so a new version does not change the picture. */
+internal var versionLine: String? = "version ${BuildConfig.VERSION_NAME}"
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
     headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
@@ -1173,7 +1175,7 @@ private fun Home(
                             TextButton(onClick = onReplayTour) { Text("> how to use") }
                             PolicyLink()
                             EraseHistory(app)
-                            Text("version ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
+                            versionLine?.let { Text(it, Modifier.padding(12.dp), color = muted, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
                 }

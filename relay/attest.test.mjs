@@ -1,7 +1,7 @@
 // Run with: node relay/attest.test.mjs
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { attestedKey } from './attest.mjs';
+import { attestedKey, fingerprints } from './attest.mjs';
 
 // A made-up phone's certificates in the layout of a real one, under a test root. Valid until 2036.
 const root = '63:13:82:55:DF:A3:E1:C1:ED:8B:4C:CA:C3:98:57:12:E6:24:6A:A9:7D:64:1B:83:06:16:7C:80:90:18:5F:E6';
@@ -12,6 +12,13 @@ const chain = [
   'MIIBbzCB9qADAgECAhRxSruRNjwwm8b/dJsOxt9MR4EjWjAKBggqhkjOPQQDAzAPMQ0wCwYDVQQDDARyb290MB4XDTI2MTIyNzAwNDk0NFoXDTM2MTIyNTAwNDk0NFowDzENMAsGA1UEAwwEcm9vdDB2MBAGByqGSM49AgEGBSuBBAAiA2IABKioqceCYgKlA0APABFXfaZ3iDlvsQG7w2e0hOXxtMVJgvrSlhKQ+eDSigNH9T9KKqm8SUNdf7AZaaLGs9LeaA4xWpjScnt3Pdeptz1ERxErdrRv83A1eUS3UcDu5XJ+YqMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNoADBlAjEA0NWG1LI60JC2I9/xDLRITZqeheQVHE+GIP1DKlGaEXHzekwqqvcLuoqqP5cJqMdSAjBIIjC70MfxWHyhc9qVAdMQ4IWV637cv2ikGy5qqGxT0rr8IyrJC5hMtDEmUoCB3fI='
 ];
 const signer = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659', header = chain.join(',');
+// A second made-up chain under its own root with a different application certificate digest.
+const newSigner = 'b'.repeat(64);
+const newRoot = '73:16:5A:F3:23:48:1F:E1:BA:DB:4D:E3:07:C9:7B:54:EC:90:30:84:1C:B4:FF:68:23:F4:E1:C3:B8:C7:D0:DA';
+const newChain = [
+  'MIICFjCCAbygAwIBAgIJALTbvt8F5ualMAkGByqGSM49BAEwHDEaMBgGA1UEAwwRR3JvY2VyeSBUZXN0IFJvb3QwHhcNMjYxMjMxMjEyMTUyWhcNMzYxMjI4MjEyMTUyWjAPMQ0wCwYDVQQDDARsZWFmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6MYjEpcf765tw2rjNLCjR9KkkpGB/D+TSQR4meIsdt2lxbfVwBexnW/6YdOV9ATLw5JwSyT5dv7wfDvBgXjhKOB9DCB8TAJBgNVHRMEAjAAMIHjBgorBgEEAdZ5AgERBIHUMIHRAgIBLAoBAQICASwKAQEEIK8cmKpVojTUuq27ZDuqiIFRVb/xrtk9g/E5uxhL3doLBAAwS7+FRUcERTBDMR0wGwQVYXBwLmdyb2NlcnlsaXN0LmxvY2FsAgIAGDEiBCC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7uzBQv4VATDBKBCAzWXGd5h5TTkN/Qrbkz6dE9Q7zQGr1yBx9hLi8boma7gEB/woBAAQgcXmBpGzJJLUQ0I5SOhCEynj+GU7QpjHhIRjqTmsJD6gwCQYHKoZIzj0EAQNJADBGAiEA0NAA0t70VtdRQgPDe/TOixY6u7/KiQgF50ZtqNgRE7YCIQDj7D+4QiG4k5jXrRHL6qlTiEU7rTtPl4EbWpcAAcp7+A==',
+  'MIIBUTCB+KADAgECAgkA4u0aKDJ1250wCgYIKoZIzj0EAwIwHDEaMBgGA1UEAwwRR3JvY2VyeSBUZXN0IFJvb3QwHhcNMjYxMjMxMjEyMTUyWhcNMzYxMjI4MjEyMTUyWjAcMRowGAYDVQQDDBFHcm9jZXJ5IFRlc3QgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABNrVtUX7ggKdZIHfGE3tIZTNauFyQ+CvP6NcBHjaS0xzMtyADwxaCO8Dgj0tuYOa4JM6Lbibrm96T8DkT+JwvtSjIzAhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgIEMAoGCCqGSM49BAMCA0gAMEUCIGQ2lbgcdB/BFMxNyEMC6ar+n12uThvPiHiRYEzO71/xAiEA9dewVUY378EYn/9S82TIa3iH23jRuV5Srk3+rr0fxLQ='
+].join(',');
 
 let entries = {}, status = 200;
 global.fetch = async (url, init) => {
@@ -21,7 +28,23 @@ global.fetch = async (url, init) => {
 const check = (sent = header, by = signer, trusted = new Set([root])) => attestedKey(sent, by, trusted);
 
 const key = new X509Certificate(Buffer.from(chain[0], 'base64')).publicKey;
+const newKey = new X509Certificate(Buffer.from(newChain.split(',')[0], 'base64')).publicKey;
 assert.ok((await check()).equals(key), 'a genuine phone is let in');
+assert.ok((await check(header, [signer, newSigner])).equals(key), 'the old certificate matches in a two-entry list');
+assert.ok((await attestedKey(newChain, [signer, newSigner], new Set([newRoot]))).equals(newKey), 'a new certificate matches in a two-entry list');
+assert.ok((await check(header, signer.toUpperCase())).equals(key), 'fingerprints are case-insensitive');
+assert.deepEqual(fingerprints(''), []);
+assert.deepEqual(fingerprints([]), []);
+assert.deepEqual(fingerprints([signer, 'bad']), []);
+assert.deepEqual(fingerprints([signer, newSigner]), [signer, newSigner]);
+assert.deepEqual(fingerprints(`${signer},${newSigner}`), [signer, newSigner]);
+assert.deepEqual(fingerprints(JSON.stringify([signer, newSigner])), [signer, newSigner]);
+await assert.rejects(check(header, 'c'.repeat(64)), /invalid attestation/, 'an unknown fingerprint is refused');
+await assert.rejects(check(header, [newSigner]), /invalid attestation/, 'an unknown entry in a list is refused');
+await assert.rejects(check(header, []), /invalid attestation/, 'an empty list refuses everyone');
+await assert.rejects(check(header, ''), /invalid attestation/, 'an empty value refuses everyone');
+await assert.rejects(check(header, [signer, 'bad']), /invalid attestation/, 'a broken entry refuses everyone');
+await assert.rejects(check(header, [signer, 'g'.repeat(64)]), /invalid attestation/, 'a non-hex entry refuses everyone');
 // The chain ends at the test root, which is not in the default roots.
 await assert.rejects(attestedKey(header, signer), /invalid attestation/, 'a chain ending at an unknown root is refused');
 await assert.rejects(check(header, 'a'.repeat(64)), 'another app');
