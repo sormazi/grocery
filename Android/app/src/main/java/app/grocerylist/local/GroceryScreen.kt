@@ -270,6 +270,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     LaunchedEffect(listInView, household.active, app.latest) { if (listInView) household.saw(app.latest) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var menuMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var replyToId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var savedDraft by rememberSaveable { mutableStateOf<String?>(null) }
@@ -500,7 +501,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             unread = app.talk.unread,
                             deleted = app.talk.deleted,
                             state = conversation,
-                            onOpen = { menuMessageId = it.id },
+                            onOpen = { msg, bounds -> menuMessageId = msg.id; menuAnchorBounds = bounds },
                             onReply = ::startReply,
                             onReact = app.talk::react,
                             onCopy = {
@@ -511,13 +512,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             onEdit = ::startEdit,
                             onDelete = app.talk::delete,
                             onUndoDelete = app.talk::undoDelete,
-                            onWord = { id, word ->
+                            onWord = { id, word, bounds ->
                                 // A word we don't know is only a suggestion in the message's window: "takis" and "broke" look the same from here.
                                 if (word.on) app.takeOff(word.name, id) else if (word.known) app.putOn(word.name, id)
-                                else { tappedWord = word.name; menuMessageId = id }
+                                else { tappedWord = word.name; menuMessageId = id; menuAnchorBounds = bounds }
                             },
                             canEdit = app.talk::canEdit,
                             canDelete = app.talk::canDelete,
+                            showInlineUndo = false,
                             modifier = Modifier.graphicsLayer { alpha = listShown }
                         ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
                         if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
@@ -622,10 +624,23 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Appearing((if (app.listening) AUDIO_NOTE else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
-                    // In a row of its own, so the buttons below never move aside for it.
-                    // While something is being typed, the list needs the room more.
-                    Appearing(app.undoLabel?.takeIf { next == null && draft.isEmpty() }, Modifier.align(Alignment.End)) {
-                        TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
+                    // In a conversation, one shared undo bar sits 12 dp above the box for every undo (never two at once).
+                    if (conversing) {
+                        val undoState: Pair<String, () -> Unit>? = when {
+                            app.talk.deleted != null -> MESSAGE_DELETED to app.talk::undoDelete
+                            app.undoLabel != null && next == null && draft.isEmpty() -> {
+                                val text = app.status.takeIf { it.isNotEmpty() && !app.listening } ?: app.undoLabel!!
+                                text to app::undo
+                            }
+                            else -> null
+                        }
+                        Appearing(undoState, Modifier.padding(bottom = 4.dp)) { (msg, act) ->
+                            ConversationUndoBar(msg, act)
+                        }
+                    } else {
+                        Appearing(app.undoLabel?.takeIf { next == null && draft.isEmpty() }, Modifier.align(Alignment.End)) {
+                            TextButton(onClick = app::undo, enabled = !app.inventoryBusy) { Text(it) }
+                        }
                     }
                     Appearing(Unit.takeIf { shopping }) {
                         NoticeButton("done shopping", !app.inventoryBusy, Modifier.padding(top = 12.dp).fillMaxWidth(), app::confirmPurchases)
@@ -743,7 +758,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 putOnListLabel = putNames.takeIf { it.isNotEmpty() }?.let { "put on the list: ${it.joinToString()}" },
                 onPutOnList = putNames.takeIf { it.isNotEmpty() }?.let { names ->
                     { app.makeList(names.map { ChatPick(it, listOf(message.id)) }) }
-                }
+                },
+                mine = message.by != null && message.by == household.uid,
+                anchorBounds = menuAnchorBounds
             )
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->

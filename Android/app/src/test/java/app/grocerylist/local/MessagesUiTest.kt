@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -82,13 +83,13 @@ class MessagesUiTest {
                 onCancelEdit = { cancelledEdit = true }
             )
         }
-        compose.onNodeWithContentDescription("send").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("send").assertDoesNotExist()
         compose.onNodeWithText("replying to maya").assertIsDisplayed()
         compose.onNodeWithText("Grab Wine & Chips!").assertIsDisplayed()
         val exact = "Need Milk, Eggs\nand 🍷 tonight!"
         compose.onNode(hasSetTextAction()).performTextInput(exact)
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithContentDescription("send").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("send").assertIsDisplayed().performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(exact, sent)
         compose.onNodeWithContentDescription("cancel reply").performClick()
@@ -102,7 +103,7 @@ class MessagesUiTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("editing message").assertIsDisplayed()
-        compose.onNodeWithContentDescription("save edit").assertExists()
+        compose.onNodeWithContentDescription("save edit").assertDoesNotExist()
         compose.onNodeWithContentDescription("cancel edit").performClick()
         assertTrue(cancelledEdit)
     }
@@ -128,11 +129,11 @@ class MessagesUiTest {
                 onDismiss = { dismissed = true }
             )
         }
-        compose.onNodeWithText("> edit").assertDoesNotExist()
-        compose.onNodeWithText("> delete").assertIsDisplayed()
-        compose.onNodeWithText("> reply").assertIsDisplayed()
-        compose.onNodeWithText("> copy").assertIsDisplayed()
-        compose.onNodeWithContentDescription("remove reaction 👍").assertIsSelected().performClick()
+        compose.onNodeWithText("edit").assertDoesNotExist()
+        compose.onNodeWithText("delete").assertIsDisplayed()
+        compose.onNodeWithText("reply").assertIsDisplayed()
+        compose.onNodeWithText("copy").assertIsDisplayed()
+        compose.onNodeWithContentDescription("remove reaction 👍, your reaction").assertIsSelected().performClick()
         assertEquals("", reacted)
         assertTrue(dismissed)
         assertFalse(copied || replied)
@@ -156,7 +157,7 @@ class MessagesUiTest {
                 onDismiss = {}
             )
         }
-        compose.onNodeWithText("> edit").performClick()
+        compose.onNodeWithText("edit").performClick()
         assertTrue(edited)
     }
 
@@ -183,14 +184,14 @@ class MessagesUiTest {
                 unread = 1,
                 deleted = ChatMessage("d1", "oops", true, "u1", null, todayLater),
                 state = state,
-                onOpen = {},
+                onOpen = { _, _ -> },
                 onReply = { repliedTo = it },
                 onReact = { m, e -> toggledReaction = m.id to e },
                 onCopy = {},
                 onEdit = {},
                 onDelete = {},
                 onUndoDelete = { undone = true },
-                onWord = { _, _ -> },
+                onWord = { _, _, _ -> },
                 canEdit = { it.by == "u1" },
                 canDelete = { true },
                 clock = { now },
@@ -202,12 +203,12 @@ class MessagesUiTest {
         compose.onNodeWithText("new message").assertExists()
         // Missing quote AND undo-delete bar both show "message deleted" (never "erased" / "deleted for everyone")
         compose.onAllNodesWithText(MESSAGE_DELETED, useUnmergedTree = true).assertCountEquals(2)
-        // Delivery states are explicit text (never color alone): seq <= seenSeq is seen, null is waiting to send
+        // Delivery states are read out as words (visually drawn as icons)
         assertEquals("waiting to send", deliveryLabel(messages[3], 2L))
-        assertEquals("✓✓ seen", deliveryLabel(messages[0], 2L))
-        assertEquals("✓✓ seen", deliveryLabel(messages[1], 2L))
-        assertEquals("✓ sent", deliveryLabel(messages[2], 2L))
-        assertEquals("✓ sent", deliveryLabel(messages[1], null))
+        assertEquals("seen", deliveryLabel(messages[0], 2L))
+        assertEquals("seen", deliveryLabel(messages[1], 2L))
+        assertEquals("sent", deliveryLabel(messages[2], 2L))
+        assertEquals("sent", deliveryLabel(messages[1], null))
         // Future clock (> 2 min ahead) omits time
         assertNull(formatBubbleTime(messages[3], now))
         assertNotNull(formatBubbleTime(messages[2], now))
@@ -259,8 +260,8 @@ class MessagesUiTest {
         var messages by mutableStateOf(listOf(first))
         host {
             Conversation(messages = messages, linked = emptyMap(), me = "u1", by = { null }, seenId = null, firstUnread = null, unread = 0,
-                deleted = null, state = rememberLazyListState(), onOpen = {}, onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {},
-                onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> }, canEdit = { false }, canDelete = { false }, clock = { time }, zone = zone)
+                deleted = null, state = rememberLazyListState(), onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {},
+                onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> }, canEdit = { false }, canDelete = { false }, clock = { time }, zone = zone)
         }
         compose.runOnIdle {
             time = todayLater
@@ -286,8 +287,8 @@ class MessagesUiTest {
                 unread = 0,
                 deleted = null,
                 state = rememberLazyListState(),
-                onOpen = {}, onReply = {}, onReact = { _, _ -> }, onCopy = {},
-                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> },
+                onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {},
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> },
                 canEdit = { false }, canDelete = { false },
                 clock = { fakeNow },
                 zone = zone
@@ -309,15 +310,15 @@ class MessagesUiTest {
         val d = ChatMessage("d", "edited", true, "u1", 4L, t + 20_000L, edited = true)
         val other = ChatMessage("e", "maya", true, "u2", 5L, t + 20_000L)
         // Same sender, same minute, same state: first hides meta, last shows it
-        assertFalse(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
-        assertTrue(shouldShowMeta(b, null, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = null, now = now))
+        assertFalse(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "sent", newerState = "sent", now = now))
+        assertTrue(shouldShowMeta(b, null, sameDay = true, newerStartsUnread = false, mine = true, myState = "sent", newerState = null, now = now))
         // Different state, different minute, edited, different sender, different day, or unread boundary: always shows meta
-        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓✓ seen", newerState = "✓ sent", now = now))
-        assertTrue(shouldShowMeta(b, c, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
-        assertTrue(shouldShowMeta(d, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
-        assertTrue(shouldShowMeta(b, other, sameDay = true, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = null, now = now))
-        assertTrue(shouldShowMeta(a, b, sameDay = false, newerStartsUnread = false, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
-        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = true, mine = true, myState = "✓ sent", newerState = "✓ sent", now = now))
+        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "seen", newerState = "sent", now = now))
+        assertTrue(shouldShowMeta(b, c, sameDay = true, newerStartsUnread = false, mine = true, myState = "sent", newerState = "sent", now = now))
+        assertTrue(shouldShowMeta(d, b, sameDay = true, newerStartsUnread = false, mine = true, myState = "sent", newerState = "sent", now = now))
+        assertTrue(shouldShowMeta(b, other, sameDay = true, newerStartsUnread = false, mine = true, myState = "sent", newerState = null, now = now))
+        assertTrue(shouldShowMeta(a, b, sameDay = false, newerStartsUnread = false, mine = true, myState = "sent", newerState = "sent", now = now))
+        assertTrue(shouldShowMeta(a, b, sameDay = true, newerStartsUnread = true, mine = true, myState = "sent", newerState = "sent", now = now))
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f)
@@ -336,6 +337,103 @@ class MessagesUiTest {
                 onPutOnList = {}
             )
         }
-        compose.onNodeWithText("> put on the list: $items").assertExists()
+        compose.onNodeWithText("put on the list: $items").assertExists()
+        compose.onNodeWithText("reply").assertExists()
+        compose.onNodeWithText("copy").assertExists()
+        compose.onNodeWithText("delete").assertExists()
+    }
+
+    @Test fun emojiOnlyAndSingleReactionHaveNoNumber() {
+        assertTrue(isOnlyEmoji("👍"))
+        assertTrue(isOnlyEmoji("👍❤️😂"))
+        assertFalse(isOnlyEmoji("👍❤️😂😮"))
+        assertFalse(isOnlyEmoji("hi 👍"))
+        assertFalse(isOnlyEmoji(""))
+
+        val short = ChatMessage("ok1", "ok", true, "u1", 1L, todayEarly, reactions = mapOf("u2" to "😂"))
+        host {
+            Conversation(
+                messages = listOf(short),
+                linked = emptyMap(),
+                me = "u1",
+                by = { Adder("Ma", "maya") },
+                seenId = null,
+                firstUnread = null,
+                unread = 0,
+                deleted = null,
+                state = rememberLazyListState(),
+                onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {},
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> },
+                canEdit = { true }, canDelete = { true },
+                clock = { now }, zone = zone
+            )
+        }
+        // Single reaction shows no count number
+        compose.onNodeWithContentDescription("😂, tap to react").assertExists()
+    }
+
+    @Test fun menuAnchoredAtTopAndBottomAndBackDismisses() {
+        val msg = ChatMessage("m1", "At the edge", true, "u2", 1L, todayEarly)
+        var dismissed = false
+        host {
+            MessageMenu(
+                message = msg,
+                authorName = "maya",
+                myReaction = null,
+                canEdit = true,
+                canDelete = true,
+                onReact = {}, onReply = {}, onCopy = {}, onEdit = {}, onDelete = {},
+                onDismiss = { dismissed = true },
+                anchorBounds = Rect(20f, 10f, 500f, 120f)
+            )
+        }
+        compose.onNodeWithText("reply").assertIsDisplayed()
+        compose.onNodeWithText("delete").assertIsDisplayed()
+        // Tapping outside the menu dismisses it
+        compose.onNode(isDialog()).performTouchInput { click(androidx.compose.ui.geometry.Offset(5f, height - 5f)) }
+        compose.waitForIdle()
+        assertTrue(dismissed)
+    }
+
+    @Test fun wordTapPassesTargetMessageBoundsNotPreviousMenuBounds() {
+        val top = ChatMessage("top", "Top message here", true, "u2", 1L, yesterday)
+        val bottom = ChatMessage("bot", "Try zorblax tonight", true, "u2", 2L, todayLater)
+        var openBounds: Rect? = null
+        var wordBounds: Rect? = null
+        var tappedWord: Word? = null
+        host {
+            Conversation(
+                messages = listOf(top, bottom),
+                linked = emptyMap(),
+                me = "u1",
+                by = { Adder("Ma", "maya") },
+                seenId = null, firstUnread = null, unread = 0, deleted = null,
+                state = rememberLazyListState(),
+                onOpen = { _, bounds -> openBounds = bounds },
+                onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {}, onDelete = {}, onUndoDelete = {},
+                onWord = { _, w, bounds -> tappedWord = w; wordBounds = bounds },
+                canEdit = { false }, canDelete = { false },
+                clock = { now }, zone = zone
+            )
+        }
+        // Long-press top message
+        compose.onNodeWithContentDescription("Top message here", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        assertNotNull(openBounds)
+        // Tap unknown word "zorblax" on bottom message
+        val node = compose.onNode(
+            hasAnyAncestor(hasContentDescription("Try zorblax tonight", substring = true)) and
+                hasText("zorblax", substring = true) and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+            useUnmergedTree = true
+        )
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val box = layouts[0].getBoundingBox(layouts[0].layoutInput.text.text.indexOf("zorblax") + 1)
+        node.performTouchInput { click(box.center) }
+        compose.waitForIdle()
+        assertEquals("zorblax", tappedWord?.name)
+        assertNotNull(wordBounds)
+        assertTrue("word menu bounds should be below top message bounds", wordBounds!!.top > openBounds!!.top)
     }
 }
