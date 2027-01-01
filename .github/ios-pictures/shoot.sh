@@ -12,7 +12,6 @@ cleanup() {
   kill "$FAKE" 2>/dev/null || true
   if [ -n "$UDID" ]; then
     xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
-    xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -23,16 +22,13 @@ for _ in $(seq 1 50); do
 done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null
 
-DEVICE=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone[^ )]*' | grep -vE 'Plus|Pro|SE|mini|Air' | head -1)
-RUNTIME=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | head -1)
-echo "device $DEVICE runtime $RUNTIME"
-if [ -z "$DEVICE" ] || [ -z "$RUNTIME" ]; then
-  xcrun simctl list devicetypes
-  xcrun simctl list runtimes
-  echo "no iPhone simulator device or runtime found"
+UDID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+echo "device $UDID"
+if [ -z "$UDID" ]; then
+  xcrun simctl list devices available
+  echo "no available iPhone simulator found"
   exit 1
 fi
-UDID=$(xcrun simctl create "Grocery Pictures" "$DEVICE" "$RUNTIME")
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 >/dev/null 2>&1 || true
