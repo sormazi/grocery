@@ -1,1 +1,46 @@
-# How many days usually pass between two purchases. Made by sharing/usual.cjs. Empty until enough people share.
+# Estimates made by hand for a home of one to three people, not measurements.
+# How many days usually pass between two purchases.
+milk: 7
+almond milk: 14
+oat milk: 14
+soy milk: 14
+yogurt: 10
+greek yogurt: 10
+butter: 14
+eggs: 14
+cheese: 21
+bread: 7
+bagels: 14
+tortillas: 21
+apples: 14
+oranges: 14
+lemons: 21
+carrots: 21
+onions: 21
+potatoes: 30
+tomatoes: 10
+spinach: 7
+lettuce: 7
+broccoli: 14
+garlic: 30
+coffee: 21
+coffee beans: 30
+tea: 30
+oatmeal: 30
+cereal: 30
+oats: 30
+salsa: 30
+soup: 30
+paper towels: 30
+toilet paper: 30
+tissues: 30
+orange juice: 14
+chicken: 10
+strawberries: 10
+cream cheese: 21
+hummus: 14
+pasta sauce: 30
+frozen vegetables: 30
+chips: 21
+ground beef: 10
+sour cream: 21

@@ -85,6 +85,8 @@ Entry points: `Sharing.bought(trip, names)` as today, `Sharing.corrected(id, wor
 
 **Back to the phone:** the usual gaps ship inside the app as `res/raw/usual.txt` (`coffee: 21`), made from `sharing.usual` by `sharing/usual.cjs`, and are checked by a person before a release. The earlier plan had phones download the table. That would make every phone contact a new server, also for people who said no.
 
+`usual.cjs` replaces the whole file, so before measured numbers ship, estimates must be kept and marked, and "often lasts" stays for estimates only.
+
 **Prediction:** for a product with a line in `usual.txt` and purchases on two or three **different days**. `Pattern.dates` holds every purchase, so the days are counted first.
 - The gap is the larger of the usual gap and the person's own middle gap. Someone who buys every 60 days is not nudged at 25.
 - It appears after 1.2 times that gap, and not after 2.5 times. "Still have it" silences it as today.

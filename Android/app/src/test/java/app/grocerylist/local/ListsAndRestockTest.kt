@@ -41,7 +41,7 @@ class BorrowedGapTest {
     @Test fun twoPurchasesAreEnoughAndOneIsNot() {
         val nudge = due("milk" to listOf(23, 13)).single()
         assertEquals(listOf("milk", 10, 13, true), listOf(nudge.name, nudge.days, nudge.ago, nudge.borrowed))
-        assertEquals("often bought every 10 days. it has been 13.", lowItems(listOf(nudge), emptyList(), emptyList()).single().why)
+        assertEquals("often lasts about 10 days. it has been 13.", lowItems(listOf(nudge), emptyList(), emptyList()).single().why)
         assertTrue(due("milk" to listOf(13)).isEmpty())
         assertTrue("same day", due("milk" to listOf(13, 13, 13)).isEmpty())
         assertTrue("too early", due("milk" to listOf(21, 11)).isEmpty())
