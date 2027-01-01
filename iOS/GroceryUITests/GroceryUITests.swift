@@ -139,6 +139,24 @@ final class GroceryUITests: XCTestCase {
         return members?[house] as? [String] ?? []
     }
 
+    private func linkOn(_ state: [String: Any]) -> Bool {
+        let links = state["links"] as? [String: Any]
+        return links?[shared] as? Bool ?? false
+    }
+
+    private func closeSheetByDone(_ app: XCUIApplication, timeout: TimeInterval = 10) {
+        let done = app.buttons["done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: timeout), "done button did not appear")
+        var count = 0
+        while !done.isHittable && count < 8 {
+            app.swipeDown()
+            count += 1
+        }
+        XCTAssertTrue(done.isHittable, "done button could not be reached")
+        done.tap()
+        XCTAssertTrue(waitGone(done, timeout: 10), "lists sheet did not close")
+    }
+
     // MARK: - Tests
 
     func testSignInWithCode() {
@@ -283,6 +301,123 @@ final class GroceryUITests: XCTestCase {
         let personal = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS 'personal list'")).firstMatch
         XCTAssertTrue(personal.waitForExistence(timeout: 10), "app did not go back to the personal list")
+    }
+
+    func testRemoveMemberWithCancel() {
+        let app = launch()
+        waitForHeader(app, contains: "weekend trip")
+        header(app).tap()
+        tapAfterScroll(app, app.buttons["> list settings"])
+        let remove = app.buttons["remove maya"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "member maya did not show")
+        XCTAssertTrue(memberIds(serverState(), house: shared).contains(other))
+        tapAfterScroll(app, remove)
+        let alert = app.alerts["remove maya?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "remove member alert did not appear")
+        alert.buttons["cancel"].tap()
+        XCTAssertTrue(waitGone(alert, timeout: 10), "remove member alert did not close on cancel")
+        XCTAssertTrue(memberIds(serverState(), house: shared).contains(other), "cancel removed the member")
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), "member was removed after cancel")
+
+        tapAfterScroll(app, remove)
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "remove member alert did not appear again")
+        alert.buttons["remove"].tap()
+        XCTAssertTrue(waitUntil(10) { !self.memberIds(self.serverState(), house: self.shared).contains(self.other) },
+                      "remove did not reach the server")
+        XCTAssertTrue(waitGone(remove, timeout: 10), "removed member stayed on screen")
+        XCTAssertTrue(memberIds(serverState(), house: shared).contains(member))
+    }
+
+    func testTurnOffInvitationWithCancel() {
+        let app = launch(serverExtra: ["link": true])
+        waitForHeader(app, contains: "weekend trip")
+        header(app).tap()
+        let turnOff = app.buttons["> turn off link"]
+        tapAfterScroll(app, turnOff)
+        let alert = app.alerts["turn off link?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "turn off link alert did not appear")
+        alert.buttons["cancel"].tap()
+        XCTAssertTrue(waitGone(alert, timeout: 10), "turn off link alert did not close on cancel")
+        XCTAssertTrue(linkOn(serverState()), "cancel turned the link off")
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 5), "turn off link was gone after cancel")
+
+        tapAfterScroll(app, turnOff)
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "turn off link alert did not appear again")
+        alert.buttons["turn off"].tap()
+        XCTAssertTrue(waitUntil(10) { !self.linkOn(self.serverState()) }, "turn off did not reach the server")
+        XCTAssertTrue(waitGone(turnOff, timeout: 10), "turn off link stayed after turning off")
+    }
+
+    func testDeleteListWithCancel() {
+        let app = launch()
+        waitForHeader(app, contains: "weekend trip")
+        header(app).tap()
+        tapAfterScroll(app, app.buttons["> list settings"])
+        let delete = app.buttons["> delete list"]
+        tapAfterScroll(app, delete)
+        let alert = app.alerts["delete list?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "delete list alert did not appear")
+        alert.buttons["cancel"].tap()
+        XCTAssertTrue(waitGone(alert, timeout: 10), "delete list alert did not close on cancel")
+        let kept = serverState()["lists"] as? [String: Any]
+        XCTAssertNotNil(kept?[shared], "cancel deleted the list")
+
+        tapAfterScroll(app, delete)
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "delete list alert did not appear again")
+        alert.buttons["delete"].tap()
+        XCTAssertTrue(waitUntil(10) {
+            let state = self.serverState()
+            let lists = state["lists"] as? [String: Any]
+            return lists?[self.shared] == nil && (state["active"] as? String) == nil
+        }, "delete did not reach the server")
+        closeSheetByDone(app)
+        waitForHeader(app, contains: "personal list", timeout: 10)
+    }
+
+    func testCopyPersonalItemsWithCancel() {
+        let app = launch()
+        waitForHeader(app, contains: "weekend trip")
+        header(app).tap()
+        let personalRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'personal list'")).firstMatch
+        XCTAssertTrue(personalRow.waitForExistence(timeout: 10), "personal list row did not appear")
+        personalRow.tap()
+        XCTAssertTrue(waitGone(app.buttons["done"], timeout: 10), "lists sheet did not close")
+        waitForHeader(app, contains: "personal list")
+        add(app, "tea")
+        XCTAssertTrue(app.buttons["Edit tea"].waitForExistence(timeout: 10), "personal item did not appear")
+
+        header(app).tap()
+        let sharedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'shared · weekend trip'")).firstMatch
+        XCTAssertTrue(sharedRow.waitForExistence(timeout: 10), "shared list row did not appear")
+        sharedRow.tap()
+        XCTAssertTrue(waitGone(app.buttons["done"], timeout: 10), "lists sheet did not close")
+        waitForHeader(app, contains: "weekend trip")
+
+        header(app).tap()
+        tapAfterScroll(app, app.buttons["> list settings"])
+        let copyPersonal = app.buttons["> copy personal items"]
+        tapAfterScroll(app, copyPersonal)
+        let copy = app.buttons["copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "copy preview did not appear")
+        app.buttons["cancel"].firstMatch.tap()
+        XCTAssertTrue(waitGone(copy, timeout: 10), "copy preview did not close on cancel")
+        XCTAssertEqual((serverState()["ops_received"] as? [[String: Any]] ?? []).count, 0,
+                       "cancel copied personal items")
+
+        tapAfterScroll(app, copyPersonal)
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "copy preview did not appear again")
+        copy.tap()
+        XCTAssertTrue(waitUntil(10) {
+            let ops = self.serverState()["ops_received"] as? [[String: Any]] ?? []
+            return ops.contains { ($0["kind"] as? String) == "import" && self.opHasRow($0, name: "tea") }
+        }, "copy did not reach the server")
+        closeSheetByDone(app)
+        XCTAssertTrue(app.buttons["Edit tea"].waitForExistence(timeout: 10), "copied item did not show on the shared list")
+    }
+
+    private func opHasRow(_ op: [String: Any], name: String) -> Bool {
+        guard let rows = op["rows"] as? [[String: Any]] else { return false }
+        return rows.contains { ($0["name"] as? String) == name }
     }
 
     func testOfflineChangeGoesOutOnce() {

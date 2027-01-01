@@ -38,6 +38,8 @@ final class Grocery: NSObject, ObservableObject {
     @Published var offline = false
     @Published var shareInvite: ShareItem?
     @Published var outgoingInvite = ""
+    /// True while the owner's group invite link is on.
+    @Published var inviteLinkOn = false
     var retryCommand = ""
     var retryArg: String?
     var retryHasArg = false

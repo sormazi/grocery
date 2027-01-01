@@ -95,11 +95,16 @@ struct ListsView: View {
                     Text("anyone with the link can see this list and add to it until you turn it off. if they join, they also see its home and history.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if !model.outgoingInvite.isEmpty {
+                    if model.inviteLinkOn && !model.outgoingInvite.isEmpty {
                         Text("invite link: \(inviteBase)\(model.outgoingInvite)")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                    }
+                    if model.inviteLinkOn {
+                        Button("> turn off link") { confirm = "link" }
+                            .tapTarget()
+                            .disabled(model.busy)
                     }
                 }
 
@@ -163,13 +168,14 @@ struct ListsView: View {
         }
         .alert(confirmTitle, isPresented: Binding(get: { !confirm.isEmpty },
                                                  set: { if !$0 { confirm = "" } })) {
-            Button(confirm == "delete" ? "delete" : (confirm == "leave" ? "leave" : "remove"),
+            Button(confirm == "delete" ? "delete" : (confirm == "leave" ? "leave" : (confirm == "link" ? "turn off" : "remove")),
                    role: .destructive) {
                 let action = confirm
                 confirm = ""
                 switch action {
                 case "leave": model.run("leave")
                 case "delete": model.deleteList()
+                case "link": model.run("uninvite")
                 case "remove":
                     let id = removing
                     removing = ""
@@ -427,6 +433,7 @@ struct ListsView: View {
         switch confirm {
         case "delete": return "delete list?"
         case "leave": return "leave list?"
+        case "link": return "turn off link?"
         case "remove":
             let member = model.members.first(where: { $0.id == removing })
             let label = (member?.name.isEmpty == false ? member?.name : nil) ?? "member"
@@ -441,6 +448,8 @@ struct ListsView: View {
             return "every member loses this list, its home items and history. this can't be undone."
         case "leave":
             return "you lose access to its items, home and history. you need a new invite to come back."
+        case "link":
+            return "this link stops working for good. members stay, and you can make a new link."
         case "remove":
             return "they lose access to this list. its items stay."
         default:

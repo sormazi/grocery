@@ -114,6 +114,8 @@ extension Grocery {
             activeListId = nil
             ownerId = nil
             members = []
+            outgoingInvite = ""
+            inviteLinkOn = false
             loadCacheForActive()
             saveDirectory()
         }
@@ -139,6 +141,8 @@ extension Grocery {
             return
         }
         activeListId = next
+        outgoingInvite = ""
+        inviteLinkOn = false
         if let next, let entry = lists.first(where: { $0.id == next }) {
             ownerId = entry.ownerId ?? ownerId
         } else if next == nil {
@@ -157,6 +161,8 @@ extension Grocery {
         guard !busy else { return }
         guard lists.contains(where: { $0.id == id }), id != activeListId else { return }
         activeListId = id
+        outgoingInvite = ""
+        inviteLinkOn = false
         if id == nil {
             ownerId = nil
             members = []
@@ -383,6 +389,7 @@ extension Grocery {
         invite = ""
         UserDefaults.standard.removeObject(forKey: Grocery.pendingInviteKey)
         outgoingInvite = ""
+        inviteLinkOn = false
         emailSent = false
         offline = false
         retryCommand = ""
@@ -426,12 +433,15 @@ extension Grocery {
             guard let id = object["id"] as? String else { return nil }
             return Member(id: id, name: object["name"] as? String ?? "")
         }
+        let linkOn = (response["link"] as? Bool) ?? false
+        switchActive(next, user: user)
+        inviteLinkOn = linkOn && activeListId != nil
+        if !inviteLinkOn { outgoingInvite = "" }
         if command == "invite", let code = response["invite"] as? String, !code.isEmpty {
             outgoingInvite = code
             let name = activeList.name
             shareInvite = ShareItem(text: inviteShareText(code, list: name))
         }
-        switchActive(next, user: user)
         if command == "join" { dismissInvite() }
         if command == "join", let joined = lists.first(where: { $0.id == activeListId }) {
             message = "you joined \(joined.name)."
