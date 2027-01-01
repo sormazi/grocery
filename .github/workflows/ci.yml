@@ -51,6 +51,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0'
+      - name: Fetch Robolectric jars
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain fetchRobolectricJars
       - name: Test and build
         working-directory: Android
         run: ./gradlew --no-daemon --console=plain testDebugUnitTest checkTour lintDebug assembleDebug assembleRelease

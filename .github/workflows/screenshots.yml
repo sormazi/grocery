@@ -37,6 +37,23 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0'
+      - name: Work out Robolectric cache key
+        id: robolectric
+        working-directory: Android
+        run: |
+          version=$(sed -n "s/.*org.robolectric:robolectric:\([^']*\).*/\1/p" app/build.gradle | head -n 1)
+          sdks=$( { grep -hE '^[[:space:]]*sdk[[:space:]]*=' app/src/test/resources/robolectric.properties 2>/dev/null | cut -d= -f2-; grep -rhoE 'sdk[[:space:]]*=[[:space:]]*\[[0-9, ]+\]' app/src/test 2>/dev/null | grep -oE '[0-9]+'; } | sort -nu | paste -sd- - )
+          if [ -z "$sdks" ]; then sdks=$(sed -n 's/.*targetSdk \([0-9][0-9]*\).*/\1/p' app/build.gradle | head -n 1); fi
+          if [ -z "$version" ] || [ -z "$sdks" ]; then echo "could not work out Robolectric version or SDKs" >&2; exit 1; fi
+          echo "key=robolectric-${version}-sdk-${sdks}" >> "$GITHUB_OUTPUT"
+      - name: Cache Robolectric jars
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-${{ steps.robolectric.outputs.key }}
+      - name: Fetch Robolectric jars
+        working-directory: Android
+        run: ./gradlew --no-daemon --console=plain fetchRobolectricJars
       - name: Check for reference images
         id: refs
         run: |
