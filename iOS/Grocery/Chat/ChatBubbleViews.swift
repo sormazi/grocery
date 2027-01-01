@@ -91,8 +91,6 @@ struct ChatBubbleMeta: View {
                     .accessibilityLabel("Retry sending")
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("not sent, retry")
         } else {
             HStack(spacing: 4) {
                 if !words.isEmpty {
@@ -375,6 +373,7 @@ struct ChatBubbleView: View {
         .accessibilityHint("open message")
         .modifier(ChatBubbleActions(
             canEdit: canEdit, canDelete: canDelete, putOnListLabel: putOnListLabel,
+            onRetry: onRetry, onQuoteTap: onQuoteTap,
             onReply: onReply, onCopy: onCopy, onEdit: onEdit, onDelete: onDelete,
             onPutOnList: onPutOnList, onOpen: onTap
         ))
@@ -384,7 +383,7 @@ struct ChatBubbleView: View {
         bubbleContent
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .frame(minHeight: 40, alignment: .leading)
+            .frame(minHeight: 44, alignment: .leading)
             .background(mine ? Color.chatBubbleOwn : Color.chatBubbleOther, in: shape)
             .contentShape(shape)
             .onTapGesture(perform: onTap)
@@ -402,6 +401,7 @@ struct ChatBubbleView: View {
             .accessibilityHint("open message")
             .modifier(ChatBubbleActions(
                 canEdit: canEdit, canDelete: canDelete, putOnListLabel: putOnListLabel,
+                onRetry: onRetry, onQuoteTap: onQuoteTap,
                 onReply: onReply, onCopy: onCopy, onEdit: onEdit, onDelete: onDelete,
                 onPutOnList: onPutOnList, onOpen: onTap
             ))
@@ -471,6 +471,8 @@ private struct ChatBubbleActions: ViewModifier {
     let canEdit: Bool
     let canDelete: Bool
     let putOnListLabel: String?
+    let onRetry: (() -> Void)?
+    let onQuoteTap: (() -> Void)?
     let onReply: (() -> Void)?
     let onCopy: (() -> Void)?
     let onEdit: (() -> Void)?
@@ -481,6 +483,8 @@ private struct ChatBubbleActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(OptionalAccessibilityAction(name: "Open message", action: onOpen))
+            .modifier(OptionalAccessibilityAction(name: "retry sending", action: onRetry))
+            .modifier(OptionalAccessibilityAction(name: "jump to quoted message", action: onQuoteTap))
             .modifier(OptionalAccessibilityAction(name: "reply", action: onReply))
             .modifier(OptionalAccessibilityAction(name: "copy", action: onCopy))
             .modifier(OptionalAccessibilityAction(name: putOnListLabel ?? "put on list", action: onPutOnList))
