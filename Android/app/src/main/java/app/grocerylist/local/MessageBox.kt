@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,22 +81,48 @@ internal fun MessageBox(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(Modifier.width(3.dp).height(24.dp).background(iconBright, RoundedCornerShape(2.dp)))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        color = iconBright,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (quote.isNotEmpty()) {
+                if (LocalDensity.current.fontScale >= 1.3f) {
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
-                            quote.replace('\n', ' '),
-                            color = iconMuted,
-                            fontSize = 13.sp,
+                            title,
+                            color = iconBright,
+                            style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (quote.isNotEmpty()) {
+                            Text(
+                                quote.replace('\n', ' '),
+                                Modifier.weight(1f),
+                                color = iconMuted,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            color = iconBright,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (quote.isNotEmpty()) {
+                            Text(
+                                quote.replace('\n', ' '),
+                                color = iconMuted,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (cancelBanner != null) {
