@@ -1,0 +1,48 @@
+name: ios
+
+on:
+  pull_request:
+    paths:
+      - 'iOS/**'
+      - 'supabase/tests/journals.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: ios
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Build for the simulator without signing
+        run: |
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Replay journals (fails on the first different list)
+        run: |
+          set -o pipefail
+          mkdir -p out
+          swiftc -O -o out/replay iOS/Grocery/Models.swift iOS/Grocery/Replay.swift .github/ios-replay/main.swift
+          set +e
+          out/replay supabase/tests/journals.json > out/replay.txt 2>&1
+          status=$?
+          set -e
+          cat out/replay.txt
+          cat out/replay.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            msg=$(python3 -c "text=open('out/replay.txt').read(); print('%0A'.join(text.splitlines()[-20:]).replace('%','%25'))")
+            echo "::error title=iOS replay failed::$msg"
+            exit "$status"
+          fi
