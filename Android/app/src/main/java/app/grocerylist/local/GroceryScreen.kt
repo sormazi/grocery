@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -485,6 +487,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
+                    val density = LocalDensity.current
+                    val imeOpen = WindowInsets.isImeVisible
+                    val imePx = WindowInsets.ime.getBottom(density)
+                    val screenPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
+                    val oneMsgPx = with(density) { (72.dp * density.fontScale).roundToPx() }
+                    // Hide floating paper and offers above the box when typing with keyboard leaves no room for one whole message.
+                    val cramped = conversing && (typing || draft.isNotEmpty()) && imeOpen &&
+                        (screenPx - imePx - with(density) { 280.dp.roundToPx() }) < oneMsgPx
                     if (conversing && app.review.isNotEmpty()) Choices("did you mean", app.review, app::reviewItem)
                     Box(Modifier.weight(1f).teaches(Lesson.Chat)) {
                     if (conversing) {
@@ -522,7 +532,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             showInlineUndo = false,
                             modifier = Modifier.graphicsLayer { alpha = listShown }
                         ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
-                        if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
+                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
@@ -610,10 +620,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val low = remember(app.suggestions, app.stock, app.items, app.copied) { lowItems(app.suggestions, app.stock.filterNot { it.id in app.copied }, app.items) }
                     // Restocking waits until the trip is over: one main action at a time.
                     val shopping = !tour && !conversing && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
-                    val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
+                    val offerRestock = !tour && !cramped && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     // The box keeps its focus after something is sent, so only words in it count as typing.
-                    val offerChat = !tour && next == null && (checked.isEmpty() || conversing) && draft.isEmpty() && editId == null && !app.sending &&
+                    val offerChat = !tour && !cramped && next == null && (checked.isEmpty() || conversing) && draft.isEmpty() && editId == null && !app.sending &&
                         app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
