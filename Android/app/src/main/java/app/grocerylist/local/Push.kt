@@ -5,22 +5,38 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 private const val LIST_CHANGES = "shared-list-changes"
+private const val LIST_MESSAGES = "shared-list-messages"
 private const val LIST_LINK = "grocerylist://list/"
 private const val LINES = "groceryLines"
 private const val ALERTED = "groceryAlerted"
+private const val MESSAGES = "groceryMessages"
+private const val LIST_CHANGE_ID = 5
+private const val MESSAGE_ID = 6
 private const val WEEK = 7 * 86_400_000L
 
 internal fun sharedListId(intent: Intent): String? =
@@ -40,9 +56,13 @@ internal class Push(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("house", 0)
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val shortcuts get() = context.getSystemService(ShortcutManager::class.java)
+
+    private fun channelOn(id: String) =
+        manager.getNotificationChannel(id)?.importance != NotificationManager.IMPORTANCE_NONE
 
     val allowed: Boolean get() = manager.areNotificationsEnabled() &&
-        manager.getNotificationChannel(LIST_CHANGES)?.importance != NotificationManager.IMPORTANCE_NONE
+        (channelOn(LIST_CHANGES) || channelOn(LIST_MESSAGES))
 
     fun muted(list: String) = list in prefs.getStringSet("muted", null).orEmpty()
     fun mute(list: String, on: Boolean) {
@@ -51,10 +71,14 @@ internal class Push(private val context: Context) {
         if (on) clear(list)
     }
 
-    fun clear(list: String) = manager.cancel(list, 5)
+    fun clear(list: String) {
+        manager.cancel(list, LIST_CHANGE_ID)
+        manager.cancel(list, MESSAGE_ID)
+    }
 
     /** Tells the server where to reach this phone. Repeats weekly, or when the account or address changes. */
     fun register(api: HouseApi, network: Executor) {
+        pruneShortcuts()
         val uid = prefs.getString("uid", null)
         val now = SystemClock.elapsedRealtime()
         if (!BuildConfig.PUSH || uid == null || !allowed || tried != 0L && now - tried < 600_000) return
@@ -73,32 +97,125 @@ internal class Push(private val context: Context) {
 
     /** Signing out stops pushes from both ends, so one of them failing is not enough to leak the list. */
     fun forget(api: HouseApi) {
+        shortcuts?.removeAllDynamicShortcuts()
+        clearAllNotifications()
         val token = prefs.getString("pushTo", null)?.substringAfter(' ') ?: return
         tried = 0
         runCatching { api.device(token, false) }
         runCatching { Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 5, TimeUnit.SECONDS) }
     }
 
+    private fun clearAllNotifications() {
+        manager.activeNotifications.forEach {
+            if (it.id == LIST_CHANGE_ID || it.id == MESSAGE_ID) manager.cancel(it.tag, it.id)
+        }
+    }
+
+    private fun currentListIds(): Set<String> =
+        summaries(prefs.getString("lists", null) ?: "[]").mapNotNull { it.id }.toSet()
+
+    private fun pruneShortcuts() {
+        val sm = shortcuts ?: return
+        val keep = currentListIds()
+        val stale = sm.dynamicShortcuts.filter { it.id !in keep }.map { it.id }
+        if (stale.isNotEmpty()) sm.removeDynamicShortcuts(stale)
+    }
+
+    private fun ensureShortcut(list: String, title: String) {
+        val sm = shortcuts ?: return
+        if (list !in currentListIds()) return
+        val intent = Intent(context, GroceryActivity::class.java)
+            .setAction(Intent.ACTION_VIEW).setData(Uri.parse(LIST_LINK + list))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val shortcut = ShortcutInfo.Builder(context, list)
+            .setShortLabel(title)
+            .setLongLabel(title)
+            .setIcon(Icon.createWithResource(context, R.drawable.ic_grocery))
+            .setIntent(intent)
+            .setLongLived(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            sm.pushDynamicShortcut(shortcut)
+        } else {
+            sm.setDynamicShortcuts(sm.dynamicShortcuts.filter { it.id != list } + shortcut)
+        }
+    }
+
+    private fun ensureChannels() {
+        val changes = manager.getNotificationChannel(LIST_CHANGES) ?: NotificationChannel(
+            LIST_CHANGES, "Shared list changes", NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "What other members do on your shared lists"
+        }.also { manager.createNotificationChannel(it) }
+        if (manager.getNotificationChannel(LIST_MESSAGES) == null) {
+            val lowered = changes.importance < NotificationManager.IMPORTANCE_DEFAULT
+            val messages = NotificationChannel(LIST_MESSAGES, "Messages",
+                if (lowered) changes.importance else NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Messages on your shared lists"
+                if (changes.sound == null) setSound(null, null) else setSound(changes.sound, changes.audioAttributes)
+                if (!changes.shouldVibrate()) enableVibration(false)
+                else changes.vibrationPattern?.let { setVibrationPattern(it) }
+            }
+            manager.createNotificationChannel(messages)
+        }
+    }
+
+    private fun parseMessages(raw: String?): List<Pair<String, String>>? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val array = JSONArray(raw)
+            if (array.length() == 0) return null
+            val out = ArrayList<Pair<String, String>>(array.length())
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val who = item.opt("who") as? String ?: return null
+                val text = item.opt("text") as? String ?: return null
+                if (who.isBlank() || text.isBlank()) return null
+                out.add(who to text)
+            }
+            out
+        } catch (_: Exception) { null }
+    }
+
+    private fun openPending(list: String, requestCode: Int): PendingIntent =
+        PendingIntent.getActivity(context, requestCode, Intent(context, GroceryActivity::class.java)
+            .setAction(Intent.ACTION_VIEW).setData(Uri.parse(LIST_LINK + list))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
     /** One notification per list. New changes join it, and it only makes a sound again after a quiet spell. */
     @SuppressLint("MissingPermission")
     fun show(data: Map<String, String>, now: Long = System.currentTimeMillis()): Boolean {
         val list = data["house"] ?: return false
-        val text = data["text"]?.takeIf(String::isNotBlank) ?: return false
+        pruneShortcuts()
         if (data["user"] != prefs.getString("uid", null) || muted(list) || Household.visible == list) return false
-        manager.createNotificationChannel(NotificationChannel(LIST_CHANGES, "Shared list changes",
-            NotificationManager.IMPORTANCE_DEFAULT).apply { description = "What other members do on your shared lists" })
-        if (!allowed) return false
-        val before = manager.activeNotifications.firstOrNull { it.tag == list && it.id == 5 }?.notification?.extras
+        val messages = parseMessages(data["messages"])
+        val text = data["text"]?.takeIf(String::isNotBlank)
+        if (messages == null && text == null) return false
+        ensureChannels()
+        if (!manager.areNotificationsEnabled()) return false
+        var shown = false
+        if (messages != null && channelOn(LIST_MESSAGES)) {
+            showMessages(list, data["list"]?.ifBlank { null } ?: "shared list", messages, now)
+            shown = true
+        }
+        val change = if (messages != null) data["changes"]?.takeIf(String::isNotBlank) else text
+        if (change != null && channelOn(LIST_CHANGES)) {
+            showChange(list, data, change, now)
+            shown = true
+        }
+        return shown
+    }
+
+    private fun showChange(list: String, data: Map<String, String>, text: String, now: Long) {
+        val before = manager.activeNotifications.firstOrNull { it.tag == list && it.id == LIST_CHANGE_ID }?.notification?.extras
         val lines = (before?.getStringArray(LINES).orEmpty().toList() + text).takeLast(6)
         val alerted = before?.getLong(ALERTED) ?: 0
         val quiet = now - alerted in 0..120_000
-        val open = PendingIntent.getActivity(context, 5, Intent(context, GroceryActivity::class.java)
-            .setAction(Intent.ACTION_VIEW).setData(Uri.parse(LIST_LINK + list))
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = openPending(list, LIST_CHANGE_ID)
         val style = if (lines.size == 1) Notification.BigTextStyle().bigText(text)
             else Notification.InboxStyle().also { box -> lines.asReversed().forEach(box::addLine) }
-        manager.notify(list, 5, Notification.Builder(context, LIST_CHANGES)
+        manager.notify(list, LIST_CHANGE_ID, Notification.Builder(context, LIST_CHANGES)
             .setSmallIcon(R.drawable.ic_grocery)
             .setContentTitle(data["list"]?.ifBlank { null } ?: "shared list")
             .setContentText(text).setStyle(style)
@@ -107,7 +224,53 @@ internal class Push(private val context: Context) {
                 putStringArray(LINES, lines.toTypedArray())
                 putLong(ALERTED, if (quiet) alerted else now)
             }).build())
-        return true
+    }
+
+    private fun tile(who: String): Icon {
+        val size = 64
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(255, 138, 102))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK; textSize = 30f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
+        }
+        val letters = who.trim().take(2)
+        val baseline = size / 2f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(letters, size / 2f, baseline, paint)
+        return Icon.createWithBitmap(bitmap)
+    }
+
+    private fun showMessages(list: String, title: String, incoming: List<Pair<String, String>>, now: Long) {
+        val before = manager.activeNotifications.firstOrNull { it.tag == list && it.id == MESSAGE_ID }?.notification?.extras
+        val all = (parseMessages(before?.getString(MESSAGES)).orEmpty() + incoming).takeLast(6)
+        ensureShortcut(list, title)
+        val people = HashMap<String, Person>()
+        fun person(who: String): Person = people.getOrPut(who) {
+            Person.Builder().setName(who).setKey(who).setIcon(tile(who)).setImportant(true).build()
+        }
+        val style = Notification.MessagingStyle(Person.Builder().setName("you").build())
+            .setConversationTitle(title)
+            .setGroupConversation(true)
+        all.forEach { (who, text) -> style.addMessage(Notification.MessagingStyle.Message(text, now, person(who))) }
+        val publicVersion = Notification.Builder(context, LIST_MESSAGES)
+            .setSmallIcon(R.drawable.ic_grocery)
+            .setContentTitle("new message")
+            .build()
+        val stored = JSONArray()
+        all.forEach { (who, text) -> stored.put(JSONObject().put("who", who).put("text", text)) }
+        manager.notify(list, MESSAGE_ID, Notification.Builder(context, LIST_MESSAGES)
+            .setSmallIcon(R.drawable.ic_grocery)
+            .setContentTitle(title)
+            .setStyle(style)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setShortcutId(list)
+            .setContentIntent(openPending(list, MESSAGE_ID))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .addExtras(Bundle().apply { putString(MESSAGES, stored.toString()) })
+            .build())
     }
 }
 

@@ -1,14 +1,18 @@
 package app.grocerylist.local
 
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -21,6 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.Executor
 
 /** What a push shows, when it stays quiet, and which list a tap opens. */
 @RunWith(RobolectricTestRunner::class)
@@ -56,6 +61,32 @@ class PushTest {
     private fun push(text: String, list: String = home, user: String = "me", at: Long = 1_000_000) =
         Push(Fixture.context).show(mapOf("user" to user, "house" to list, "list" to "home", "text" to text), at)
     private fun shown(list: String = home): Notification? = manager.activeNotifications.singleOrNull { it.tag == list }?.notification
+    private fun listShown(list: String = home): Notification? =
+        manager.activeNotifications.firstOrNull { it.tag == list && it.id == 5 }?.notification
+    private fun messageShown(list: String = home): Notification? =
+        manager.activeNotifications.firstOrNull { it.tag == list && it.id == 6 }?.notification
+    private fun messagePush(messages: List<Pair<String, String>>, changes: String? = null,
+                            text: String = "maya: hi", list: String = home, user: String = "me",
+                            at: Long = 1_000_000): Boolean {
+        val array = JSONArray()
+        messages.forEach { (who, words) -> array.put(JSONObject().put("who", who).put("text", words)) }
+        val data = mutableMapOf("user" to user, "house" to list, "list" to "home", "text" to text,
+            "messages" to array.toString())
+        if (changes != null) data["changes"] = changes
+        return Push(Fixture.context).show(data, at)
+    }
+    @Suppress("DEPRECATION")
+    private fun messagesOf(notification: Notification): List<Pair<String?, String?>> {
+        val raw = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw)
+            .map { it.senderPerson?.name?.toString() to it.text?.toString() }
+    }
+    @Suppress("DEPRECATION")
+    private fun sendersOf(notification: Notification): List<android.app.Person?> {
+        val raw = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw).map { it.senderPerson }
+    }
+    private fun shortcuts() = Fixture.context.getSystemService(ShortcutManager::class.java).dynamicShortcuts
     private fun open(intent: Intent) {
         Fixture.context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
         Fixture.context.getSharedPreferences("GroceryActivity", 0).edit()
@@ -144,5 +175,124 @@ class PushTest {
         assertFalse(app.household.push.muted(trip))
         screen.onNodeWithText("[ ]", substring = true).assertIsOff().performClick()
         assertFalse(app.household.push.muted(home))
+    }
+
+    @Test fun oldPushWithoutMessagesIsUnchanged() {
+        assertTrue(push("leo added milk"))
+        val n = listShown()!!
+        assertEquals("shared-list-changes", n.channelId)
+        assertNull(messageShown())
+        assertEquals("leo added milk", n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+    }
+
+    @Test fun unreadableMessagesFallBackToText() {
+        val bad = listOf("not json", "[]", "{}", """[{"who":"maya"}]""", """[{"who":1,"text":"hi"}]""", """[{"who":"maya","text":""}]""")
+        for ((i, value) in bad.withIndex()) {
+            manager.cancelAll()
+            val data = mapOf("user" to "me", "house" to home, "list" to "home", "text" to "leo added milk", "messages" to value)
+            assertTrue(Push(Fixture.context).show(data, 1_000_000L + i))
+            assertNull(messageShown())
+            assertEquals("leo added milk", listShown()!!.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        }
+    }
+
+    @Test fun messagesShowSendersWordsTitleAndTile() {
+        assertTrue(messagePush(listOf("maya" to "see you at 8", "leo" to "ok")))
+        assertNull(listShown())
+        val n = messageShown()!!
+        val channel = manager.getNotificationChannel(n.channelId)
+        assertEquals("Messages", channel.name)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.contains("home") == true)
+        assertEquals("home", n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString())
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
+        assertEquals(Notification.CATEGORY_MESSAGE, n.category)
+        assertEquals(home, n.shortcutId)
+        assertEquals(listOf("maya" to "see you at 8", "leo" to "ok"), messagesOf(n))
+        val people = sendersOf(n)
+        assertEquals(listOf("maya", "leo"), people.map { it?.name?.toString() })
+        assertTrue(people.all { it?.icon != null })
+        assertTrue(shortcuts().any { it.id == home })
+        val public = n.publicVersion!!
+        assertEquals("new message", public.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertFalse(public.extras.toString().contains("home"))
+    }
+
+    @Test fun messageAndListChangeGiveTwoNotifications() {
+        assertTrue(messagePush(listOf("maya" to "hi"), changes = "leo added milk", text = "maya: hi\nleo added milk"))
+        assertEquals(2, manager.activeNotifications.count { it.tag == home })
+        assertNotNull(messageShown())
+        assertNotNull(listShown())
+        assertEquals(listOf("maya" to "hi"), messagesOf(messageShown()!!))
+        assertEquals("leo added milk", listShown()!!.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals("shared-list-changes", listShown()!!.channelId)
+    }
+
+    @Test fun listChangesOffAtFirstCreationCopiesToMessages() {
+        manager.createNotificationChannel(NotificationChannel("shared-list-changes", "Shared list changes",
+            NotificationManager.IMPORTANCE_NONE))
+        assertFalse(messagePush(listOf("maya" to "hi")))
+        val messages = manager.notificationChannels.first { it.name == "Messages" }
+        assertEquals(NotificationManager.IMPORTANCE_NONE, messages.importance)
+        assertNull(messageShown())
+    }
+
+    @Test fun onlyMessagesOnStillRegistersAndShows() {
+        manager.createNotificationChannel(NotificationChannel("shared-list-changes", "Shared list changes",
+            NotificationManager.IMPORTANCE_NONE))
+        manager.createNotificationChannel(NotificationChannel("shared-list-messages", "Messages",
+            NotificationManager.IMPORTANCE_HIGH))
+        assertTrue(Push(Fixture.context).allowed)
+        assertTrue(messagePush(listOf("maya" to "hi"), changes = "leo added milk"))
+        assertNotNull(messageShown())
+        assertNull(listShown())
+    }
+
+    @Test fun everyMessageAlertsAndKeepsSixLinesAcrossPushes() {
+        for (i in 0 until 8) {
+            assertTrue(messagePush(listOf("maya" to "m$i"), at = 1_000_000L + i))
+            assertEquals(0, messageShown()!!.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        }
+        assertEquals((2..7).map { "maya" to "m$it" }, messagesOf(messageShown()!!))
+    }
+
+    @Test fun muteClearsBothKinds() {
+        messagePush(listOf("maya" to "hi"), changes = "leo added milk")
+        assertNotNull(messageShown())
+        assertNotNull(listShown())
+        Push(Fixture.context).mute(home, true)
+        assertNull(messageShown())
+        assertNull(listShown())
+    }
+
+    @Test fun tappingMessageOpensTheListAndOpenListStaysQuiet() {
+        messagePush(listOf("maya" to "hi"))
+        open(shadowOf(messageShown()!!.contentIntent).savedIntent)
+        assertEquals(home, controller!!.get().household.house)
+        assertNull(messageShown())
+        assertFalse(messagePush(listOf("leo" to "ok"), list = home))
+        assertTrue(messagePush(listOf("leo" to "ok"), list = trip))
+    }
+
+    @Test fun signOutClearsBothAndAllShortcuts() {
+        messagePush(listOf("maya" to "hi"), changes = "leo added milk")
+        assertTrue(shortcuts().any { it.id == home })
+        Push(Fixture.context).forget(HouseApi(Fixture.context))
+        assertNull(messageShown())
+        assertNull(listShown())
+        assertTrue(shortcuts().isEmpty())
+    }
+
+    @Test fun registerAndShowRemoveShortcutsForListsTheAccountLost() {
+        messagePush(listOf("maya" to "hi"), list = home)
+        assertTrue(shortcuts().any { it.id == home })
+        prefs.edit().putString("lists", "[]").commit()
+        Push(Fixture.context).register(HouseApi(Fixture.context), Executor { it.run() })
+        assertTrue(shortcuts().isEmpty())
+        messagePush(listOf("maya" to "hi"), list = home)
+        prefs.edit().putString("lists", """[{"id":"$trip","name":"trip","temporary":false,"owner":"leo"}]""").commit()
+        assertTrue(messagePush(listOf("leo" to "ok"), list = trip))
+        assertTrue(shortcuts().none { it.id == home })
+        assertTrue(shortcuts().any { it.id == trip })
     }
 }
