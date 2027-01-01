@@ -13,7 +13,7 @@ internal fun normalized(name: String) = name.trim().lowercase().replace(Regex("\
 private const val SORTED = 2
 
 /** [from] is the messages an item on the shopping list came from. It is empty for one that was only spoken, and null for everything that isn't on that list. */
-internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null, val from: List<String>? = null)
+internal data class Change(val item: Item, val action: String, val source: String, val previous: String? = null, val from: List<String>? = null, val was: String? = null)
 
 internal class Memory(private val context: Context, private val file:String = activeFile(context)) :
     SQLiteOpenHelper(context, file, null, 5) {

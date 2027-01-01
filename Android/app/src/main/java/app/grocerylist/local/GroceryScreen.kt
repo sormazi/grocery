@@ -169,8 +169,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val conversation = rememberLazyListState()
     // What was checked before people talked, or on an older app, is on the paper too. Messages have no checkboxes.
     val unchecked = remember(currentList.id) { mutableStateListOf<String>() }
-    val paper = remember(app.items, app.chat, app.getters, app.stock, household.names, household.members, unchecked.toList()) {
-        app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.getters[it.id])) }
+    val paper = remember(app.items, app.chat, app.getters, app.claimHolders, app.stock, household.names, household.members, unchecked.toList()) {
+        app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id])) }
     }
     var paperOpen by rememberSaveable { mutableStateOf(false) }
     val unfolded = conversing && paperOpen && paper.isNotEmpty()
@@ -590,7 +590,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     ) {
                                         Box(Modifier.weight(1f)) {
                                             // In a chat a name after a line would read as who said it.
-                                            ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else household.getter(app.getters[item.id]))
+                                            ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else (household.getter(app.claimHolders[item.id]) ?: household.getter(app.getters[item.id])))
                                         }
                                         // Whoever made the list from the chat isn't who asked for the item.
                                         // Someone who adds what they get themselves has one box, not two.
@@ -609,7 +609,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         for ((room, items) in groups) {
                             if (room != null) item(key = roomKey(room)) {
                                 val moving = Modifier.animateItem(coming(), gliding(), going()).arrive(remember { arriving.remove(roomKey(room)) })
-                                if (room == TO_BUY) ToBuyHeading(items.map { household.getter(app.getters[it.id]) }, moving) else RoomHeading(room, moving)
+                                if (room == TO_BUY) ToBuyHeading(items.map { household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id]) }, moving) else RoomHeading(room, moving)
                             }
                             if (room == CHAT) items(items, key = Item::id) { line ->
                                 val place = remember { if (fresh.remove(line.id)) ALONE else arriving.remove(line.id) }
@@ -830,7 +830,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         about?.let { Text(it, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium) }
                         val claimable = if (app.chat.exists) item.id in app.chat.made else item.id !in app.claimLines && !isChat(item.name)
                         if (currentList.shared && household.uid != null && claimable && !item.done)
-                            ClaimButton(household.getter(app.getters[item.id])) { app.claim(item, it); editId = null }
+                            ClaimButton(household.getter(app.claimHolders[item.id]) ?: household.getter(app.getters[item.id])) { app.claim(item, it); editId = null }
                     }
                 },
                 confirmButton = {

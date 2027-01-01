@@ -16,9 +16,13 @@ import java.util.concurrent.Executors
 internal const val GUEST = "00000000-0000-0000-0000-000000000000"
 /** The last change this phone had on screen, by list. */
 private const val READ = "read-"
-internal data class Adder(val symbol:String, val name:String, val isYou:Boolean=false) {
+internal data class Adder(val symbol:String, val name:String, val isYou:Boolean=false, val spoken:String?=null) {
     /** For a screen reader, who hears the whole name. */
-    val isGetting get() = if (isYou) "you're getting it" else "$name is getting it"
+    val isGetting get() = when {
+        isYou -> "you're getting it"
+        spoken != null -> spoken
+        else -> "$name is getting it"
+    }
 }
 
 internal class Household(private val app:GroceryActivity) : ListDirectory {
@@ -464,6 +468,17 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         author in names -> Adder(symbol(author),names.getValue(author))
         members.isEmpty() -> null
         else -> Adder("?","someone who left")
+    }
+
+    /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */
+    fun getter(holder:ClaimHolder?):Adder? {
+        if (holder == null) return null
+        if (holder.isGuest) {
+            val clean = validGuestName(holder.name)
+            return if (clean != null) Adder(clean.first().uppercase(), clean, spoken="$clean, from the link")
+            else Adder("?", "someone", spoken="someone with the link")
+        }
+        return getter(holder.member)
     }
 
     /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */

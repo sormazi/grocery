@@ -1,0 +1,198 @@
+package app.grocerylist.local
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** RFC 003: claims by item id, `was` chains, left members, explicit chat claim rows, guest names, and journals.json 25-34. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GuestClaimsTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun freshDb(name: String): Memory {
+        context.deleteDatabase(name)
+        return Memory(context, name)
+    }
+
+    private fun loadJournals(): JSONArray {
+        val file = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }
+            .map { File(it, "supabase/tests/journals.json") }.first(File::exists)
+        return JSONArray(file.readText())
+    }
+
+    @Test fun journalsCases25To34MatchSqlClaims() {
+        val journals = loadJournals()
+        var checked = 0
+        for (i in 0 until journals.length()) {
+            val testCase = journals.getJSONObject(i)
+            if (!testCase.has("claims")) continue
+            checked++
+            val about = testCase.getString("about")
+            val expectedObj = testCase.getJSONObject("claims")
+            val ops = testCase.getJSONArray("ops")
+            val receiveArray = JSONArray()
+            for (j in 0 until ops.length()) {
+                val entry = ops.getJSONObject(j)
+                receiveArray.put(
+                    JSONObject()
+                        .put("seq", (j + 1).toLong())
+                        .put("actor", entry.getString("actor"))
+                        .put("payload", entry.getJSONObject("payload"))
+                )
+            }
+            freshDb("journals-claims-$i.db").use { memory ->
+                val db = memory.writableDatabase
+                db.receive(receiveArray)
+                val items = db.listItems()
+                val actual = db.chatList().holders(items, me = null)
+                val expectedIds = expectedObj.keys().asSequence().toSet()
+                assertEquals("case #${i + 1} ($about) keys", expectedIds, actual.keys)
+                for (itemId in expectedIds) {
+                    val exp = expectedObj.getJSONObject(itemId)
+                    val got = actual.getValue(itemId)
+                    if (exp.has("guest")) {
+                        assertEquals("case #${i + 1} ($about) guest id", exp.getString("guest"), got.guest)
+                        val expName = if (exp.has("name")) exp.getString("name") else null
+                        assertEquals("case #${i + 1} ($about) guest name", expName, got.name)
+                    } else {
+                        assertEquals("case #${i + 1} ($about) member", exp.getString("member"), got.member)
+                    }
+                }
+            }
+        }
+        assertTrue("expected at least 10 claims cases in journals.json, found $checked", checked >= 10)
+    }
+
+    @Test fun guestNameValidationAndIdentity() {
+        assertEquals("leo", validGuestName("  leo  "))
+        assertEquals("a".repeat(24), validGuestName("a".repeat(24)))
+        assertNull(validGuestName(null))
+        assertNull(validGuestName("   "))
+        assertNull(validGuestName("a".repeat(25)))
+        assertNull(validGuestName("leo\na"))
+        assertNull(validGuestName("leo\u0007a"))
+        assertNull(validGuestName("leo/a"))
+        assertNull(validGuestName("leo:a"))
+        assertNull(validGuestName("leo@a"))
+        assertNull(validGuestName("leo<a>"))
+
+        // Two guests with the same display name stay distinct by guest.id.
+        val g1 = ClaimHolder(guest = "g-1", name = "leo")
+        val g2 = ClaimHolder(guest = "g-2", name = "leo")
+        assertNotEquals(g1.key, g2.key)
+        assertTrue(g1.key.contains("g-1"))
+    }
+
+    @Test fun twoSameNamedItemsHaveIndependentClaims() {
+        val m1 = "10000000-0000-4000-8000-000000000001"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[
+                    {"id":"i1","name":"milk","done":false,"action":"add","source":"typed"},
+                    {"id":"i2","name":"milk","done":false,"action":"add","source":"typed"}
+                ]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[
+                    {"id":"i1","name":"milk","done":false,"action":"claim","source":"manual"}
+                ]}
+            """.trimIndent())))
+        freshDb("two-milk.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            val holders = db.chatList().holders(db.listItems(), me = null)
+            assertEquals(m1, holders["i1"]?.member)
+            assertNull(holders["i2"])
+        }
+    }
+
+    @Test fun leftMemberClaimDoesNotCountAndEarlierMemberWins() {
+        val m1 = "10000000-0000-4000-8000-000000000001"
+        val m2 = "10000000-0000-4000-8000-000000000002"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"i1","name":"wine","done":false,"action":"add","source":"typed"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"i1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", m2).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"i1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+        freshDb("left-member.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            // Both members present -> m2 wins.
+            assertEquals(m2, db.chatList().holders(db.listItems(), me = null, members = setOf(m1, m2))["i1"]?.member)
+            // m2 left -> m2's claim doesn't count, m1 wins.
+            assertEquals(m1, db.chatList().holders(db.listItems(), me = null, members = setOf(m1))["i1"]?.member)
+            // Both left -> nobody holds it.
+            assertNull(db.chatList().holders(db.listItems(), me = null, members = setOf("someone-else"))["i1"])
+        }
+    }
+
+    @Test fun deleteUndoneTwiceCarriesClaimViaWas() {
+        val m1 = "10000000-0000-4000-8000-000000000001"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"i1","name":"cheese","done":false,"action":"add","source":"typed"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"i1","name":"cheese","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"i1","name":"cheese","done":false,"action":"delete","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 4).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c4","time":4,"rows":[{"id":"i2","name":"cheese","done":false,"action":"add","source":"manual","was":"i1"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 5).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c5","time":5,"rows":[{"id":"i2","name":"cheese","done":false,"action":"delete","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 6).put("actor", m1).put("payload", JSONObject("""
+                {"kind":"list","id":"c6","time":6,"rows":[{"id":"i3","name":"cheese","done":false,"action":"add","source":"manual","was":"i2"}]}
+            """.trimIndent())))
+        freshDb("was-twice.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            assertEquals(m1, db.chatList().holders(db.listItems(), me = null)["i3"]?.member)
+        }
+    }
+
+    @Test fun chatClaimRowTargetsItemOrLineAndSkipsNonClaims() {
+        val existingWine = Item("wine", false, "w1")
+        val chat = ChatList(made = mapOf("w1" to emptyList()))
+        val msgLine = Item("i'll get the wine", false, "msg1")
+        val claimRow = chat.claimRowFor(msgLine, "i'll get the wine", "u1", listOf(existingWine), emptyList())
+        assertNotNull(claimRow)
+        assertEquals("claim", claimRow!!.action)
+        assertEquals("w1", claimRow.item.id)
+
+        // When adding the item in the same change, targets that new item's id.
+        val addedIce = Change(Item("ice", false, "ice-new"), "add", "chat", from = listOf("msg2"))
+        val msgLine2 = Item("i'll get ice", false, "msg2")
+        val claimRow2 = ChatList().claimRowFor(msgLine2, "i'll get ice", "u1", emptyList(), listOf(addedIce))
+        assertEquals("ice-new", claimRow2?.item?.id)
+
+        // When no item exists yet, targets the message line itself.
+        val msgLine3 = Item("i'll get snacks", false, "msg3")
+        val claimRow3 = ChatList().claimRowFor(msgLine3, "i'll get snacks", "u1", emptyList(), emptyList())
+        assertEquals("msg3", claimRow3?.item?.id)
+
+        // Line claiming nothing produces no claim row.
+        val chatter = Item("on my way!", false, "msg4")
+        assertNull(ChatList().claimRowFor(chatter, "on my way!", "u1", listOf(existingWine), emptyList()))
+    }
+}
