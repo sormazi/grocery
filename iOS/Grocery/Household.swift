@@ -126,6 +126,8 @@ extension Grocery {
     }
 
     /// Sends a new sign-in token to the open connection before the old one runs out.
+    /// The wake is 90 seconds before the end; `liveToken()` asks for a token with
+    /// at least 120 seconds left, so one wake makes one refresh request.
     func startTokenRefresh(listId: String, user: String, expiresAt: Int64, epoch: Int) {
         liveTokenTask?.cancel()
         liveTokenTask = nil
@@ -134,7 +136,7 @@ extension Grocery {
             var expires = expiresAt
             while !Task.isCancelled {
                 guard let self, self.liveGeneration == epoch, self.active, self.liveListId == listId else { return }
-                let wait = max(1000, expires - nowMs() - 90_000)
+                let wait = LiveTokenPolicy.waitMs(expiresAt: expires, nowMs: nowMs())
                 if wait > 86_400_000 * 365 { return }
                 try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
                 if Task.isCancelled { return }

@@ -1,6 +1,23 @@
 import Foundation
 import Dispatch
 
+/// How long a sign-in token must still be valid to use it without a refresh.
+/// The live connection keeps a longer margin than other requests.
+enum LiveTokenPolicy {
+    static let normalMarginMs: Int64 = 60_000
+    static let liveMarginMs: Int64 = 120_000
+    static let wakeBeforeMs: Int64 = 90_000
+    static let minWaitMs: Int64 = 1_000
+
+    static func fresh(_ expiresAt: Int64, nowMs: Int64, marginMs: Int64) -> Bool {
+        expiresAt > nowMs + marginMs
+    }
+
+    static func waitMs(expiresAt: Int64, nowMs: Int64) -> Int64 {
+        max(minWaitMs, expiresAt - nowMs - wakeBeforeMs)
+    }
+}
+
 /// A live connection. The app uses URLSessionWebSocketTask; tests use a fake.
 protocol LiveConnection: AnyObject {
     var onOpen: (() -> Void)? { get set }

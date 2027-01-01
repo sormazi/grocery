@@ -345,6 +345,49 @@ do {
     check(factory.connections.count == 1 && syncCalls == 0, "close opens nothing new")
 }
 
+// 6. Live token refresh asks for 120 seconds left; one refresh makes one request.
+do {
+    check(LiveTokenPolicy.normalMarginMs == 60_000 && LiveTokenPolicy.liveMarginMs == 120_000,
+          "other requests keep 60 seconds and the live connection needs 120 seconds")
+    let issued: Int64 = 1_000_000_000
+    var expiresAt = issued + 300_000
+    var access = "token-1"
+    var refreshRequests = 0
+    var delivered: [String] = []
+
+    func accountToken(minValidityMs: Int64, now: Int64) -> String {
+        if LiveTokenPolicy.fresh(expiresAt, nowMs: now, marginMs: minValidityMs) { return access }
+        refreshRequests += 1
+        access = "token-\(refreshRequests + 1)"
+        expiresAt = now + 3_600_000
+        return access
+    }
+
+    let wakeAt = issued + LiveTokenPolicy.waitMs(expiresAt: expiresAt, nowMs: issued)
+    check(wakeAt == issued + 210_000, "the live refresh wakes 90 seconds before the token ends",
+          "woke at \(wakeAt - issued) ms")
+
+    let normal = accountToken(minValidityMs: LiveTokenPolicy.normalMarginMs, now: wakeAt)
+    check(normal == "token-1" && refreshRequests == 0,
+          "other requests keep the token with 90 seconds left (60 second margin)")
+
+    let live = accountToken(minValidityMs: LiveTokenPolicy.liveMarginMs, now: wakeAt)
+    delivered.append(live)
+    check(live == "token-2" && refreshRequests == 1,
+          "the live connection refreshes at the wake (120 second margin)",
+          "requests \(refreshRequests)")
+    let nextWait = LiveTokenPolicy.waitMs(expiresAt: expiresAt, nowMs: wakeAt)
+    check(nextWait == 3_600_000 - 90_000, "the next wake waits for the new token", "got \(nextWait)")
+
+    for second in 1...30 {
+        let next = accountToken(minValidityMs: LiveTokenPolicy.liveMarginMs,
+                                now: wakeAt + Int64(second) * 1_000)
+        if next != delivered.last { delivered.append(next) }
+    }
+    check(refreshRequests == 1 && delivered == ["token-2"],
+          "one refresh makes one request", "requests \(refreshRequests), delivered \(delivered)")
+}
+
 if failures > 0 {
     print("live tests failed: \(failures)")
     exit(1)
