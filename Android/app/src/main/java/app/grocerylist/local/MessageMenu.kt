@@ -8,14 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -86,7 +89,11 @@ internal fun MessageMenu(
     val actionHeight: Dp = if (fontScale >= 1.3f) 56.dp else 48.dp
     val msgFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { msgFocus.requestFocus() } }
-    val topInsetPx = WindowInsets.safeDrawing.getTop(density) + with(density) { 12.dp.roundToPx() }
+    // The dialog itself gets no bar sizes, so measure the free height from the activity's window.
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val edge = with(density) { 12.dp.roundToPx() }
+    val topInsetPx = bars.getTop(density) + edge
+    val free = LocalView.current.rootView.height - topInsetPx - bars.getBottom(density) - edge
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -219,7 +226,7 @@ internal fun MessageMenu(
             val minBubblePx = with(density) { 56.dp.roundToPx() }
 
             SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
-                val maxH = constraints.maxHeight
+                val maxH = minOf(constraints.maxHeight, free)
                 val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Int.MAX_VALUE)
 
                 val emojiP = subcompose("emoji", emojiContent).first().measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -255,7 +262,7 @@ internal fun MessageMenu(
                 }
                 val topY = desiredTop.coerceIn(0, (maxH - totalH).coerceAtLeast(0))
 
-                layout(constraints.maxWidth, maxH) {
+                layout(constraints.maxWidth, constraints.maxHeight) {
                     val emojiX = if (mine) (constraints.maxWidth - emojiP.width).coerceAtLeast(0) else 0
                     val bubbleX = if (mine) (constraints.maxWidth - bubbleP.width).coerceAtLeast(0) else 0
                     val actionsX = if (mine) (constraints.maxWidth - actionsP.width).coerceAtLeast(0) else 0
