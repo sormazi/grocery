@@ -118,7 +118,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     internal val push = Push(app.applicationContext)
 
     // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
-    init { Memory.queue.execute { Outbox.release(app.applicationContext) } }
+    init { if (turned==null) Memory.queue.execute { Outbox.release(app.applicationContext) } }
 
     fun resume() {
         lastRefresh=0L
@@ -161,7 +161,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connections) }
         connection=null
         disconnect()
-        Outbox.schedule(app.applicationContext)
+        if (!turning) Outbox.schedule(app.applicationContext)
     }
 
     private fun disconnect() {
