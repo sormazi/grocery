@@ -1,0 +1,61 @@
+name: ios-pictures
+
+on:
+  pull_request:
+    paths:
+      - 'iOS/**'
+      - 'supabase/tests/journals.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    name: pictures
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode and simulator runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Build for the simulator
+        run: |
+          mkdir -p out
+          set +e
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build build > out/build.txt 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" out/build.txt | tail -40 || true
+            msg=$(python3 -c "text=open('out/build.txt').read(); lines=[l for l in text.splitlines() if ': error:' in l] or text.splitlines()[-25:]; print('%0A'.join(lines[-25:]).replace('%','%25'))")
+            echo "::error title=iOS build failed::$msg"
+            exit "$status"
+          fi
+      - name: Take pictures with the fake server
+        run: |
+          set +e
+          bash .github/ios-pictures/shoot.sh build/Build/Products/Debug-iphonesimulator/Grocery.app out/pictures 8787 > out/pictures.txt 2>&1
+          status=$?
+          set -e
+          cat out/pictures.txt
+          cat out/pictures.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            msg=$(python3 -c "text=open('out/pictures.txt').read(); print('%0A'.join(text.splitlines()[-20:]).replace('%','%25'))")
+            echo "::error title=iOS pictures failed::$msg"
+            exit "$status"
+          fi
+      - name: Keep the pictures
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-pictures
+          path: out/pictures/*.png
+          if-no-files-found: error

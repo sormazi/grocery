@@ -51,7 +51,7 @@ var passed = 0
 var messageCases = 0
 var messagesSkipped = 0
 var claimCases = 0
-var claimsSkipped = 0
+var claimsCompared = 0
 var unknownActions: [String: Int] = [:]
 var unknownKinds: [String: Int] = [:]
 
@@ -63,9 +63,9 @@ for (index, journal) in journals.enumerated() {
         messageCases += 1
         messagesSkipped += messages.count
     }
-    if let claims = journal["claims"] as? [Any] {
+    if let claims = journal["claims"] as? [String: Any] {
         claimCases += 1
-        claimsSkipped += claims.count
+        claimsCompared += claims.count
     }
 
     guard let rawOps = journal["ops"] as? [[String: Any]],
@@ -93,15 +93,24 @@ for (index, journal) in journals.enumerated() {
 
         let expectedData = try JSONSerialization.data(withJSONObject: expectedObject)
         let expected = try JSONDecoder().decode([Item].self, from: expectedData)
-        if expected == result.items {
-            passed += 1
-            print("case \(number): same")
-        } else {
+        if expected != result.items {
             let difference = firstDifference(expected: expected, actual: result.items)
             print("case \(number) (\(about)): DIFFERENT - \(difference)")
             print("cases passed: \(passed) of \(journals.count), stopped at case \(number)")
             exit(1)
         }
+        if let claimsObject = journal["claims"] {
+            let claimsData = try JSONSerialization.data(withJSONObject: claimsObject)
+            let expectedClaims = try JSONDecoder().decode([String: Claim].self, from: claimsData)
+            let actualClaims = result.claims
+            if expectedClaims != actualClaims {
+                print("case \(number) (\(about)): claims DIFFERENT - expected \(expectedClaims), got \(actualClaims)")
+                print("cases passed: \(passed) of \(journals.count), stopped at case \(number)")
+                exit(1)
+            }
+        }
+        passed += 1
+        print("case \(number): same")
     } catch {
         print("case \(number) (\(about)): error \(error)")
         print("cases passed: \(passed) of \(journals.count), stopped at case \(number)")
@@ -112,7 +121,7 @@ for (index, journal) in journals.enumerated() {
 print("")
 print("cases passed: \(passed) of \(journals.count)")
 print("skipped messages: \(messagesSkipped) in \(messageCases) cases (later ticket; not compared)")
-print("skipped claims: \(claimsSkipped) in \(claimCases) cases (later ticket; not compared)")
+print("claims compared: \(claimsCompared) in \(claimCases) cases")
 let actionText = unknownActions.keys.sorted().map { "\($0) \(unknownActions[$0] ?? 0)" }.joined(separator: ", ")
 print("unknown actions skipped: \(actionText.isEmpty ? "none" : actionText)")
 let kindText = unknownKinds.keys.sorted().map { "\($0) \(unknownKinds[$0] ?? 0)" }.joined(separator: ", ")
@@ -140,7 +149,7 @@ do {
     print("self-check: list from rows with unknown fields and actions = \(names.joined(separator: ", "))")
     print("self-check: item written to the list = \(encoded)")
     print("self-check: unknown actions skipped = \(skipped)")
-    guard names == ["milk"], skipped == "claim, react, say, teleport",
+    guard names == ["milk"], skipped == "react, say, teleport",
           !encoded.contains("from"), !encoded.contains("was"), !encoded.contains("text") else {
         print("self-check failed")
         exit(1)
@@ -317,5 +326,32 @@ do {
     }
 } catch {
     print("learned self-check error: \(error)")
+    exit(1)
+}
+
+// Claims from members who left do not count; guest claims stay. Authors come from who added each item.
+do {
+    let changesText = """
+    [
+     {"seq":1,"actor":"a","payload":{"kind":"list","id":"k1","time":1,"rows":[{"id":"m1","name":"milk","done":false,"action":"add"}]}},
+     {"seq":2,"actor":"b","payload":{"kind":"list","id":"k2","time":2,"rows":[{"id":"m2","name":"bread","done":false,"action":"add"}]}},
+     {"seq":3,"actor":"b","payload":{"kind":"list","id":"k3","time":3,"rows":[{"id":"m1","name":"milk","done":false,"action":"claim"}]}},
+     {"seq":4,"actor":"00000000-0000-0000-0000-000000000000","payload":{"kind":"list","id":"k4","time":4,"guest":{"id":"g1","name":"leo"},"rows":[{"id":"m2","name":"bread","done":false,"action":"claim"}]}}
+    ]
+    """
+    let changes = try JSONSerialization.jsonObject(with: Data(changesText.utf8)) as? [[String: Any]] ?? []
+    let (cache, _) = JournalMerge.applyChanges(changes, to: CacheFile())
+    let all = ListReplay.replay(cache)
+    let afterLeft = ListReplay.replay(cache, members: Set(["a"]))
+    let authors = ListReplay.authors(cache)
+    let memberGone = afterLeft.claims["m1"] == nil && afterLeft.claims["m2"]?.name == "leo"
+    let authorOk = authors["m1"] == "a" && authors["m2"] == "b"
+    print("self-check: claims \(all.claims.count), after member left \(afterLeft.claims.count), authors \(authors.count)")
+    guard all.claims.count == 2, memberGone, authorOk else {
+        print("claims filter self-check failed")
+        exit(1)
+    }
+} catch {
+    print("claims filter self-check error: \(error)")
     exit(1)
 }

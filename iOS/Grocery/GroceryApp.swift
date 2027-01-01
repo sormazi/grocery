@@ -14,7 +14,6 @@ struct GroceryApp: App {
     var body: some Scene {
         WindowGroup {
             GroceryScreen(model: delegate.grocery)
-                .preferredColorScheme(.dark)
                 .onOpenURL { url in delegate.grocery.handleIncomingURL(url) }
         }
     }

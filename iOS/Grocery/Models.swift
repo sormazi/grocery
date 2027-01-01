@@ -303,6 +303,35 @@ struct Guest: Codable, Equatable {
     var name: String?
 }
 
+/// Who is getting an item: a member, or a guest from a link, with a name when one was given.
+struct Claim: Codable, Equatable {
+    var member: String?
+    var guest: String?
+    var name: String?
+
+    enum CodingKeys: String, CodingKey { case member, guest, name }
+
+    init(member: String? = nil, guest: String? = nil, name: String? = nil) {
+        self.member = member
+        self.guest = guest
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        member = try? c.decode(String.self, forKey: .member)
+        guest = try? c.decode(String.self, forKey: .guest)
+        name = try? c.decode(String.self, forKey: .name)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(member, forKey: .member)
+        try c.encodeIfPresent(guest, forKey: .guest)
+        try c.encodeIfPresent(name, forKey: .name)
+    }
+}
+
 struct GroceryOp: Codable, Equatable {
     var kind: String
     var id: String
@@ -531,6 +560,26 @@ struct PersonalImportPreview: Identifiable {
     let payload: GroceryOp
 }
 
+/// Account and server messages in the words the screens use, as on Android.
+func friendlyMessage(_ message: String) -> String {
+    switch message {
+    case "sync pending changes first": return "changes are still going out. try again in a moment."
+    case "remove members first", "remove other members first": return "remove other members first."
+    case "invite expired or already used": return "invite expired. ask for a new one."
+    case "list full": return "this list is full. it has 50 members."
+    case "invalid invitation": return "that invite isn't valid. ask for a new one."
+    case "invalid or expired sign-in link or code": return "wrong or expired code. try again or resend."
+    case "copy the sign-in link from your grocery email": return "paste the whole link from the email."
+    case "use the link for this email address": return "that link is for another email."
+    case "try again later": return "too many tries. wait a minute."
+    case "sign in again": return "signed out. sign in again."
+    case "could not complete request · try again": return "something went wrong. try again."
+    case "connection unavailable · retry": return "no connection. try again."
+    case "refresh lists", "sync failed": return "couldn't refresh. trying again."
+    default: return message
+    }
+}
+
 func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
 func newId() -> String { UUID().uuidString.lowercased() }
@@ -640,16 +689,54 @@ func splitItems(_ text: String, spoken: Bool) -> [String] {
     }.filter { !$0.isEmpty }
 }
 
+let inviteBase = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
+
+/// The message shared when someone invites another person to a shared list.
+func inviteShareText(_ code: String, list: String) -> String {
+    "add to our list \"\(list)\". no app needed:\n\(inviteBase)\(code)"
+}
+
 func inviteCode(_ value: String) -> String? {
-    let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    // People also paste the whole message, not only the link in it.
+    let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    var input = text
+    if let range = text.range(of: inviteBase), range.lowerBound > text.startIndex {
+        input = String(text[range.lowerBound...])
+    }
     let raw: String
-    let scheme = "grocerylist://join/"
-    let web = "https://sormazi.github.io/grocery/join/"
-    if input.hasPrefix(web) { raw = String(input.dropFirst(web.count)) }
-    else if input.hasPrefix(scheme) { raw = String(input.dropFirst(scheme.count)) }
-    else { raw = input }
-    guard let parsed = UUID(uuidString: raw), parsed.uuidString.lowercased() == raw.lowercased() else { return nil }
+    if input.hasPrefix(inviteBase) { raw = String(input.dropFirst(inviteBase.count)) }
+    else if input.hasPrefix("https://sormazi.github.io/grocery/join/") {
+        raw = String(input.dropFirst("https://sormazi.github.io/grocery/join/".count))
+    } else if input.hasPrefix("grocerylist://join/") {
+        raw = String(input.dropFirst("grocerylist://join/".count))
+    } else { raw = input }
+    let token = raw.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? raw
+    guard let parsed = UUID(uuidString: token), parsed.uuidString.lowercased() == token.lowercased() else { return nil }
     return parsed.uuidString.lowercased()
+}
+
+enum InviteState {
+    case loading, ready, ended, offline
+}
+
+struct InviteCard: Codable, Equatable {
+    var name: String
+    var from: String?
+    var people: Int
+    var left: Int
+    var house: String?
+
+    enum CodingKeys: String, CodingKey { case name, from, people, left, house }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        from = try? c.decode(String.self, forKey: .from)
+        people = (try? c.decode(Int.self, forKey: .people)) ?? 0
+        left = (try? c.decode(Int.self, forKey: .left)) ?? 0
+        let rawHouse = try? c.decode(String.self, forKey: .house)
+        house = rawHouse?.isEmpty == false ? rawHouse : nil
+    }
 }
 
 func listName(_ value: String) -> String? {

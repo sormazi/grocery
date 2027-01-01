@@ -4,6 +4,10 @@ import SwiftUI
 final class Grocery: NSObject, ObservableObject {
     // Active list and local state
     @Published var items: [Item] = []
+    /// Who is getting each item, by item id.
+    @Published var claims: [String: Claim] = [:]
+    /// Who added each item, by item id.
+    @Published var authors: [String: String] = [:]
     @Published var inventory: [InventoryItem] = []
     @Published var suggestions: [Nudge] = []
     @Published var status = ""
@@ -22,9 +26,12 @@ final class Grocery: NSObject, ObservableObject {
     let account = AccountClient()
     @Published var uid: String?
     @Published var lists: [ListSummary] = [ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)]
+    var personalName: String { UserDefaults.standard.string(forKey: Grocery.personalNameKey) ?? "personal" }
     @Published var ownerId: String?
     @Published var members: [Member] = []
     @Published var invite = ""
+    @Published var inviteCard: InviteCard?
+    @Published var inviteState: InviteState = .loading
     @Published var emailSent = false
     @Published var busy = false
     @Published var message = ""
@@ -49,11 +56,23 @@ final class Grocery: NSObject, ObservableObject {
     static let pendingInviteKey = "grocery.pendingInvite"
     static let historyNoticeKey = "grocery.historyNoticeSeen"
     static let walkthroughSeenKey = "walkthroughSeen"
+    static let otpSentMessage = "check your email for a sign-in code."
+    static let signInToJoin = "sign in to join"
+    static let personalNameKey = "grocery.personalName"
+
+    /// True when the app was launched for pictures on the simulator.
+    static var pictureMode: Bool {
+        #if DEBUG
+        return !(ProcessInfo.processInfo.environment["GROCERY_PICTURE"] ?? "").isEmpty
+        #else
+        return false
+        #endif
+    }
 
     var activeList: ListSummary {
         if let found = lists.first(where: { $0.id == activeListId }) { return found }
         if let id = activeListId { return ListSummary(id: id, name: "shared list", temporary: false, ownerId: ownerId) }
-        return ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)
+        return ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)
     }
 
     var isOwner: Bool { uid != nil && uid == ownerId }
@@ -63,6 +82,10 @@ final class Grocery: NSObject, ObservableObject {
         super.init()
         sessionStarted = nowMs()
         let defaults = UserDefaults.standard
+        if Grocery.pictureMode {
+            defaults.set(true, forKey: Grocery.historyNoticeKey)
+            defaults.set(true, forKey: Grocery.walkthroughSeenKey)
+        }
         let legacyData = defaults.data(forKey: "grocery")
         let legacy = legacyData.flatMap { try? JSONDecoder().decode(LegacyGroceryData.self, from: $0) }
         if let existing = LocalStore.load(CacheFile.self, from: LocalStore.personalURL()) {
@@ -92,7 +115,7 @@ final class Grocery: NSObject, ObservableObject {
         invite = defaults.string(forKey: Grocery.pendingInviteKey) ?? ""
         historyNotice = !defaults.bool(forKey: Grocery.historyNoticeKey)
         if let uid, let directory = LocalStore.load(DirectoryState.self, from: LocalStore.directoryURL(uid)) {
-            var personal = ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)
+            var personal = ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)
             personal.unchecked = ListReplay.replay(activeCache).items.filter { !$0.done }.count
             lists = [personal] + directory.lists
             activeListId = directory.house
@@ -130,8 +153,11 @@ final class Grocery: NSObject, ObservableObject {
     }
 
     func rebuildActive() {
-        let result = ListReplay.replay(activeCache)
+        let memberIds: Set<String>? = members.isEmpty ? nil : Set(members.map { $0.id })
+        let result = ListReplay.replay(activeCache, members: activeListId == nil ? nil : memberIds)
         items = result.items
+        claims = activeListId == nil ? [:] : result.claims
+        authors = activeListId == nil ? [:] : ListReplay.authors(activeCache)
         inventory = ListReplay.inventory(result, clearedAt: activeCache.historyClearedAt)
         let open = Set(items.map { normalized($0.name) })
         suggestions = activeList.temporary ? [] :
@@ -235,7 +261,55 @@ final class Grocery: NSObject, ObservableObject {
         let tripId = newId()
         undoBatchId = tripId
         let rows = done.map { OpRow(id: $0.id, name: $0.name, done: true) }
-        commit(GroceryOp(kind: "buy", id: tripId, rows: rows))
+        if commit(GroceryOp(kind: "buy", id: tripId, rows: rows)) {
+            status = "bought \(done.count) \(done.count == 1 ? "item" : "items")."
+        }
+    }
+
+    /// Puts your name on an item, or takes it off. Everyone on the list sees it.
+    func claim(_ item: Item, on: Bool) {
+        guard isSharedActive, uid != nil, items.contains(where: { $0.id == item.id }) else { return }
+        undoBatchId = nil
+        let row = OpRow(id: item.id, name: item.name, done: item.done,
+                        action: on ? "claim" : "unclaim", source: "manual")
+        if commit(GroceryOp(kind: "list", rows: [row])) {
+            status = on ? "you're getting \(item.name)." : "\(item.name) is up for grabs."
+        }
+    }
+
+    /// Who is getting an item, in the words of the list. Nil when nobody is.
+    func getter(_ item: Item) -> (text: String, spoken: String)? {
+        guard let claim = claims[item.id] else { return nil }
+        if let member = claim.member {
+            if member == uid { return ("you", "you're getting it") }
+            let name = memberName(member)
+            return (name, "\(name) is getting it")
+        }
+        if let guest = claim.guest {
+            _ = guest
+            if let name = claim.name, !name.isEmpty {
+                return (name, "\(name), from the link")
+            }
+            return ("?", "someone with the link")
+        }
+        return nil
+    }
+
+    func memberName(_ id: String) -> String {
+        if id == uid { return "you" }
+        if let found = members.first(where: { $0.id == id }), !found.name.isEmpty { return found.name }
+        return "someone"
+    }
+
+    /// Who added an item, when it was someone else. Nil for your own items and while names are loading.
+    func adder(_ item: Item) -> (initial: String, name: String)? {
+        guard let by = authors[item.id], by != uid else { return nil }
+        if by == "00000000-0000-0000-0000-000000000000" { return ("?", "someone with the link") }
+        if let found = members.first(where: { $0.id == by }), !found.name.isEmpty {
+            return (String(found.name.prefix(1)).uppercased(), found.name)
+        }
+        if members.isEmpty { return nil }
+        return ("?", "someone who left")
     }
 
     func correctStock(old: Stock, new: Stock?) {

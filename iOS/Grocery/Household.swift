@@ -182,9 +182,19 @@ extension Grocery {
     }
 
     func renameList(name: String) {
-        guard activeListId != nil else { return }
         guard let clean = listName(name) else {
             message = "use 1–48 characters"
+            return
+        }
+        if activeListId == nil {
+            UserDefaults.standard.set(clean, forKey: Grocery.personalNameKey)
+            lists = lists.map { entry in
+                guard entry.id == nil else { return entry }
+                var copy = entry
+                copy.name = clean
+                return copy
+            }
+            message = ""
             return
         }
         run("rename", options: ["name": clean, "temporary": false])
@@ -205,12 +215,14 @@ extension Grocery {
         if uid != nil {
             run("join", arg: code)
         } else {
-            message = "sign in to join"
+            message = Grocery.signInToJoin
         }
     }
 
     func dismissInvite() {
         invite = ""
+        inviteCard = nil
+        inviteState = .loading
         UserDefaults.standard.removeObject(forKey: Grocery.pendingInviteKey)
     }
 
@@ -218,11 +230,41 @@ extension Grocery {
         guard let code = inviteCode(text) else { return }
         invite = code
         UserDefaults.standard.set(code, forKey: Grocery.pendingInviteKey)
+        look()
+    }
+
+    /// A link or code from a pasted message or the lists screen.
+    func offerInvite(_ text: String) {
+        receiveInvite(text)
+    }
+
+    /// Finds out what the invite opens. Joining works without it, so only a link that has ended stops anything.
+    func look() {
+        let code = invite
+        guard account.configured, !code.isEmpty else { return }
+        inviteCard = nil
+        inviteState = .loading
+        Task {
+            do {
+                let found = try await account.inviteCard(code)
+                guard invite == code else { return }
+                inviteCard = found
+                inviteState = found == nil ? .ended : .ready
+                // Already on it, from another phone or before this one kept track. The server then only opens the list.
+                if found?.house != nil, uid != nil, !busy { run("join", arg: code) }
+            } catch let error as AccountError {
+                guard invite == code else { return }
+                inviteState = error.network ? .offline : .ready
+            } catch {
+                guard invite == code else { return }
+                inviteState = .offline
+            }
+        }
     }
 
     func handleIncomingURL(_ url: URL) {
         let value = url.absoluteString
-        guard value.hasPrefix("grocerylist://join/") ||
+        guard value.hasPrefix("grocerylist://join/") || value.hasPrefix(inviteBase) ||
                 value.hasPrefix("https://sormazi.github.io/grocery/join/") else { return }
         receiveInvite(value)
     }
@@ -272,7 +314,7 @@ extension Grocery {
                     try await account.otp(email: email)
                     busy = false
                     emailSent = true
-                    message = "use the code or link from your email"
+                    message = Grocery.otpSentMessage
                     return
                 }
                 if command == "verify" {
@@ -288,7 +330,7 @@ extension Grocery {
                     busy = false
                     if let nowUid = uid {
                         let count = items.filter { !$0.done }.count
-                        lists = [ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil, unchecked: count)]
+                        lists = [ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil, unchecked: count)]
                         applyDirectory(status, command: "verify", user: nowUid)
                         refreshInactiveCounts(user: nowUid)
                     }
@@ -337,7 +379,7 @@ extension Grocery {
         activeListId = nil
         ownerId = nil
         members = []
-        lists = [ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)]
+        lists = [ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)]
         invite = ""
         UserDefaults.standard.removeObject(forKey: Grocery.pendingInviteKey)
         outgoingInvite = ""
@@ -362,7 +404,7 @@ extension Grocery {
         }
         let old = lists
         var personal = old.first(where: { $0.id == nil }) ??
-            ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)
+            ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)
         if activeListId == nil { personal.unchecked = items.filter { !$0.done }.count }
         let shared = parsed.map { entry -> ListSummary in
             var copy = entry
@@ -384,12 +426,16 @@ extension Grocery {
             guard let id = object["id"] as? String else { return nil }
             return Member(id: id, name: object["name"] as? String ?? "")
         }
-        if command == "join" { dismissInvite() }
         if command == "invite", let code = response["invite"] as? String, !code.isEmpty {
             outgoingInvite = code
-            shareInvite = ShareItem(text: "Join my grocery list: grocerylist://join/\(code)\nCode: \(code)")
+            let name = activeList.name
+            shareInvite = ShareItem(text: inviteShareText(code, list: name))
         }
         switchActive(next, user: user)
+        if command == "join" { dismissInvite() }
+        if command == "join", let joined = lists.first(where: { $0.id == activeListId }) {
+            message = "you joined \(joined.name)."
+        }
         if command == "status" { refreshInactiveCounts(user: user) }
     }
 

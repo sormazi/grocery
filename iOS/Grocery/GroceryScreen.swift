@@ -19,6 +19,8 @@ struct GroceryScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var draft = ""
     @State private var showLists = false
+    @State private var showInvite = false
+    @State private var showAccount = false
     @State private var editItem: Item?
     @State private var editName = ""
     @State private var purchasedExpanded = false
@@ -27,77 +29,183 @@ struct GroceryScreen: View {
     @FocusState private var itemFocused: Bool
 
     private var spotlight: Bool { (0..<4).contains(tourStep) }
+    private var activeItems: [Item] { model.items.filter { !$0.done } }
+    private var checkedItems: [Item] { model.items.filter { $0.done } }
+
+    private var statusLine: String {
+        if model.busy { return "" }
+        if model.offline { return "offline · changes go out when you're back online." }
+        if !model.message.isEmpty && model.message != Grocery.otpSentMessage && model.message != Grocery.signInToJoin {
+            return friendlyMessage(model.message)
+        }
+        return model.status
+    }
 
     var body: some View {
         mainScreen
             .font(.system(.body, design: .monospaced))
-            .tint(.white)
-            .background(Color.black.ignoresSafeArea())
-            .sheet(isPresented: $showLists) { ListsView(model: model) }
-            .alert("Edit item", isPresented: Binding(get: { editItem != nil }, set: { if !$0 { editItem = nil } })) {
-                TextField("Item", text: $editName)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Save") {
-                    if let item = editItem { model.edit(item, name: editName) }
-                    editItem = nil
-                }
-                Button("Cancel", role: .cancel) { editItem = nil }
+            .tint(.primary)
+            .background(Color(.systemBackground).ignoresSafeArea())
+            .sheet(isPresented: $showLists) {
+                ListsView(model: model, onReviewInvite: {
+                    showLists = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showInvite = true }
+                })
+            }
+            .fullScreenCover(isPresented: $showInvite) {
+                InviteView(model: model, onClose: { showInvite = false })
+            }
+            .sheet(isPresented: $showAccount) {
+                AccountView(model: model, reason: "", onClose: { showAccount = false })
+            }
+            .sheet(item: $editItem) { item in
+                ItemSheet(model: model, item: item, startName: editName, close: { editItem = nil })
             }
             .onAppear {
-                if !walkthroughSeen && tourStep == -1 {
-                    if model.items.isEmpty { tourStep = 0 }
-                    else { walkthroughSeen = true }
+                if Grocery.pictureMode {
+                    walkthroughSeen = true
+                    tourStep = -1
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["GROCERY_PICTURE"] == "sign-in" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showAccount = true }
+                    }
+                    #endif
+                } else if !walkthroughSeen && tourStep == -1 {
+                    if model.items.isEmpty { tourStep = 0 } else { walkthroughSeen = true }
                 }
+                if !model.invite.isEmpty { showInvite = true }
                 model.resume()
             }
             .onChange(of: model.invite) { _, value in
-                if !value.isEmpty && !spotlight { showLists = true }
+                if !value.isEmpty {
+                    if !spotlight { showInvite = true }
+                } else {
+                    showInvite = false
+                }
+            }
+            .onChange(of: model.uid) { _, uid in
+                if uid != nil { showAccount = false }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background {
-                    model.pause()
-                }
-                if phase == .active {
-                    model.resume()
-                }
+                if phase == .background { model.pause() }
+                if phase == .active { model.resume() }
             }
             .onChange(of: model.items) { _, items in
                 if !items.contains(where: { $0.done }) { purchasedExpanded = false }
             }
     }
 
-    private var activeItems: [Item] { model.items.filter { !$0.done } }
-    private var checkedItems: [Item] { model.items.filter { $0.done } }
-
-    private var selectorLabel: String {
-        let open = activeItems.count
-        return "\(model.activeList.name) · \(open) open"
-    }
-
     private var mainScreen: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                Text("grocery")
-                    .font(.custom("PressStart2P-Regular", size: 18))
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    itemFocused = false
-                    showLists = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectorLabel).lineLimit(1)
-                        Text("v").font(.caption2)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 44)
-                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                    .tourTarget(5)
+            Button {
+                itemFocused = false
+                showLists = true
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.activeList.name)
+                        .font(.title(18))
+                        .lineLimit(1)
+                        .foregroundStyle(Color.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("[lists] · \(listKind) · \(activeItems.count) open")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityLabel("Lists, current list \(model.activeList.name), \(activeItems.count) open")
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .contentShape(Rectangle())
+                .tourTarget(5)
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([displayName, "\(activeItems.count) open", "change or edit lists"].joined(separator: ", "))
+            .accessibilityAddTraits(.isButton)
+
+            if !spotlight && !model.invite.isEmpty {
+                Button("> invited to a list · review") {
+                    showInvite = true
+                }
+                .foregroundStyle(Color.notice)
+                .tapTarget()
+            }
+
+            if !spotlight && model.historyNotice {
+                HStack(alignment: .center) {
+                    Text("grocery now saves list and purchase history on this phone to predict restocks.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button("ok", action: model.acknowledgeHistory).tapTarget()
+                }
+            }
+            if !spotlight && !statusLine.isEmpty {
+                Text(statusLine)
+                    .font(.footnote)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if spotlight && activeItems.isEmpty {
+                            Text("[ ] milk · example")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .tourTarget(2)
+                        }
+                        if !spotlight && model.items.isEmpty {
+                            Text("type an item below and tap +.")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        } else if !spotlight && activeItems.isEmpty && !checkedItems.isEmpty {
+                            Text("all checked off. tap done shopping.")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        ForEach(activeItems) { item in
+                            row(item, firstTarget: activeItems.first?.id == item.id)
+                        }
+                        if !checkedItems.isEmpty {
+                            FoldRow(text: "purchased (\(checkedItems.count))", open: purchasedExpanded) {
+                                purchasedExpanded.toggle()
+                            }
+                            if purchasedExpanded {
+                                ForEach(checkedItems) { item in
+                                    row(item, firstTarget: false)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: tourStep) { _, step in
+                    if step == 1 {
+                        if let id = activeItems.first?.id { proxy.scrollTo(id, anchor: .top) }
+                    }
+                }
+            }
+
+            if !spotlight {
+                HStack {
+                    Spacer()
+                    if let undo = undoLabel {
+                        Button(undo, action: model.undo)
+                            .tapTarget()
+                            .accessibilityLabel(undo == "undo purchase" ? "Undo purchases" : undo)
+                    }
+                }
+                .font(.footnote)
+            }
+            if !spotlight && !checkedItems.isEmpty && !itemFocused && draft.isEmpty {
+                Button("done shopping", action: model.confirmPurchases)
+                    .buttonStyle(NoticeButtonStyle())
+                    .accessibilityLabel("done shopping")
+            }
+
+            if !spotlight && !itemFocused && draft.isEmpty && !showLists &&
+                editItem == nil && !model.historyNotice && checkedItems.isEmpty {
+                RestockView(model: model)
+            }
+
             HStack(spacing: 0) {
                 Text(">").padding(.leading, 10)
                 TextField("add an item", text: $draft)
@@ -115,66 +223,8 @@ struct GroceryScreen: View {
                 .tourTarget(10)
             }
             .padding(.leading, 4)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-            if !spotlight && model.historyNotice {
-                HStack(alignment: .center) {
-                    Text("grocery now saves list and purchase history on this phone to predict restocks.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button("ok", action: model.acknowledgeHistory).tapTarget()
-                }
-            }
-            if !model.status.isEmpty {
-                Text(model.status).font(.caption).foregroundStyle(.secondary)
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        if spotlight && activeItems.isEmpty {
-                            Text("[ ] milk · example")
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .tourTarget(2)
-                        }
-                        if !spotlight && model.items.isEmpty {
-                            Text("type an item above and tap +.")
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                        ForEach(activeItems) { item in
-                            row(item, firstTarget: activeItems.first?.id == item.id)
-                        }
-                        if !checkedItems.isEmpty {
-                            Button {
-                                purchasedExpanded.toggle()
-                            } label: {
-                                Text("\(purchasedExpanded ? "v" : ">") purchased (\(checkedItems.count))")
-                                    .frame(minHeight: 44, alignment: .leading)
-                            }
-                            .accessibilityLabel(purchasedExpanded ? "Collapse purchased" : "Expand purchased")
-                            if purchasedExpanded {
-                                Button("> confirm purchases", action: model.confirmPurchases)
-                                    .frame(minHeight: 44, alignment: .leading)
-                                    .accessibilityLabel("Confirm purchases")
-                                ForEach(checkedItems) { item in
-                                    row(item, firstTarget: false)
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: tourStep) { _, step in
-                    if step == 1 {
-                        if let id = activeItems.first?.id { proxy.scrollTo(id, anchor: .top) }
-                    }
-                }
-            }
-            if !spotlight && !itemFocused && draft.isEmpty && !showLists &&
-                editItem == nil && !model.historyNotice {
-                RestockView(model: model)
-            }
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+
             HStack(spacing: 12) {
                 Button("how to use") {
                     itemFocused = false
@@ -182,11 +232,6 @@ struct GroceryScreen: View {
                 }
                 .tapTarget()
                 Spacer(minLength: 4)
-                if model.canUndoAdd || model.undoTrip {
-                    Button(model.undoTrip ? "undo" : "undo add", action: model.undo)
-                        .tapTarget()
-                        .accessibilityLabel(model.undoTrip ? "Undo purchases" : "Undo add")
-                }
             }
             .font(.footnote)
         }
@@ -202,6 +247,24 @@ struct GroceryScreen: View {
                 }
             }
         }
+    }
+
+    private var listKind: String {
+        if model.activeListId == nil { return model.activeList.temporary ? "only you · temporary" : "only you" }
+        return model.activeList.temporary ? "temporary" : "shared"
+    }
+
+    private var displayName: String {
+        let entry = model.activeList
+        if entry.id == nil && entry.name == "personal" { return "personal list" }
+        if entry.id == nil { return entry.name }
+        return entry.temporary ? "shared · \(entry.name) · temporary" : "shared · \(entry.name)"
+    }
+
+    private var undoLabel: String? {
+        if model.undoTrip { return "undo purchase" }
+        if model.canUndoAdd { return "undo add" }
+        return nil
     }
 
     private func spotlightHole(targets: [Int: Anchor<CGRect>], geometry: GeometryProxy) -> CGRect? {
@@ -233,13 +296,29 @@ struct GroceryScreen: View {
                     editName = item.name
                     editItem = item
                 } label: {
-                    Text(item.name)
-                        .strikethrough(item.done)
-                        .foregroundStyle(item.done ? Color.secondary : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 0) {
+                        Text(item.name)
+                            .strikethrough(item.done)
+                            .foregroundStyle(item.done ? Color.secondary : Color.primary)
+                        if let getter = model.getter(item) {
+                            Text(" · \(getter.text)")
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .accessibilityLabel(getter.spoken)
+                        }
+                        Spacer(minLength: 0)
+                        if let adder = model.adder(item) {
+                            Text(adder.initial)
+                                .font(.system(size: 12, weight: .regular, design: .monospaced))
+                                .frame(width: 24, height: 24)
+                                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                                .accessibilityLabel("added by \(adder.name)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Edit \(item.name)")
+                .accessibilityLabel(rowLabel(item))
                 Button {
                     model.delete(item)
                 } label: {
@@ -249,9 +328,16 @@ struct GroceryScreen: View {
                 }
                 .accessibilityLabel("Delete \(item.name)")
             }
-            Divider().overlay(.white.opacity(0.12))
+            Divider().overlay(Color.primary.opacity(0.12))
         }
         .id(item.id)
+    }
+
+    private func rowLabel(_ item: Item) -> String {
+        if let getter = model.getter(item) {
+            return "Edit \(item.name), \(getter.spoken)"
+        }
+        return "Edit \(item.name)"
     }
 
     private func spotlightOverlay(_ hole: CGRect?, size: CGSize) -> some View {
@@ -259,9 +345,9 @@ struct GroceryScreen: View {
         let titles = ["checklist", "check off", "lists", "invitations"]
         let captions = [
             "Type a grocery and tap +. Entries stay lowercase and keep multiword names.",
-            "Tap [ ] when you pick up an item. Purchased items move to the purchased section and home items when you confirm.",
-            "Open lists to switch between personal and shared lists. Each list keeps its own data and unchecked count. Temporary lists hide restock hints.",
-            "Sign in with your email, then invite members or accept an invitation. Links open in Grocery and ask before joining."
+            "Tap [ ] when you pick up an item. Purchased items move to the purchased section and go to home when you tap done shopping.",
+            "Open lists to switch between personal and shared lists. Each list keeps its own data and open count. Temporary lists hide restock hints.",
+            "Sign in with your email only when you share or join. Links open Grocery and ask before joining."
         ]
         let step = max(0, min(tourStep, titles.count - 1))
         return ZStack(alignment: (hole?.midY ?? 0) > size.height / 2 ? .top : .bottom) {
@@ -269,10 +355,10 @@ struct GroceryScreen: View {
                 path.addRect(CGRect(origin: .zero, size: size))
                 if let hole { path.addRoundedRect(in: hole, cornerSize: CGSize(width: 6, height: 6)) }
             }
-            .fill(.black.opacity(0.77), style: FillStyle(eoFill: true))
+            .fill(Color.black.opacity(0.77), style: FillStyle(eoFill: true))
             .accessibilityHidden(true)
             if let hole {
-                RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 6).stroke(Color.white, lineWidth: 2)
                     .frame(width: hole.width, height: hole.height)
                     .position(x: hole.midX, y: hole.midY)
                     .accessibilityHidden(true)
@@ -288,7 +374,7 @@ struct GroceryScreen: View {
             .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 12))
             .padding(8)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.white)
         .font(.system(.body, design: .monospaced))
     }
 
@@ -318,6 +404,78 @@ struct GroceryScreen: View {
     }
 }
 
+/// The item's window: edit its words, see who added it, and say "i'll get this".
+@MainActor
+private struct ItemSheet: View {
+    @ObservedObject var model: Grocery
+    let item: Item
+    @State var startName: String
+    let close: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("edit item").font(.title(18)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("done") { close() }.tapTarget()
+                }
+                TextField("item", text: $startName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .terminalField()
+                    .accessibilityLabel("Item")
+                if let adder = model.adder(item) {
+                    Text("added by \(adder.name)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if model.isSharedActive && model.uid != nil && !item.done {
+                    claimSection
+                }
+                HStack(spacing: 8) {
+                    Button("save") {
+                        model.edit(item, name: startName)
+                        close()
+                    }
+                    .buttonStyle(OutlineButtonStyle(enabled: !startName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .disabled(startName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("cancel") { close() }
+                        .buttonStyle(OutlineButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .font(.system(.body, design: .monospaced))
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var claimSection: some View {
+        let getter = model.getter(item)
+        VStack(alignment: .leading, spacing: 8) {
+            if let getter {
+                Text(getter.text == "you" ? "you're getting this." : "\(getter.text) is getting this.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Button(claimButtonLabel(getter?.text)) {
+                let on = getter?.text != "you"
+                model.claim(item, on: on)
+                close()
+            }
+            .buttonStyle(OutlineButtonStyle())
+        }
+    }
+
+    private func claimButtonLabel(_ getter: String?) -> String {
+        if getter == nil { return "i'll get this" }
+        if getter == "you" { return "i can't get this" }
+        return "i'll get this instead"
+    }
+}
+
 @MainActor
 private struct RestockView: View {
     @ObservedObject var model: Grocery
@@ -337,7 +495,7 @@ private struct RestockView: View {
                 if visible {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Divider().overlay(.white.opacity(0.12))
+                            Divider().overlay(Color.primary.opacity(0.12))
                             Text("> running low?").padding(.vertical, 6)
                             ForEach(rows) { row in
                                 Button {
