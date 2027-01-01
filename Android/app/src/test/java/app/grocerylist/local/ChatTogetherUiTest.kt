@@ -144,6 +144,12 @@ class ChatTogetherUiTest {
         until { !app.inventoryBusy && app.talk.messages.isNotEmpty() }
         screen.waitForIdle()
         println("A5-UI after delete rotation deleted=" + (app.talk.deleted?.text) + " messages=" + app.talk.messages.map { it.text }.joinToString(" | "))
+        assertEquals("yes, indeed", app.talk.deleted?.text)
+        screen.onNodeWithText("message deleted").assertExists()
+        screen.onNodeWithText("undo").assertExists().performClick()
+        until { !app.inventoryBusy && app.talk.messages.any { it.text == "yes, indeed" } }
+        screen.onNodeWithText("message deleted").assertDoesNotExist()
+        act { talk.delete(msg("yes, indeed")) }
         settle()
         assertTrue(app.talk.messages.none { it.text == "yes, indeed" || it.text == "yes indeed" })
         val saved = chatLines

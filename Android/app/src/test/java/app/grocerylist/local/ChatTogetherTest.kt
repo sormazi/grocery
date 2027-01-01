@@ -159,9 +159,29 @@ class ChatTogetherTest {
         idle()
         println("A5-ROTATE deletedMessages=" + words() + " undoBanner=" + (talk.deleted?.text) + " serverDeletes=" + sent("delete").size)
         assertFalse("Keep? delete?" in words())
+        assertEquals("Keep? delete?", talk.deleted?.text)
+        assertEquals(0, sent("delete").size)
+        talk.undoDelete(); idle()
+        assertNull(talk.deleted)
+        assertEquals(1, words().count { it == "Keep? delete?" })
         pass(60)
         app.household.sync(); idle()
+        assertEquals(0, sent("delete").size)
+        assertEquals(1, serverMessages().map { it.text }.count { it == "Keep? delete?" })
+        assertEquals(summary(serverMessages()), summary(talk.messages))
+
+        // After turning the phone again, the delete goes out once when its time is over.
+        talk.delete(message("Keep? delete?")); idle()
+        controller!!.recreate()
+        app.household.askSync = { _, after, ops -> answer(after, ops) }
+        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        idle()
+        assertEquals("Keep? delete?", talk.deleted?.text)
+        pass(60)
+        assertNull(talk.deleted)
+        app.household.sync(); idle()
         assertEquals(1, sent("delete").size)
+        assertFalse("Keep? delete?" in words())
         assertEquals(summary(serverMessages()), summary(talk.messages))
     }
 
