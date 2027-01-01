@@ -560,7 +560,9 @@ class ConversationTest {
         hears("milk", "eggs")
         assertEquals(before.toSet() + setOf("milk", "eggs"), onPaper.toSet())
         assertEquals("nothing was said", said, chatLines)
-        screen.onNodeWithContentDescription("milk", substring = true).assertDoesNotExist()
+        // The paper tells screen readers that it added the item; otherwise the spoken item appears nowhere.
+        screen.onNode(hasContentDescription("milk", substring = true) and !hasContentDescription("milk added")).assertDoesNotExist()
+        screen.onNodeWithContentDescription("milk added").assertExists()
         // The other phones read the same from what is sent.
         Memory(Fixture.context, shared).use { assertTrue(it.readableDatabase.chatList().made.keys.containsAll(app.items.filter { row -> row.name in setOf("milk", "eggs") }.map(Item::id))) }
         act { undo() }
