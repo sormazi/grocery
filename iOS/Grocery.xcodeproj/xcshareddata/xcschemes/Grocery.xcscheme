@@ -37,6 +37,16 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B1B2B3B4C5C6D7E8F9A0B1B2"
+               BuildableName = "GroceryUITests.xctest"
+               BlueprintName = "GroceryUITests"
+               ReferencedContainer = "container:Grocery.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

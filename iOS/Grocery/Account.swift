@@ -73,13 +73,22 @@ final class AccountClient {
 
     init() {
         let info = Bundle.main.infoDictionary
-        let url = (info?["GrocerySupabaseURL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = (info?["GrocerySupabasePublishableKey"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if url.range(of: "^https://[a-z0-9-]+\\.supabase\\.co$", options: .regularExpression) != nil {
-            base = url
-        } else {
-            base = nil
+        var url = (info?["GrocerySupabaseURL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var key = (info?["GrocerySupabasePublishableKey"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        #if DEBUG
+        // Tests use a fake server on the Mac. No key is kept in the repository.
+        let env = ProcessInfo.processInfo.environment
+        if let testServer = env["GROCERY_TEST_SERVER"], !testServer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            url = testServer.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            key = "sb_publishable_test"
         }
+        #endif
+        var valid = url.range(of: "^https://[a-z0-9-]+\\.supabase\\.co$", options: .regularExpression) != nil
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GROCERY_TEST_SERVER"] != nil,
+           let parsed = URL(string: url), parsed.host == "127.0.0.1" || parsed.host == "localhost" { valid = true }
+        #endif
+        base = valid ? url : nil
         publishableKey = key.hasPrefix("sb_publishable_") ? key : ""
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
@@ -88,6 +97,17 @@ final class AccountClient {
     }
 
     func loadSession() {
+        #if DEBUG
+        // Pictures and tests start signed in against the fake server.
+        let env = ProcessInfo.processInfo.environment
+        if env["GROCERY_TEST_SERVER"] != nil, let testUid = env["GROCERY_TEST_UID"], !testUid.isEmpty {
+            uid = testUid
+            refresh = "test-refresh"
+            access = "test-access"
+            expiresAt = Int64.max
+            return
+        }
+        #endif
         guard let data = Keychain.load(), let record = try? JSONDecoder().decode(SessionRecord.self, from: data) else { return }
         uid = record.uid
         refresh = record.refresh
@@ -125,8 +145,8 @@ final class AccountClient {
         return userId
     }
 
-    private func token() async throws -> String {
-        if !access.isEmpty && expiresAt > nowMs() + 60_000 { return access }
+    private func token(minValidityMs: Int64 = LiveTokenPolicy.normalMarginMs) async throws -> String {
+        if !access.isEmpty && LiveTokenPolicy.fresh(expiresAt, nowMs: nowMs(), marginMs: minValidityMs) { return access }
         if let existing = refreshTask { return try await existing.value }
         guard let refresh, let userId = uid else { throw AccountError(display: "sign in again") }
         let task = Task { [weak self] () -> String in
@@ -234,7 +254,25 @@ final class AccountClient {
         return try await post("/rest/v1/rpc/grocery_v2", body: body, bearer: bearer)
     }
 
+    /// What an invite opens, or nil when its link has ended.
+    func inviteCard(_ code: String) async throws -> InviteCard? {
+        guard configured else { return nil }
+        var bearer: String? = nil
+        if isSignedIn { bearer = try? await token() }
+        let result = try await post("/rest/v1/rpc/invite_card", body: ["link": code], bearer: bearer)
+        guard !result.isEmpty, let data = try? JSONSerialization.data(withJSONObject: result),
+              let card = try? JSONDecoder().decode(InviteCard.self, from: data) else { return nil }
+        return card
+    }
+
     var currentUid: String? { uid }
     var isSignedIn: Bool { uid != nil && refresh != nil }
+    var tokenExpiresAt: Int64 { expiresAt }
+
+    /// A current token for the live connection, with at least 120 seconds left.
+    func liveToken() async -> (token: String, expiresAt: Int64)? {
+        guard let value = try? await token(minValidityMs: LiveTokenPolicy.liveMarginMs) else { return nil }
+        return (value, expiresAt)
+    }
 }
 

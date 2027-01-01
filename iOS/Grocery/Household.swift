@@ -7,6 +7,7 @@ extension Grocery {
         if account.configured && uid != nil && !busy {
             run("status")
         }
+        startNetworkWatch()
         if isSharedActive {
             ensurePolling()
             triggerSync()
@@ -15,9 +16,141 @@ extension Grocery {
 
     func pause() {
         active = false
+        stopPolling()
+        syncAgain = false
+        closeLive()
+        networkWatch?.stop()
+        networkWatch = nil
+    }
+
+    func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
-        syncAgain = false
+    }
+
+    func startNetworkWatch() {
+        guard account.configured, networkWatch == nil else { return }
+        networkUp = true
+        let watch = NetworkWatch()
+        watch.onChange = { [weak self] up in self?.networkChanged(up) }
+        networkWatch = watch
+        watch.start()
+    }
+
+    func networkChanged(_ up: Bool) {
+        let was = networkUp
+        networkUp = up
+        guard up, !was, active, isSharedActive else { return }
+        closeLive()
+        triggerSync()
+    }
+
+    /// Closes the live connection and forgets anything it still sends.
+    func closeLive() {
+        liveGeneration += 1
+        liveTokenTask?.cancel()
+        liveTokenTask = nil
+        let current = live
+        live = nil
+        liveListId = nil
+        current?.close()
+        present = []
+    }
+
+    func realtimeURL() -> URL? {
+        guard account.configured, let base = account.base,
+              var components = URLComponents(string: base) else { return nil }
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        components.path = components.path + "/realtime/v1/websocket"
+        components.queryItems = [
+            URLQueryItem(name: "apikey", value: account.publishableKey),
+            URLQueryItem(name: "vsn", value: "1.0.0")
+        ]
+        return components.url
+    }
+
+    func ensureLive() {
+        guard active, isSharedActive, live == nil, let listId = activeListId, let user = uid else { return }
+        guard account.configured, let url = realtimeURL() else { return }
+        let epoch = liveGeneration
+        Task { [weak self] in
+            guard let self else { return }
+            guard let auth = await self.account.liveToken() else { return }
+            guard self.liveGeneration == epoch, self.active, self.isSharedActive,
+                  self.activeListId == listId, self.uid == user, self.live == nil else { return }
+            self.startLive(listId: listId, user: user, token: auth.token, expiresAt: auth.expiresAt, url: url)
+        }
+    }
+
+    func startLive(listId: String, user: String, token: String, expiresAt: Int64, url: URL) {
+        liveGeneration += 1
+        let epoch = liveGeneration
+        liveListId = listId
+        let updates = LiveUpdates(
+            house: listId, uid: user, token: token,
+            makeConnection: { URLSessionLiveConnection(url: url) },
+            sync: { [weak self] done in
+                guard let self else { done(); return }
+                Task { @MainActor in
+                    await self.syncActive()
+                    done()
+                }
+            },
+            onJoined: { [weak self] in
+                guard let self, self.liveGeneration == epoch else { return }
+                self.liveJoined(listId: listId, user: user)
+            },
+            onPresence: { [weak self] users in
+                guard let self, self.liveGeneration == epoch, self.active,
+                      self.activeListId == listId, self.uid == user else { return }
+                self.present = users
+            },
+            onLost: { [weak self] in
+                guard let self, self.liveGeneration == epoch else { return }
+                self.liveLost(listId: listId, user: user)
+            }
+        )
+        live = updates
+        updates.connect()
+        startTokenRefresh(listId: listId, user: user, expiresAt: expiresAt, epoch: epoch)
+    }
+
+    func liveJoined(listId: String, user: String) {
+        guard activeListId == listId, uid == user else { return }
+        stopPolling()
+    }
+
+    func liveLost(listId: String, user: String) {
+        guard activeListId == listId, uid == user else { return }
+        ensurePolling()
+    }
+
+    /// Sends a new sign-in token to the open connection before the old one runs out.
+    /// The wake is 90 seconds before the end; `liveToken()` asks for a token with
+    /// at least 120 seconds left, so one wake makes one refresh request.
+    func startTokenRefresh(listId: String, user: String, expiresAt: Int64, epoch: Int) {
+        liveTokenTask?.cancel()
+        liveTokenTask = nil
+        guard expiresAt < Int64.max - 1 else { return }
+        liveTokenTask = Task { [weak self] in
+            var expires = expiresAt
+            while !Task.isCancelled {
+                guard let self, self.liveGeneration == epoch, self.active, self.liveListId == listId else { return }
+                let wait = LiveTokenPolicy.waitMs(expiresAt: expires, nowMs: nowMs())
+                if wait > 86_400_000 * 365 { return }
+                try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                if Task.isCancelled { return }
+                guard self.liveGeneration == epoch, self.active, self.liveListId == listId else { return }
+                guard let auth = await self.account.liveToken() else {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    continue
+                }
+                expires = auth.expiresAt
+                if self.liveGeneration == epoch, let current = self.live {
+                    current.updateToken(auth.token)
+                }
+            }
+        }
     }
 
     func triggerSync() {
@@ -28,12 +161,13 @@ extension Grocery {
 
     func ensurePolling() {
         guard pollTask == nil else { return }
+        if let live, live.isJoined { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled { break }
                 guard let self else { return }
-                if self.active && self.isSharedActive {
+                if self.active && self.isSharedActive && !(self.live?.isJoined ?? false) {
                     await self.syncActive()
                 }
             }
@@ -58,6 +192,7 @@ extension Grocery {
         syncing = true
         let listId = activeListId
         let user = uid
+        var synced = false
         var iterations = 0
         while iterations < 20, active, uid == user, activeListId == listId {
             iterations += 1
@@ -75,6 +210,7 @@ extension Grocery {
                     lostList(listId)
                     break
                 }
+                synced = true
                 let revision = (response["revision"] as? NSNumber)?.int64Value ?? after
                 let changes = response["changes"] as? [[String: Any]] ?? []
                 let latest = LocalStore.load(CacheFile.self, from: url) ?? snapshot
@@ -103,6 +239,9 @@ extension Grocery {
             }
         }
         syncing = false
+        if synced && active && isSharedActive {
+            ensureLive()
+        }
         if syncAgain && active && isSharedActive {
             syncAgain = false
             Task { await syncActive() }
@@ -111,9 +250,13 @@ extension Grocery {
 
     func lostList(_ listId: String) {
         if activeListId == listId {
+            closeLive()
+            stopPolling()
             activeListId = nil
             ownerId = nil
             members = []
+            outgoingInvite = ""
+            inviteLinkOn = false
             loadCacheForActive()
             saveDirectory()
         }
@@ -138,7 +281,10 @@ extension Grocery {
             saveDirectory()
             return
         }
+        closeLive()
         activeListId = next
+        outgoingInvite = ""
+        inviteLinkOn = false
         if let next, let entry = lists.first(where: { $0.id == next }) {
             ownerId = entry.ownerId ?? ownerId
         } else if next == nil {
@@ -150,13 +296,18 @@ extension Grocery {
         if next != nil {
             ensurePolling()
             triggerSync()
+        } else {
+            stopPolling()
         }
     }
 
     func selectList(id: String?) {
         guard !busy else { return }
         guard lists.contains(where: { $0.id == id }), id != activeListId else { return }
+        closeLive()
         activeListId = id
+        outgoingInvite = ""
+        inviteLinkOn = false
         if id == nil {
             ownerId = nil
             members = []
@@ -170,6 +321,8 @@ extension Grocery {
             ensurePolling()
             triggerSync()
             if uid != nil && account.configured && !busy { run("status") }
+        } else {
+            stopPolling()
         }
     }
 
@@ -182,9 +335,19 @@ extension Grocery {
     }
 
     func renameList(name: String) {
-        guard activeListId != nil else { return }
         guard let clean = listName(name) else {
             message = "use 1–48 characters"
+            return
+        }
+        if activeListId == nil {
+            UserDefaults.standard.set(clean, forKey: Grocery.personalNameKey)
+            lists = lists.map { entry in
+                guard entry.id == nil else { return entry }
+                var copy = entry
+                copy.name = clean
+                return copy
+            }
+            message = ""
             return
         }
         run("rename", options: ["name": clean, "temporary": false])
@@ -205,12 +368,14 @@ extension Grocery {
         if uid != nil {
             run("join", arg: code)
         } else {
-            message = "sign in to join"
+            message = Grocery.signInToJoin
         }
     }
 
     func dismissInvite() {
         invite = ""
+        inviteCard = nil
+        inviteState = .loading
         UserDefaults.standard.removeObject(forKey: Grocery.pendingInviteKey)
     }
 
@@ -218,11 +383,41 @@ extension Grocery {
         guard let code = inviteCode(text) else { return }
         invite = code
         UserDefaults.standard.set(code, forKey: Grocery.pendingInviteKey)
+        look()
+    }
+
+    /// A link or code from a pasted message or the lists screen.
+    func offerInvite(_ text: String) {
+        receiveInvite(text)
+    }
+
+    /// Finds out what the invite opens. Joining works without it, so only a link that has ended stops anything.
+    func look() {
+        let code = invite
+        guard account.configured, !code.isEmpty else { return }
+        inviteCard = nil
+        inviteState = .loading
+        Task {
+            do {
+                let found = try await account.inviteCard(code)
+                guard invite == code else { return }
+                inviteCard = found
+                inviteState = found == nil ? .ended : .ready
+                // Already on it, from another phone or before this one kept track. The server then only opens the list.
+                if found?.house != nil, uid != nil, !busy { run("join", arg: code) }
+            } catch let error as AccountError {
+                guard invite == code else { return }
+                inviteState = error.network ? .offline : .ready
+            } catch {
+                guard invite == code else { return }
+                inviteState = .offline
+            }
+        }
     }
 
     func handleIncomingURL(_ url: URL) {
         let value = url.absoluteString
-        guard value.hasPrefix("grocerylist://join/") ||
+        guard value.hasPrefix("grocerylist://join/") || value.hasPrefix(inviteBase) ||
                 value.hasPrefix("https://sormazi.github.io/grocery/join/") else { return }
         receiveInvite(value)
     }
@@ -272,7 +467,7 @@ extension Grocery {
                     try await account.otp(email: email)
                     busy = false
                     emailSent = true
-                    message = "use the code or link from your email"
+                    message = Grocery.otpSentMessage
                     return
                 }
                 if command == "verify" {
@@ -288,7 +483,7 @@ extension Grocery {
                     busy = false
                     if let nowUid = uid {
                         let count = items.filter { !$0.done }.count
-                        lists = [ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil, unchecked: count)]
+                        lists = [ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil, unchecked: count)]
                         applyDirectory(status, command: "verify", user: nowUid)
                         refreshInactiveCounts(user: nowUid)
                     }
@@ -331,16 +526,19 @@ extension Grocery {
     }
 
     func finishSignOut(message note: String) {
+        closeLive()
+        stopPolling()
         if let old = uid { LocalStore.removeUserCaches(old) }
         account.clearSession()
         uid = nil
         activeListId = nil
         ownerId = nil
         members = []
-        lists = [ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)]
+        lists = [ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)]
         invite = ""
         UserDefaults.standard.removeObject(forKey: Grocery.pendingInviteKey)
         outgoingInvite = ""
+        inviteLinkOn = false
         emailSent = false
         offline = false
         retryCommand = ""
@@ -362,7 +560,7 @@ extension Grocery {
         }
         let old = lists
         var personal = old.first(where: { $0.id == nil }) ??
-            ListSummary(id: nil, name: "personal", temporary: false, ownerId: nil)
+            ListSummary(id: nil, name: personalName, temporary: false, ownerId: nil)
         if activeListId == nil { personal.unchecked = items.filter { !$0.done }.count }
         let shared = parsed.map { entry -> ListSummary in
             var copy = entry
@@ -384,12 +582,19 @@ extension Grocery {
             guard let id = object["id"] as? String else { return nil }
             return Member(id: id, name: object["name"] as? String ?? "")
         }
-        if command == "join" { dismissInvite() }
+        let linkOn = (response["link"] as? Bool) ?? false
+        switchActive(next, user: user)
+        inviteLinkOn = linkOn && activeListId != nil
+        if !inviteLinkOn { outgoingInvite = "" }
         if command == "invite", let code = response["invite"] as? String, !code.isEmpty {
             outgoingInvite = code
-            shareInvite = ShareItem(text: "Join my grocery list: grocerylist://join/\(code)\nCode: \(code)")
+            let name = activeList.name
+            shareInvite = ShareItem(text: inviteShareText(code, list: name))
         }
-        switchActive(next, user: user)
+        if command == "join" { dismissInvite() }
+        if command == "join", let joined = lists.first(where: { $0.id == activeListId }) {
+            message = "you joined \(joined.name)."
+        }
         if command == "status" { refreshInactiveCounts(user: user) }
     }
 

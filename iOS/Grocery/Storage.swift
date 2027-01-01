@@ -46,6 +46,11 @@ enum LocalStore {
         try? fm.removeItem(at: url)
     }
 
+    /// Clears all list data. Only used by UI tests.
+    static func clearAll() {
+        try? fm.removeItem(at: root)
+    }
+
     static func removeUserCaches(_ uid: String) {
         try? fm.removeItem(at: userDir(uid))
     }

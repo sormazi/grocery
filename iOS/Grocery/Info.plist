@@ -35,6 +35,10 @@
     </array>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-    <key>UIAppFonts</key><array><string>PressStart2P-Regular.ttf</string></array>
+    <key>UIAppFonts</key><array><string>CourierPrime-Bold.ttf</string></array>
+#if DEBUG
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+#endif
 </dict>
 </plist>

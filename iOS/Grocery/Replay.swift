@@ -4,6 +4,7 @@ struct ReplayResult {
     var items: [Item] = []
     var stock: [String: Stock] = [:]
     var sales: [String: Sale] = [:]
+    var claims: [String: Claim] = [:]
     var copiedStock: Set<String> = []
     var copiedSales: Set<String> = []
     var skippedActions: [String: Int] = [:]
@@ -38,6 +39,10 @@ struct ReplayEngine {
     /// Where each item belongs: the newest change first, and within it the order it was written.
     private var places: [String: Int] = [:]
     private var aliases: [String: String] = [:]
+    /// Claim and unclaim rows in journal order. A nil holder means the last row was an unclaim.
+    private var claimRows: [(target: String, holder: Claim?)] = []
+    private var fromOf: [String: [String]] = [:]
+    private var wasOf: [String: String] = [:]
     private var skippedActions: [String: Int] = [:]
     private var skippedKinds: [String: Int] = [:]
 
@@ -100,6 +105,8 @@ struct ReplayEngine {
                 if action == "add" && row.say == true && !seen.contains(key) { said.insert(key) }
                 switch action {
                 case "add":
+                    if let from = row.from, !from.isEmpty { fromOf[key] = from }
+                    if let was = row.was { wasOf[key] = was }
                     let fresh = seen.insert(key).inserted
                     if fresh && (op.kind != "import" ||
                         !(list + additions).contains(where: { normalized($0.name) == name })) {
@@ -111,6 +118,12 @@ struct ReplayEngine {
                     if let index { list[index].name = name }
                 case "check", "uncheck":
                     if let index { list[index].done = row.done ?? false }
+                case "claim":
+                    if let holder = claimHolder(op: op, actor: actor) {
+                        claimRows.append((target: key, holder: holder))
+                    }
+                case "unclaim":
+                    claimRows.append((target: key, holder: nil))
                 default:
                     skipAction(action)
                 }
@@ -204,23 +217,87 @@ struct ReplayEngine {
         }
     }
 
-    func result() -> ReplayResult {
-        ReplayResult(items: list, stock: stock, sales: sales, copiedStock: copied, copiedSales: copiedSales,
-                     skippedActions: skippedActions, skippedKinds: skippedKinds)
+    private func claimHolder(op: GroceryOp, actor: String?) -> Claim? {
+        if let guest = op.guest, !guest.id.isEmpty {
+            return Claim(member: nil, guest: guest.id, name: guest.name)
+        }
+        guard let actor, actor != "00000000-0000-0000-0000-000000000000", !actor.isEmpty else { return nil }
+        return Claim(member: actor)
+    }
+
+    /// An item's id, the ids in its `from`, and the ids it had before, followed through every earlier delete.
+    private func claimTargets(_ itemId: String) -> Set<String> {
+        func withWas(_ id: String) -> [String] {
+            var found: [String] = []
+            var current: String? = id
+            var seen = Set<String>()
+            while let id = current, seen.insert(id).inserted {
+                found.append(id)
+                current = wasOf[id]
+            }
+            return found
+        }
+        var all = Set(withWas(itemId))
+        if let from = fromOf[itemId] {
+            for id in from { all.formUnion(withWas(id)) }
+        }
+        return all
+    }
+
+    private func holder(for itemId: String, members: Set<String>?) -> Claim? {
+        let targets = claimTargets(itemId)
+        var found: Claim? = nil
+        for row in claimRows where targets.contains(row.target) {
+            guard let next = row.holder else {
+                found = nil
+                continue
+            }
+            // A claim by someone who is no longer a member doesn't count.
+            if let members, let member = next.member, !members.contains(member) { continue }
+            found = next
+        }
+        return found
+    }
+
+    func result(members: Set<String>? = nil) -> ReplayResult {
+        var claims: [String: Claim] = [:]
+        for item in list {
+            if let claim = holder(for: item.id, members: members) { claims[item.id] = claim }
+        }
+        return ReplayResult(items: list, stock: stock, sales: sales, claims: claims,
+                            copiedStock: copied, copiedSales: copiedSales,
+                            skippedActions: skippedActions, skippedKinds: skippedKinds)
     }
 }
 
 enum ListReplay {
-    static func replay(_ cache: CacheFile) -> ReplayResult {
+    /// Replays the journal. Changes not sent yet carry no actor, so a pending claim counts as
+    /// [pendingActor] (the signed-in member) and shows on the list before the server returns it.
+    static func replay(_ cache: CacheFile, members: Set<String>? = nil, pendingActor: String? = nil) -> ReplayResult {
         let acked = cache.journal.filter { $0.seq != nil }
             .sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
         let pending = cache.journal.filter { $0.seq == nil }
         var engine = ReplayEngine()
         for entry in acked + pending {
             guard let op = entry.op else { continue }
-            engine.apply(op, actor: entry.actor)
+            let actor = entry.seq == nil ? (pendingActor ?? entry.actor) : entry.actor
+            engine.apply(op, actor: actor)
         }
-        return engine.result()
+        return engine.result(members: members)
+    }
+
+    /// Who added each item of a shared list, by item id. Changes this phone hasn't sent yet are left out.
+    static func authors(_ cache: CacheFile) -> [String: String] {
+        let acked = cache.journal.filter { $0.seq != nil && $0.actor != nil }
+            .sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
+        var found: [String: String] = [:]
+        for entry in acked {
+            guard let op = entry.op, op.kind == "list" || op.kind == "import", let actor = entry.actor else { continue }
+            for row in op.rows ?? [] where (row.action ?? "add") == "add" {
+                if found[row.id] == nil { found[row.id] = actor }
+            }
+        }
+        return found
     }
 
     static func inventory(_ result: ReplayResult, clearedAt: Int64) -> [InventoryItem] {

@@ -4,123 +4,213 @@ import UIKit
 @MainActor
 struct ListsView: View {
     @ObservedObject var model: Grocery
+    let onReviewInvite: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var email = ""
-    @State private var code = ""
-    @State private var link = ""
-    @State private var inviteText = ""
-    @State private var newName = ""
-    @State private var newTemporary = false
+
+    @State private var showCreate = false
+    @State private var createName = ""
+    @State private var createTemporary = false
+    @State private var joinExpanded = false
+    @State private var joinText = ""
+    @State private var settingsOpen = false
     @State private var renameName = ""
-    @State private var showRename = false
-    @State private var confirmAction = ""
-    @State private var confirmArgument = ""
-    @State private var importPreview: PersonalImportPreview?
+    @State private var confirm = ""
+    @State private var removing = ""
+    @State private var showAccount = false
+    @State private var accountReason = ""
+    @State private var pendingCreate: (name: String, temporary: Bool)?
+    @State private var preview: PersonalImportPreview?
     @State private var previewBusy = false
 
-    private var emailValid: Bool { validEmail(email) }
-    private var inviteToken: String? { inviteCode(inviteText) }
-    private var canRetry: Bool {
-        !model.busy && !model.retryCommand.isEmpty && !model.message.isEmpty &&
-            model.message != "use the code or link from your email" &&
-            model.message != "personal items copied" &&
-            model.message != "account deleted" &&
-            model.message != "wait for changes to finish sending"
-    }
+    private var createNamed: Bool { listName(createName.trimmingCharacters(in: .whitespacesAndNewlines)) != nil }
+    private var joinToken: String? { inviteCode(joinText) }
+    private var ownsActive: Bool { model.uid != nil && model.isOwner }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
-                    Text("lists")
-                        .font(.custom("PressStart2P-Regular", size: 18))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button("done") { dismiss() }.tapTarget()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("lists")
+                            .font(.title(18))
+                            .accessibilityAddTraits(.isHeader)
+                        if model.account.configured && model.busy {
+                            Text("loading…").foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Button("done") { dismiss() }.tapTarget().foregroundStyle(Color.primary)
                 }
-                Text("personal and shared lists.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if model.account.configured && !model.busy {
+                    if model.offline && model.uid != nil {
+                        statusNote("offline · changes go out when you're back online.")
+                    } else if !model.message.isEmpty && model.message != Grocery.otpSentMessage && model.message != Grocery.signInToJoin {
+                        statusNote(friendlyMessage(model.message))
+                        if canRetry {
+                            Button("retry", action: model.retryFailed).tapTarget().disabled(model.busy)
+                        }
+                    }
+                }
+                if !model.invite.isEmpty {
+                    Button("> invited to a list · review") {
+                        onReviewInvite()
+                    }
+                    .tapTarget()
+                    .foregroundStyle(Color.notice)
+                    .disabled(model.busy)
+                }
+
                 ForEach(model.lists) { entry in
+                    let current = entry.id == model.activeListId
                     Button {
                         model.selectList(id: entry.id)
+                        dismiss()
                     } label: {
-                        HStack(spacing: 8) {
-                            Text(entry.id == model.activeListId ? "[x]" : "[ ]")
-                            Text(entry.name + (entry.temporary ? " · temporary" : ""))
-                                .lineLimit(1)
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text((current ? "[x] " : "[ ] ") + entry.name)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Text("    " + listKind(entry))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            Text(countLabel(entry)).font(.footnote).foregroundStyle(.secondary)
+                            Text(countLabel(entry))
+                                .font(.footnote)
                         }
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(model.busy)
-                    .accessibilityLabel("\(entry.name)\(entry.temporary ? ", temporary" : ""), \(entry.id == model.activeListId ? "active" : "inactive"), \(countLabel(entry))")
-                    Divider().overlay(.white.opacity(0.12))
+                    .accessibilityLabel("\(listDisplayName(entry)), \(countLabel(entry))\(current ? ", selected" : "")")
+                    Divider().overlay(Color.primary.opacity(0.12))
                 }
-                listControls
-                createListForm
-                Divider().overlay(.white.opacity(0.12))
-                householdSection
+
+                if model.activeListId != nil && ownsActive && !showCreate {
+                    Button("invite") { model.run("invite", options: ["group": true]) }
+                        .buttonStyle(NoticeButtonStyle(enabled: !model.busy))
+                        .disabled(model.busy)
+                    Text("anyone with the link can see this list and add to it until you turn it off. if they join, they also see its home and history.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if model.inviteLinkOn && !model.outgoingInvite.isEmpty {
+                        Text("invite link: \(inviteBase)\(model.outgoingInvite)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if model.inviteLinkOn {
+                        Button("> turn off link") { confirm = "link" }
+                            .tapTarget()
+                            .disabled(model.busy)
+                    }
+                }
+
+                if showCreate {
+                    createForm
+                } else {
+                    Button("> new list") { showCreate = true }
+                        .tapTarget()
+                        .disabled(model.busy)
+                    if model.account.configured {
+                        joinCodeEntry
+                    }
+                    FoldRow(text: "list settings", open: settingsOpen) { settingsOpen.toggle() }
+                    if settingsOpen { listSettings }
+                }
+
                 if model.account.configured {
-                    Divider().overlay(.white.opacity(0.12))
-                    invitationSection
+                    Divider().overlay(Color.primary.opacity(0.12))
+                    Button(model.uid == nil ? "> sign in" : "> account") {
+                        accountReason = ""
+                        showAccount = true
+                    }
+                    .tapTarget()
+                    .disabled(model.busy)
                 }
-                footerMessages
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
         }
-        .background(Color.black.ignoresSafeArea())
         .font(.system(.body, design: .monospaced))
-        .tint(.white)
-        .buttonStyle(.plain)
-        .onAppear {
-            inviteText = model.invite
-            model.updateLocalCounts()
-            if let uid = model.uid { model.refreshInactiveCounts(user: uid) }
-        }
-        .onChange(of: model.invite) { _, value in
-            if value.isEmpty {
-                if inviteCode(inviteText) != nil { inviteText = "" }
-            } else {
-                inviteText = value
-            }
-        }
-        .onChange(of: model.uid) { _, value in
-            if value == nil {
-                code = ""
-                link = ""
-                importPreview = nil
-            }
-        }
+        .background(Color(.systemBackground).ignoresSafeArea())
         .sheet(item: $model.shareInvite) { item in
             ShareSheet(items: [item.text])
         }
-        .alert(confirmTitle, isPresented: Binding(get: { !confirmAction.isEmpty },
-                                                 set: { if !$0 { confirmAction = ""; confirmArgument = "" } })) {
-            Button(confirmAction == "join" ? "join" : "confirm", role: confirmRole) {
-                let action = confirmAction
-                let argument = confirmArgument
-                confirmAction = ""
-                confirmArgument = ""
+        .sheet(isPresented: $showAccount) {
+            AccountView(model: model, reason: accountReason, onClose: { showAccount = false })
+        }
+        .onAppear {
+            renameName = model.activeList.name
+            model.updateLocalCounts()
+            if let uid = model.uid { model.refreshInactiveCounts(user: uid) }
+        }
+        .onChange(of: model.activeListId) { _, _ in
+            renameName = model.activeList.name
+            preview = nil
+            settingsOpen = false
+        }
+        .onChange(of: model.uid) { _, uid in
+            if uid != nil {
+                showAccount = false
+                if let pending = pendingCreate {
+                    pendingCreate = nil
+                    model.createList(name: pending.name, temporary: pending.temporary)
+                    showCreate = false
+                    createName = ""
+                    createTemporary = false
+                }
+            } else {
+                renameName = model.activeList.name
+            }
+        }
+        .alert(confirmTitle, isPresented: Binding(get: { !confirm.isEmpty },
+                                                 set: { if !$0 { confirm = "" } })) {
+            Button(confirm == "delete" ? "delete" : (confirm == "leave" ? "leave" : (confirm == "link" ? "turn off" : "remove")),
+                   role: .destructive) {
+                let action = confirm
+                confirm = ""
                 switch action {
-                case "join": model.acceptInvite(argument)
-                case "remove": model.run("remove", arg: argument)
                 case "leave": model.run("leave")
-                case "drop_list": model.run("drop_list")
-                case "delete": model.run("delete")
+                case "delete": model.deleteList()
+                case "link": model.run("uninvite")
+                case "remove":
+                    let id = removing
+                    removing = ""
+                    model.run("remove", arg: id)
                 default: break
                 }
             }
-            Button("Cancel", role: .cancel) {
-                confirmAction = ""
-                confirmArgument = ""
-            }
+            Button("cancel", role: .cancel) { confirm = ""; removing = "" }
         } message: {
             Text(confirmBody)
         }
+    }
+
+    private var canRetry: Bool {
+        !model.busy && !model.retryCommand.isEmpty && !model.message.isEmpty &&
+            model.message != Grocery.otpSentMessage && friendlyMessage(model.message) != "personal items copied"
+    }
+
+    private func statusNote(_ text: String) -> some View {
+        Text(text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private func listKind(_ entry: ListSummary) -> String {
+        if entry.id == nil {
+            return entry.temporary ? "only you · temporary" : "only you"
+        }
+        return entry.temporary ? "temporary" : "shared"
+    }
+
+    private func listDisplayName(_ entry: ListSummary) -> String {
+        if entry.id == nil && entry.name == "personal" { return "personal list" }
+        if entry.id == nil { return entry.name }
+        return entry.temporary ? "shared · \(entry.name) · temporary" : "shared · \(entry.name)"
     }
 
     private func countLabel(_ entry: ListSummary) -> String {
@@ -128,217 +218,212 @@ struct ListsView: View {
             return "\(model.items.filter { !$0.done }.count) open"
         }
         if let unchecked = entry.unchecked { return "\(unchecked) open" }
-        return "–"
+        return "– open"
     }
 
-    @ViewBuilder
-    private var listControls: some View {
-        if model.activeListId != nil {
-            if model.isOwner {
-                Button("> rename list") {
-                    renameName = model.activeList.name
-                    showRename = true
-                }
-                .tapTarget()
-                .disabled(model.busy)
-                if model.members.contains(where: { $0.id != model.uid }) {
-                    Text("remove other members before deleting this list or account.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Button("> delete list") { confirmAction = "drop_list" }
-                    .tapTarget()
-                    .disabled(model.busy)
-                .alert("rename list", isPresented: $showRename) {
-                    TextField("list name", text: $renameName)
-                    Button("Save") { model.renameList(name: renameName) }
-                    Button("Cancel", role: .cancel) {}
-                }
-            } else {
-                Button("> leave list") { confirmAction = "leave" }
-                    .tapTarget()
-                    .disabled(model.busy)
-            }
+    private func create() -> Bool {
+        let clean = createName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard listName(clean) != nil, !model.busy else { return false }
+        if model.uid == nil {
+            pendingCreate = (name: clean, temporary: createTemporary)
+            accountReason = "sign in to share \"\(clean)\"."
+            showAccount = true
+            return false
         }
+        model.createList(name: clean, temporary: createTemporary)
+        return true
     }
 
-    private var createListForm: some View {
+    private var createForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("create list").font(.footnote).foregroundStyle(.secondary)
-            TextField("list name", text: $newName)
+            TextField("list name", text: $createName)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .terminalField()
                 .disabled(model.busy)
-                .accessibilityLabel("New list name")
-            Button(newTemporary ? "[x] temporary" : "[ ] temporary") { newTemporary.toggle() }
-                .tapTarget()
-                .disabled(model.busy)
-                .accessibilityLabel("Temporary list\(newTemporary ? ", selected" : "")")
-            Text("temporary lists hide restock hints.").font(.footnote).foregroundStyle(.secondary)
-            Button("> create list") {
-                let valid = listName(newName) != nil
-                model.createList(name: newName, temporary: newTemporary)
-                if valid {
-                    newName = ""
-                    newTemporary = false
-                }
+                .accessibilityLabel("List name")
+            if createName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+               listName(createName.trimmingCharacters(in: .whitespacesAndNewlines)) == nil {
+                Text("use 1–48 characters").font(.footnote).foregroundStyle(.secondary)
             }
-            .tapTarget()
-            .disabled(model.busy || newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-
-    @ViewBuilder
-    private var householdSection: some View {
-        Text("household").font(.custom("PressStart2P-Regular", size: 14)).accessibilityAddTraits(.isHeader)
-        if !model.account.configured {
-            Text("shared lists are not set up on this phone. your list still works here.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        } else if model.uid == nil {
-            signInForm
-        } else {
-            signedInSection
-        }
-    }
-
-    private var signInForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("sign in or recover with your email. personal lists stay on this phone.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            TextField("email", text: $email)
-                .keyboardType(.emailAddress)
-                .textContentType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .terminalField()
-                .disabled(model.busy)
-                .accessibilityLabel("Email")
-            if !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !emailValid {
-                Text("enter a valid email address").font(.footnote).foregroundStyle(.secondary)
-            }
-            Button(model.emailSent ? "> resend email" : "> send email") {
-                model.run("otp", email: email.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            .tapTarget()
-            .disabled(!emailValid || model.busy)
-            if model.emailSent || emailValid {
-                Text("check your email for a 6–8 digit code or a sign-in link. paste either one here.")
+            if model.account.configured {
+                Text("members and grocery's operators can see its items, home and history." + (model.uid == nil ? " you'll sign in first." : ""))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                TextField("code", text: $code)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .terminalField()
-                    .disabled(model.busy)
-                    .accessibilityLabel("Email code")
-                    .onChange(of: code) { _, value in
-                        let filtered = String(value.filter { $0.isNumber }.prefix(8))
-                        if filtered != code { code = filtered }
-                    }
-                Button("> sign in with code") {
-                    model.run("verify", arg: code, email: email.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            ToggleRow(text: "temporary · no restock ideas", on: createTemporary, enabled: !model.busy) {
+                createTemporary.toggle()
+            }
+            HStack(spacing: 8) {
+                Button("cancel") {
+                    showCreate = false
+                    createName = ""
+                    createTemporary = false
                 }
+                .buttonStyle(OutlineButtonStyle())
+                .disabled(model.busy)
+                Button("create") {
+                    if create() {
+                        showCreate = false
+                        createName = ""
+                        createTemporary = false
+                    }
+                }
+                .buttonStyle(NoticeButtonStyle(enabled: !model.busy && createNamed))
+                .disabled(model.busy || !createNamed)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var joinCodeEntry: some View {
+        if !joinExpanded {
+            Button("> join with code") { joinExpanded = true }
                 .tapTarget()
-                .disabled(!emailValid || code.isEmpty || model.busy)
-                TextField("or paste the email link", text: $link)
+                .disabled(model.busy)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("invite link or code", text: $joinText)
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .terminalField()
                     .disabled(model.busy)
-                    .accessibilityLabel("Email sign-in link")
-                Button("> sign in with link") {
-                    model.run("verify", arg: link.trimmingCharacters(in: .whitespacesAndNewlines),
-                              email: email.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .accessibilityLabel("Invite link or code")
+                if !joinText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && joinToken == nil {
+                    Text("check the link or code.").font(.footnote).foregroundStyle(.secondary)
                 }
-                .tapTarget()
-                .disabled(!emailValid || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy)
-            }
-        }
-    }
-
-    private var signedInSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("signed in").font(.footnote).foregroundStyle(.secondary)
-            HStack(spacing: 12) {
-                Button("sign out") { model.run("logout") }.tapTarget().disabled(model.busy)
-                Button("delete account") { confirmAction = "delete" }.tapTarget().disabled(model.busy)
-            }
-            if model.activeListId != nil {
-                Text("you · \(model.isOwner ? "owner" : "member")").font(.footnote).foregroundStyle(.secondary)
-                Text("members").font(.footnote).foregroundStyle(.secondary)
-                ForEach(model.members) { member in
-                    HStack {
-                        Text("\(member.name.isEmpty ? String(member.id.prefix(8)) : member.name)\(member.id == model.uid ? " · you" : "")\(member.id == model.ownerId ? " · owner" : "")")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if model.isOwner && member.id != model.uid {
-                            Button("remove") {
-                                confirmArgument = member.id
-                                confirmAction = "remove"
-                            }
-                            .tapTarget()
-                            .disabled(model.busy)
-                            .accessibilityLabel("Remove \(member.name)")
+                HStack(spacing: 8) {
+                    Button("> continue") {
+                        if let token = joinToken {
+                            let text = token
+                            joinExpanded = false
+                            joinText = ""
+                            model.offerInvite(text)
+                            onReviewInvite()
                         }
                     }
-                    .frame(minHeight: 40)
-                }
-                if model.isOwner {
-                    Button("> invite member · link expires in 24h") { model.run("invite") }
-                        .tapTarget()
-                        .disabled(model.busy)
-                }
-                if !model.outgoingInvite.isEmpty {
-                    Text("invite code: \(model.outgoingInvite)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    HStack(spacing: 12) {
-                        Button("copy invite code") { UIPasteboard.general.string = model.outgoingInvite }
-                            .tapTarget()
-                        Button("share invite") {
-                            let code = model.outgoingInvite
-                            model.shareInvite = ShareItem(text: "Join my grocery list: grocerylist://join/\(code)\nCode: \(code)")
-                        }
-                        .tapTarget()
+                    .tapTarget()
+                    .disabled(model.busy || joinToken == nil)
+                    Button("cancel") {
+                        joinExpanded = false
+                        joinText = ""
                     }
+                    .tapTarget()
+                    .disabled(model.busy)
                 }
-                Text("shared list, home items and purchase history.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                importSection
             }
         }
     }
 
     @ViewBuilder
-    private var importSection: some View {
-        if let preview = importPreview {
-            Text("will copy \(preview.listItems) list items · \(preview.homeItems) home items · \(preview.purchases) purchases")
-                .font(.footnote)
-            Text("\(preview.overlaps) matching entries will be skipped.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text("purchase history is included when tied to current home items.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 12) {
-                Button("> confirm copy") {
-                    model.importPersonal(preview)
-                    importPreview = nil
+    private var listSettings: some View {
+        let active = model.activeList
+        let shared = active.id != nil
+        VStack(alignment: .leading, spacing: 8) {
+            if !shared || ownsActive {
+                TextField("list name", text: $renameName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .terminalField()
+                    .disabled(shared && model.busy)
+                    .accessibilityLabel("List name")
+                let clean = renameName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let changed = clean != active.name
+                if changed && listName(clean) == nil {
+                    Text("use 1–48 characters").font(.footnote).foregroundStyle(.secondary)
+                }
+                if changed {
+                    HStack(spacing: 8) {
+                        Button("save") {
+                            model.renameList(name: clean)
+                            renameName = clean
+                        }
+                        .buttonStyle(OutlineButtonStyle(enabled: listName(clean) != nil && !(shared && model.busy)))
+                        .disabled(listName(clean) == nil || (shared && model.busy))
+                        Button("cancel") {
+                            renameName = active.name
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                    }
+                }
+            } else {
+                Text("only the owner can rename this list.").font(.footnote).foregroundStyle(.secondary)
+            }
+
+            if shared {
+                if model.members.isEmpty {
+                    Text(model.offline ? "members show when you're online." : "loading members…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.members) { member in
+                    let you = member.id == model.uid
+                    let label = member.name.isEmpty ? String(member.id.prefix(8)) : member.name
+                    Divider().overlay(Color.primary.opacity(0.12))
+                    HStack(spacing: 12) {
+                        Text(String(label.prefix(1)).uppercased())
+                            .frame(width: 32, height: 32)
+                            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(label).lineLimit(1)
+                            Text([you ? "you" : nil, member.id == active.ownerId ? "owner" : nil,
+                                  (!you && model.present.contains(member.id)) ? "here now" : nil]
+                                .compactMap { $0 }.joined(separator: ", "))
+                                .font(.footnote)
+                                .foregroundStyle(model.activeListId != nil && model.present.contains(member.id) && !you ? Color.notice : Color.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Spacer()
+                        if ownsActive && !you {
+                            Button("remove") {
+                                removing = member.id
+                                confirm = "remove"
+                            }
+                            .tapTarget()
+                            .disabled(model.busy)
+                            .accessibilityLabel("remove \(label)")
+                        }
+                    }
+                    .frame(minHeight: 52)
+                }
+
+                copyPersonal
+                Button(ownsActive ? "> delete list" : "> leave list") {
+                    confirm = ownsActive ? "delete" : "leave"
                 }
                 .tapTarget()
-                .disabled(preview.listItems + preview.homeItems + preview.purchases == 0 || model.busy)
-                Button("cancel") { importPreview = nil }.tapTarget()
+                .foregroundStyle(.secondary)
+                .disabled(model.busy)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var copyPersonal: some View {
+        if let found = preview {
+            let total = found.listItems + found.homeItems + found.purchases
+            Text(total == 0 ? "nothing new to copy."
+                 : "members will see \(found.listItems) list items, \(found.homeItems) home items and \(found.purchases) purchases." +
+                    (found.overlaps > 0 ? " \(found.overlaps) already here are skipped." : ""))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if total > 0 {
+                    Button("copy") {
+                        model.importPersonal(found)
+                        preview = nil
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                }
+                Button("cancel") { preview = nil }.tapTarget()
             }
         } else {
-            Button(previewBusy ? "reading personal data…" : "> preview personal data import") {
+            Button(previewBusy ? "checking…" : "> copy personal items") {
                 previewBusy = true
-                importPreview = model.personalImportPreview()
+                preview = model.personalImportPreview()
                 previewBusy = false
             }
             .tapTarget()
@@ -346,93 +431,31 @@ struct ListsView: View {
         }
     }
 
-    private var invitationSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("invitation").font(.footnote).foregroundStyle(.secondary)
-            TextField("invite link or code", text: $inviteText)
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .terminalField()
-                .disabled(model.busy)
-                .accessibilityLabel("Invite link or code")
-            if !inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && inviteToken == nil {
-                Text("invite link or code is not valid.").font(.footnote).foregroundStyle(.secondary)
-            }
-            if model.uid == nil && inviteToken != nil {
-                Text("sign in before joining · this invite stays here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if let token = inviteToken {
-                Button("> review invite") {
-                    confirmArgument = token
-                    confirmAction = "join"
-                }
-                .tapTarget()
-                .disabled(model.uid == nil || model.busy)
-            }
-            if !model.invite.isEmpty {
-                Button("dismiss invite") {
-                    model.dismissInvite()
-                    inviteText = ""
-                }
-                .tapTarget()
-                .disabled(model.busy)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var footerMessages: some View {
-        if model.offline {
-            Text("offline · changes will retry when connected").font(.footnote).foregroundStyle(.secondary)
-        }
-        if model.busy {
-            Text("working…").font(.footnote).foregroundStyle(.secondary)
-        }
-        if !model.message.isEmpty {
-            Text(model.message).font(.footnote)
-            if canRetry {
-                Button("retry", action: model.retryFailed).tapTarget().disabled(model.busy)
-            }
-        }
-    }
-
-    private var confirmRole: ButtonRole? {
-        confirmAction == "join" ? nil : .destructive
-    }
-
     private var confirmTitle: String {
-        switch confirmAction {
-        case "join": return "join list?"
-        case "remove": return "remove member?"
+        switch confirm {
+        case "delete": return "delete list?"
         case "leave": return "leave list?"
-        case "drop_list": return "delete list?"
-        case "delete": return "delete account?"
+        case "link": return "turn off link?"
+        case "remove":
+            let member = model.members.first(where: { $0.id == removing })
+            let label = (member?.name.isEmpty == false ? member?.name : nil) ?? "member"
+            return "remove \(label)?"
         default: return ""
         }
     }
 
     private var confirmBody: String {
-        switch confirmAction {
-        case "join":
-            return "The list shares its list, home items and purchase history with its members. Your personal data stays here until you separately preview and confirm a copy."
-        case "remove":
-            return "This member will lose access to this list. Shared data remains for the other members."
-        case "leave":
-            return "You will lose access to this list's shared list and home items. Your personal data stays on this phone."
-        case "drop_list":
-            if model.isOwner && model.members.contains(where: { $0.id != model.uid }) {
-                return "As owner, remove other members first. Deleting removes this shared list. Your personal data stays on this phone."
-            }
-            return "Deleting removes this shared list. Your personal data stays on this phone."
+        switch confirm {
         case "delete":
-            return "This permanently deletes your account. If you own a shared list, its shared data may also be deleted. Your personal data on this phone stays here."
+            return "every member loses this list, its home items and history. this can't be undone."
+        case "leave":
+            return "you lose access to its items, home and history. you need a new invite to come back."
+        case "link":
+            return "this link stops working for good. members stay, and you can make a new link."
+        case "remove":
+            return "they lose access to this list. its items stay."
         default:
             return ""
         }
     }
 }
-
