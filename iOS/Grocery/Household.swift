@@ -58,15 +58,15 @@ extension Grocery {
     }
 
     func realtimeURL() -> URL? {
-        guard account.configured, let base = account.base else { return nil }
-        var components = URLComponents(string: base)
-        components?.scheme = components?.scheme == "https" ? "wss" : "ws"
-        components?.path = (components?.path ?? "") + "/realtime/v1/websocket"
-        components?.queryItems = [
+        guard account.configured, let base = account.base,
+              var components = URLComponents(string: base) else { return nil }
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        components.path = components.path + "/realtime/v1/websocket"
+        components.queryItems = [
             URLQueryItem(name: "apikey", value: account.publishableKey),
             URLQueryItem(name: "vsn", value: "1.0.0")
         ]
-        return components?.url
+        return components.url
     }
 
     func ensureLive() {
