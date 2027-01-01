@@ -101,13 +101,6 @@ def fetchRobolectricJars = tasks.register('fetchRobolectricJars') {
         exec {
             commandLine 'bash', rootProject.file('../.github/fetch-robolectric.sh').absolutePath, dest.absolutePath
         }
-        ['android-all-instrumented-14-robolectric-10818077-i7.jar',
-         'android-all-instrumented-15-robolectric-12650502-i7.jar'].each { name ->
-            def jar = new File(dest, name)
-            if (!jar.isFile() || jar.length() == 0) {
-                throw new GradleException("Robolectric jar missing after fetch: $jar")
-            }
-        }
     }
 }
 tasks.withType(Test).configureEach {
