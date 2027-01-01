@@ -1,6 +1,6 @@
 # Ownership
 
-Six roles. The owner writes the code in their area and answers for it. Everyone else asks.
+Seven roles. The owner writes the code in their area and answers for it. Everyone else asks.
 
 | Role | Who | Owns the outcome |
 |---|---|---|
@@ -11,6 +11,7 @@ Six roles. The owner writes the code in their area and answers for it. Everyone 
 | **A4 Quality, then iOS** | Agent 4 | Independent proof that it works, old apps included. Later the iPhone app |
 | **A5 Review** | Agent 5 | First review and a full test run of every pull request it did not write |
 | **A6 Builds and screens** | Agent 6 | Test apps, and screen checks against UX.md and approved drawings |
+| **A7 Features** | Devin | One planned feature at a time, in new files, from an accepted RFC. Now: planning a meal (RFC 006) |
 
 ## By path
 Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
@@ -18,6 +19,7 @@ Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
 | Path | Owner | Reviewer |
 |---|---|---|
 | `GroceryScreen.kt`, `GroceryActivity.kt`, `ListUi.kt`, `*Screen.kt`, `Onboarding.kt`, `Motion.kt`, `Restock.kt`, `Rooms.kt` | A2 | A4 |
+| `Plan.kt`, `PlanDraft.kt`, `PlanScreen.kt` | A7 | A5, and A1 for the contract |
 | `Chat*.kt` (chat reading, chat lists, claiming) | A2 | A1 when saved rows change, otherwise A4 |
 | `Reminders.kt`, `Nearby.kt`, `StoreFinder.kt`, `Voice.kt`, `RelayStores.kt` | A2 | A3 |
 | `HouseLog.kt`, `Household.kt`, `HouseApi.kt`, `Memory.kt`, `GroceryData.kt`, `Inventory.kt`, `ListContract.kt` | **A1** | A4 |
@@ -58,6 +60,8 @@ Merge · deploy · live SQL · publish · new company or data · policy text · 
 
 ## What GitHub can enforce today
 Every agent works through one GitHub account, `sormazi`. GitHub does not let an account approve its own pull request, so a required approval would block every merge, and `CODEOWNERS` cannot tell the agents apart.
+
+Devin is the exception: it has a GitHub identity of its own, so rules on `main` can stop it from merging.
 
 Until each agent has its own GitHub identity, the rule is kept this way:
 1. Branch protection requires the CI checks and resolved conversations, not an approval.
