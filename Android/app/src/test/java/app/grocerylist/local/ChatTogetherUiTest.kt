@@ -96,7 +96,7 @@ class ChatTogetherUiTest {
     private val chatLines get() = Memory(Fixture.context, shared).use { it.writableDatabase.conversation("u1") }
     private val box get() = screen.onNode(hasSetTextAction())
     private fun menu(text: String) {
-        screen.onNodeWithContentDescription(text, substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        screen.onNode(hasContentDescription(text, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)).performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
     }
     private fun rotate() {
@@ -111,8 +111,8 @@ class ChatTogetherUiTest {
         menu("maya: classic you")
         rotate()
         // The menu may close on rotation; reopen it if it did.
-        if (screen.onAllNodesWithText("> reply").fetchSemanticsNodes().isEmpty()) menu("maya: classic you")
-        screen.onNodeWithText("> reply").performClick(); settle()
+        if (screen.onAllNodesWithText("reply").fetchSemanticsNodes().isEmpty()) menu("maya: classic you")
+        screen.onNodeWithText("reply").performClick(); settle()
         box.performTextInput("yes indeed"); settle()
         rotate()
         screen.onNodeWithContentDescription("send").performClick()
@@ -121,7 +121,7 @@ class ChatTogetherUiTest {
         assertEquals(msg("classic you").id, msg("yes indeed").re)
 
         menu("you: yes indeed")
-        screen.onNodeWithText("> edit").performClick(); settle()
+        screen.onNodeWithText("edit").performClick(); settle()
         box.performTextClearance(); box.performTextInput("yes, indeed"); settle()
         rotate()
         screen.onNodeWithContentDescription("save edit").performClick()
@@ -134,10 +134,10 @@ class ChatTogetherUiTest {
         screen.onNodeWithContentDescription("react with 👍").performClick(); settle()
         rotate()
         assertEquals(mapOf("u1" to "👍"), msg("whatever you'd like").reactions)
-        screen.onNodeWithContentDescription("👍 1, your reaction, tap to remove").assertExists()
+        screen.onNodeWithContentDescription("👍, your reaction, tap to remove").assertExists()
 
         menu("you: yes, indeed")
-        screen.onNodeWithText("> delete").performClick()
+        screen.onNodeWithText("delete").performClick()
         until { !app.inventoryBusy }
         screen.waitForIdle()
         controller!!.recreate()
@@ -160,7 +160,7 @@ class ChatTogetherUiTest {
     @Test fun speakingOnThePaperKeepsAHalfWrittenReply() {
         made()
         menu("maya: classic you")
-        screen.onNodeWithText("> reply").performClick(); settle()
+        screen.onNodeWithText("reply").performClick(); settle()
         box.performTextInput("half written"); settle()
         folded.performClick(); settle()
         act { heard(Inference(listOf("milk", "eggs"), emptyList())) }; settle()
@@ -184,7 +184,7 @@ class ChatTogetherUiTest {
         made()
         box.performTextInput("original draft"); settle()
         menu("you: chicken is needed")
-        screen.onNodeWithText("> edit").performClick(); settle()
+        screen.onNodeWithText("edit").performClick(); settle()
         box.performTextClearance(); box.performTextInput("changed chicken"); settle()
         rotate()
         act { talk.delete(msg("chicken is needed")) }; settle()

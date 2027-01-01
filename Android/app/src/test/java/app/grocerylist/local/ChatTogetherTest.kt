@@ -163,7 +163,7 @@ class ChatTogetherTest {
         assertEquals(0, sent("delete").size)
         talk.undoDelete(); idle()
         assertNull(talk.deleted)
-        assertEquals(1, words().count { it == "Keep? delete?" })
+        assertEquals(app.status, 1, words().count { it == "Keep? delete?" })
         pass(60)
         app.household.sync(); idle()
         assertEquals(0, sent("delete").size)

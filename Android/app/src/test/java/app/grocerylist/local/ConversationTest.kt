@@ -260,14 +260,14 @@ class ConversationTest {
 
     @Test fun aMessageThatIsOnlyTalkOffersNothing() {
         start("u2" to "movie at 8?", "u1" to "who's in?", "u2" to "leaving in 10 mins, see you soon!", "u2" to "only if there's chips")
-        val window = { text: String -> screen.onNodeWithContentDescription("maya: $text", substring = true).performSemanticsAction(SemanticsActions.OnClick); settle() }
+        val window = { text: String -> screen.onNode(hasContentDescription("maya: $text", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)).performSemanticsAction(SemanticsActions.OnClick); settle() }
         window("leaving in 10 mins, see you soon!")
-        screen.onNodeWithText("> reply").assertIsDisplayed()
+        screen.onNodeWithText("reply").assertIsDisplayed()
         screen.onNodeWithText("put on the list", substring = true).assertDoesNotExist()
-        screen.onNodeWithText("close").performClick()
+        screen.onNode(isDialog()).performTouchInput { click(androidx.compose.ui.geometry.Offset(5f, height - 5f)) }
         settle()
         window("only if there's chips")
-        screen.onNodeWithText("> put on the list: chips").assertIsDisplayed()
+        screen.onNodeWithText("put on the list: chips").assertIsDisplayed()
     }
 
     @Test fun theOpenPaperStaysOpenWhenThePhoneTurns() {
