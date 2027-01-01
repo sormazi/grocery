@@ -43,7 +43,6 @@ Changing one takes an accepted RFC in `docs/rfcs/` first. Why each exists: `docs
 - All movement comes from `Motion.kt`. No debugging tools on screens people see.
 - Never say or imply that lists are encrypted. "Encrypted" is only for a backup with a recovery phrase.
 - No item, list or member name and no location in logs, crash reports, analytics, test output or commits.
-
 - The app is called **Wingding**, lowercase `wingding` inside the app's own sentences. `grocery` stays in everything a person doesn't read: package and bundle id, links, Keystore aliases, saved settings, file formats, database, Workers, build settings, classes and files. Renaming one of those loses data, breaks links or stops updates. "grocery" is still fine as an ordinary word.
 
 ## Commands
