@@ -39,7 +39,7 @@ internal class ChatList(
 
     fun with(changes: List<Change>) = ChatList(made + changes.associate { it.item.id to it.from }, bought, said, settled,
         taken + changes.flatMap { new -> new.from.map { it to productKey(new.item.name) } },
-        keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched, sent)
+        keys + changes.associate { it.item.id to productKey(it.item.name) }, taps, fetched, sent, restored)
 
     /** The product an item on the shopping list is, also after it was bought. */
     fun productOf(id: String): String? = keys[id]
@@ -120,7 +120,7 @@ internal class ChatList(
 
     /** The list as it is right after a tap, before that is saved. */
     fun tapped(item: Item, on: Boolean) = ChatList(made, bought, said, settled, taken, keys,
-        taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched, sent)
+        taps + ((keys[item.id] ?: productKey(item.name)) to Tap(null, on, said.size)), fetched, sent, restored)
 
     /** What the chat agreed on that is not on the shopping list yet. */
     fun picks(items: List<Item>, me: String?): List<ChatPick> {
