@@ -63,7 +63,7 @@ function privacy(who, email, date) {
 <p>If you leave a shared list or it is deleted, copies of it stay in older backups, yours and other members’, until newer copies replace them or the person deletes them.</p>
 <h2>Notifications</h2>
 <p>Store reminders are created on your phone. If you allow notifications and use a shared list, we also notify you when another member changes it. For this we store an address for your phone, provided by Google’s Firebase Cloud Messaging, with your account.</p>
-<p>Each notification passes through Google. It contains the list name, the item names and the part of the other member’s email address before the @. You can turn these notifications off for each list or in Android settings. Signing out tells our server to stop sending them to that phone.</p>
+<p>Each notification passes through Google. It contains the list name, the item names or the message, and the part of the other member’s email address before the @. You can turn these notifications off for each list or in Android settings. Signing out tells our server to stop sending them to that phone.</p>
 <h2>Voice</h2>
 <p>The app records only while you use the mic button. The recording goes to our server on Cloudflare, which passes it to Google’s Gemini service to pick out the items. Our server does not save the recording or the items. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse, and it logs technical details such as usage and errors.</p>
 <p>Google may use the recording to improve its products, and its human reviewers may process it. Please do not say anything personal or sensitive when you use the mic button.</p>
