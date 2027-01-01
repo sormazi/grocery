@@ -1,8 +1,9 @@
 # G-222: iPhone sign in, join, shared lists and claims
 
-Report for A1 (review comment 8271016801 on #104) and Agent 5. Branch
-`a4/G-222-ios-lists` on top of `a4/G-221-ios-base` (`b7a6bbf`). Draft pull
-request #112. Not for merge. No file under `Android/` was changed. The only
+Report for A1 (review comment 8271016801 on #104 and comment 8276996522 on
+#112) and Agent 5. Branch `a4/G-222-ios-lists` at `7fb221c` on top of
+`a4/G-221-ios-base` (`b7a6bbf`). Draft pull request #112. Not for merge. No
+file under `Android/` was changed. The only
 `supabase/` change is `supabase/tests/journals.json`, brought from `main`
 (33 cases, 10 with `claims`) so the replay compares claims.
 
@@ -121,7 +122,9 @@ From the Android screens on `main` (order and words copied):
   `.github/workflows/ios.yml`): the replay now counts claims as compared
   (not skipped) and adds a self-check for member filtering and authors.
   `ios.yml` adds an error annotation with the failing build or replay lines
-  so failures are readable in the check-run.
+  so failures are readable in the check-run. It also builds Release for the
+  Simulator without signing and fails if `NSAllowsLocalNetworking` is in the
+  built app's `Info.plist`.
 - **Pictures** (`.github/ios-pictures/shoot.sh`,
   `.github/workflows/ios-pictures.yml`, `.github/ios-fake/server.py`): a
   fake local server serves `/auth/v1/otp`, `/auth/v1/verify`,
@@ -148,16 +151,19 @@ From the Android screens on `main` (order and words copied):
   environment hooks (`GROCERY_UI_TEST`, `GROCERY_TEST_RESET`) are inside
   `#if DEBUG`. The owner-control tests on `ef582ce` cover remove a member,
   turn off the invite link (take back the invitation), delete a list and copy
-  personal items, each with its cancel path. `NSAllowsLocalNetworking` is now only in Debug builds:
-  `Info.plist` keeps it under `#if DEBUG` with plist preprocessing on the
-  Debug configuration only. Joining from the lists sheet now waits for
-  the sheet to close before showing the invite.
+  personal items, each with its cancel path. `NSAllowsLocalNetworking` is
+  only in Debug builds: `Info.plist` keeps it under `#if DEBUG`; plist
+  preprocessing is on for Debug (with `DEBUG=1`) and Release (without
+  `DEBUG`), so Release drops the block. The `ios` job builds Release for the
+  Simulator without signing and fails if the built app's `Info.plist` has
+  `NSAllowsLocalNetworking`. Joining from the lists sheet now waits for the
+  sheet to close before showing the invite.
 - **Journals**: `supabase/tests/journals.json` is the 33-case version from
   `main` / `a3/RFC-003-guest-server` (10 claims cases).
 
 ## 3. Checks and results
 
-- **Replay**: on the `ios` job of the final commit, and locally with
+- **Replay**: on the `ios` job of `7fb221c`, and locally with
   Swift 6.0.3 on Linux (`Models.swift`, `Replay.swift`,
   `.github/ios-replay/main.swift`): **33 of 33** cases pass, `claims
   compared: 12 in 10 cases`, unknown actions skipped `react` 8,
@@ -171,11 +177,13 @@ From the Android screens on `main` (order and words copied):
   `ListReplay.replay` takes `pendingActor` for pending entries saved without
   one; `Grocery.rebuildActive` passes the signed-in `uid`. Self-check:
   `pending claim = me, without actor = 0, after pending unclaim = 0`.
-- **Build**: GitHub `ios` job builds the Simulator app without signing and
-  runs the replay; it passed on `6406b88` and earlier commits.
-  `InviteView.swift` and all changed screens compile there.
-- **UI tests (Simulator, fake server)**: the `ui` job passed on `ef582ce`:
-  all 11 tests passed (`** TEST SUCCEEDED **` in the kept output). The 7
+- **Build**: GitHub `ios` job builds Debug and Release for the Simulator
+  without signing, checks the Release `Info.plist`, and runs the replay; it
+  passed on `7fb221c`. `InviteView.swift` and all changed screens compile
+  there.
+- **UI tests (Simulator, fake server)**: the `ui` job passed on `7fb221c`
+  (and on `ef582ce`): all 11 tests passed (`** TEST SUCCEEDED **` in the
+  kept output). The 7
   earlier tests still pass: `testSignInWithCode`, `testJoinFromPastedLink`,
   `testAddCheckDoneAndUndo` (add, undo add, check off, done shopping,
   undo purchase shows the purchased fold again and `0 open`),
@@ -193,14 +201,20 @@ From the Android screens on `main` (order and words copied):
   `testCopyPersonalItemsWithCancel` (adds tea on the personal list; cancel
   sends no op; copy sends one `import` op and shows `Edit tea` on the shared
   list).
-- **GitHub checks on `ef582ce`**: `ios`, `ui`, `pictures`, `android`,
-  `server`, `contracts` and `secrets` all **passed**; `Supabase Preview`
-  skipped.
-- **Debug-only local networking**: `cpp -P -DDEBUG=1 iOS/Grocery/Info.plist`
+- **GitHub checks on `7fb221c`**: `ios`, `ui`, `pictures`, `server`,
+  `contracts` and `secrets` **passed**; `Supabase Preview` skipped.
+  `android` failed in "Test and build" because Robolectric could not fetch
+  `org.robolectric:android-all-instrumented:14-robolectric-10818077-i7`
+  from Maven; all 15 `TourTest` cases failed with that fetch error in the
+  `android-test-report` artifact. No Android file changed, and the same
+  Android tree passed `android` on `a4/G-223-ios-live` at `43273c7`.
+- **Local networking only in Debug**: `cpp -P -DDEBUG=1 iOS/Grocery/Info.plist`
   contains `NSAllowsLocalNetworking` once; `cpp -P iOS/Grocery/Info.plist`
-  has none. `INFOPLIST_PREPROCESS = YES` with `DEBUG=1` is only on the
-  Debug configuration.
-- **Pictures**: taken by `ios-pictures` on the final commit with the fake
+  has none, and both outputs parse as plists. `INFOPLIST_PREPROCESS = YES`
+  is on both Debug (with `DEBUG=1`) and Release (no definitions). The
+  Release build step in the `ios` check passed on `7fb221c` and found no
+  `NSAllowsLocalNetworking` in the built app's `Info.plist`.
+- **Pictures**: taken by `ios-pictures` on `7fb221c` with the fake
   server. All 16 were looked at: sign in (reason line, email field, `send
   code`, `done`), empty personal list (header kind line, guidance, add box,
   `how to use`), shared list with claims (header, `[ ] coffee` with `M`
@@ -229,7 +243,9 @@ Decisions and adaptations:
 ## 4. What was not checked
 
 - **Not on a Mac, a signed build or an iPhone.** Only GitHub's Simulator
-  build without signing and the fake-server pictures.
+  builds (Debug and Release) without signing and the fake-server pictures.
+  The Release app was built and its `Info.plist` checked, but it was not
+  run.
 - **UI tests are automated, on a Simulator, against the fake server.** They
   cover sign in with a code, join from a pasted link, add and undo add,
   check off, done shopping, undo purchase, claim and release, rename, leave,
