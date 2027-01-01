@@ -67,10 +67,10 @@ internal enum class Lesson(val title: String, val body: String, val demo: String
     Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
     // The offer only appears once a chat has a few things in it, so this points at the list it will be about.
     Chat("chat lists", if (BuildConfig.CONVERSATION) "agreed things land on a paper. tap a word to add it, hold to reply."
-        else "talk in a shared list. grocery finds what to buy and who's getting it.", "wine · Ma", null),
+        else "talk in a shared list. wingding finds what to buy and who's getting it.", "wine · Ma", null),
     Home("home", "what you bought is kept here.", "milk · have", "home"),
     // The card only appears once something runs low, so this points at the list it will be on.
-    Restock("restock", "once grocery knows your rhythm, it says what's running low.", "milk · every 7 days", null),
+    Restock("restock", "once wingding knows your rhythm, it says what's running low.", "milk · every 7 days", null),
     Stores("stores", "save a store to get your list when you arrive.", null, "stores"),
     Settings("settings", "sign in, back up, or see this again.", null, "settings");
 
@@ -110,7 +110,7 @@ internal enum class Permission(val title: String, val why: String) {
 
 /** Google Play asks for this, in these terms, before background location is requested. */
 internal fun backgroundLocationExplanation(nearbyStores: Boolean = Nearby.available): String =
-    "Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once" +
+    "Wingding collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once" +
         if (nearbyStores) " and, if you turn on nearby stores, when a store near you may sell something on your lists." else "."
 
 /** Shown once, before the list. Android's own prompts follow the button, and any answer to them leads on. */

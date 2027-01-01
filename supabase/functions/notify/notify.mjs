@@ -210,7 +210,7 @@ export async function handle(request, env, send = fetch) {
     if (!what || !work.devices.length) return new Response(null, { status: 204 })
     const token = await googleToken(account, send)
     const text = clipUtf16(what, 400)
-    const title = typeof work.list === 'string' && work.list.trim() ? work.list : 'Grocery'
+    const title = typeof work.list === 'string' && work.list.trim() ? work.list : 'Wingding'
     const expiration = String(Math.floor(Date.now() / 1000) + 6 * 60 * 60)
     const android = { priority:'HIGH', ttl:'21600s' }
     const headers = { 'apns-push-type':'alert', 'apns-priority':'10', 'apns-expiration':expiration }

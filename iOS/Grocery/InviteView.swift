@@ -261,7 +261,7 @@ struct InviteView: View {
                     if model.inviteState == .offline {
                         statusNote("can't load the invite. check your connection.")
                     }
-                    Text("members and grocery's operators can see its items, home and history. members can't see your personal list.")
+                    Text("members and wingding's operators can see its items, home and history. members can't see your personal list.")
                         .foregroundStyle(.secondary)
                     if model.uid != nil && !model.busy && !model.message.isEmpty && model.message != Grocery.signInToJoin {
                         statusNote(friendlyMessage(model.message))

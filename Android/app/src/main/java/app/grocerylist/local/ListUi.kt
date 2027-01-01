@@ -557,7 +557,7 @@ private fun People(household: Household) = FlowRow(
     }
 }
 
-internal const val SERVER_READS = "members and grocery's operators can see its items, home and history."
+internal const val SERVER_READS = "members and wingding's operators can see its items, home and history."
 
 private fun listKind(list: ListSummary) = when {
     !list.shared -> if (list.temporary) "only you · temporary" else "only you"
