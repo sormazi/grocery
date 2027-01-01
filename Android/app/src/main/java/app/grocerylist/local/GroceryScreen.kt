@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -237,15 +238,19 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (expanded) listState.reveal(PURCHASED)
     }
     val focus = LocalFocusManager.current
+    val feelView = LocalView.current
     fun check(item: Item) {
         // Shopping now, not writing the list. Without the keyboard there is room for the button that ends the trip.
         focus.clearFocus()
-        if (!item.done && motionOn) {
-            settling += item.id
-            if (checked.isEmpty()) expect(listOf(PURCHASED), 0)
-            scope.launch {
-                delay(COMING.toLong())
-                settling -= item.id
+        if (!item.done) {
+            Feel.checkOff(context, feelView)
+            if (motionOn) {
+                settling += item.id
+                if (checked.isEmpty()) expect(listOf(PURCHASED), 0)
+                scope.launch {
+                    delay(COMING.toLong())
+                    settling -= item.id
+                }
             }
         }
         app.toggle(item)
@@ -377,6 +382,25 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (editingMessageId != null) finishEdit()
         }
     }
+    val receiveGate = remember { ReceiveFeelGate() }
+    LaunchedEffect(currentList.id, conversing) {
+        receiveGate.prime(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
+    }
+    val receiveLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(receiveLifecycle, currentList.id, conversing) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                receiveGate.prime(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
+            }
+        }
+        receiveLifecycle.lifecycle.addObserver(observer)
+        onDispose { receiveLifecycle.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(app.talk.messages, conversing, currentList.id, household.uid) {
+        if (conversing && receiveGate.shouldPlay(currentList.id, app.talk.messages, household.uid)) {
+            Feel.receive(context, feelView)
+        }
+    }
     val add = {
         if (conversing) {
             val editing = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
@@ -385,6 +409,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             } else {
                 val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                 if (app.talk.send(draft, reply)) {
+                    Feel.send(context, feelView)
                     household.setTyping(false)
                     draft = ""
                     replyToId = null
@@ -1192,6 +1217,8 @@ private fun Home(
                                 Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
                             }
                             if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
+                            val settingsContext = LocalContext.current
+                            Toggle("sounds", Feel.soundsEnabled) { Feel.setSounds(settingsContext, !Feel.soundsEnabled) }
                             TextButton(onClick = onReplayTour) { Text("> how to use") }
                             PolicyLink()
                             EraseHistory(app)
