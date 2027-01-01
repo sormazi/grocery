@@ -420,4 +420,18 @@ class TalkTest {
         open()
         assertFalse("ordinary grocery list must stay a list", app.chat.isConversation(app.items))
     }
+
+    @Test fun deleteSurvivesRotationAndUndoRestoresWithoutSendingDelete() {
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        controller!!.recreate(); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        talk.undoDelete(); idle()
+        assertNull(talk.deleted)
+        assertEquals(listOf("Oops"), words())
+        pass(60)
+        assertTrue("no delete should have been sent", sent("delete").isEmpty())
+    }
 }
