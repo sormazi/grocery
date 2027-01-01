@@ -132,6 +132,18 @@ From the Android screens on `main` (order and words copied):
   environment values; the join picture passes a `grocerylist://join/...`
   link through the same `receiveInvite` path, because `simctl openurl` left
   the system "Open in Grocery?" prompt over later pictures.
+- **UI tests and debug network rule** (`iOS/GroceryUITests/`,
+  `.github/ios-ui/run.sh`, `.github/ios-fake/server.py`,
+  `.github/workflows/ios.yml`): a new `ui` job boots an iPhone Simulator,
+  runs the Debug app against the stateful fake server and taps: sign in
+  with a code, join from a pasted link, add, undo add, check off, done
+  shopping, undo purchase, claim and release, rename, leave, and an
+  offline change that goes out once after the server returns. Test-only
+  environment hooks (`GROCERY_UI_TEST`, `GROCERY_TEST_RESET`) are inside
+  `#if DEBUG`. `NSAllowsLocalNetworking` is now only in Debug builds:
+  `Info.plist` keeps it under `#if DEBUG` with plist preprocessing on the
+  Debug configuration only. Joining from the lists sheet now waits for
+  the sheet to close before showing the invite.
 - **Journals**: `supabase/tests/journals.json` is the 33-case version from
   `main` / `a3/RFC-003-guest-server` (10 claims cases).
 
@@ -152,8 +164,21 @@ From the Android screens on `main` (order and words copied):
   one; `Grocery.rebuildActive` passes the signed-in `uid`. Self-check:
   `pending claim = me, without actor = 0, after pending unclaim = 0`.
 - **Build**: GitHub `ios` job builds the Simulator app without signing and
-  runs the replay; it passed on `97b8eac` and on `7d5c63e` and earlier
-  commits. `InviteView.swift` and all changed screens compile there.
+  runs the replay; it passed on `6406b88` and earlier commits.
+  `InviteView.swift` and all changed screens compile there.
+- **UI tests (Simulator, fake server)**: the `ui` job passed on `6406b88`:
+  all 7 tests passed (`** TEST SUCCEEDED **` in the kept output):
+  `testSignInWithCode`, `testJoinFromPastedLink`,
+  `testAddCheckDoneAndUndo` (add, undo add, check off, done shopping,
+  undo purchase shows the purchased fold again and `0 open`),
+  `testClaimAndRelease` (`i'll get this`, then `i can't get this`),
+  `testRenameList`, `testLeaveList` (as non-owner), and
+  `testOfflineChangeGoesOutOnce` (server down, add bread, offline line,
+  server up, offline line clears and exactly one add op arrives).
+- **Debug-only local networking**: `cpp -P -DDEBUG=1 iOS/Grocery/Info.plist`
+  contains `NSAllowsLocalNetworking` once; `cpp -P iOS/Grocery/Info.plist`
+  has none. `INFOPLIST_PREPROCESS = YES` with `DEBUG=1` is only on the
+  Debug configuration.
 - **Pictures**: taken by `ios-pictures` on the final commit with the fake
   server. All 16 were looked at: sign in (reason line, email field, `send
   code`, `done`), empty personal list (header kind line, guidance, add box,
@@ -184,11 +209,13 @@ Decisions and adaptations:
 
 - **Not on a Mac, a signed build or an iPhone.** Only GitHub's Simulator
   build without signing and the fake-server pictures.
-- **Taps not exercised.** The pictures show initial screens only. Sign-in
-  submit/verify against the fake server, joining, claim tap, add, check off,
-  done shopping, undo, rename, leave/delete, remove member, copy personal
-  items, and the offline/retry path were **not** run by hand or by UI tests.
-  The replay covers the data rules, not the buttons.
+- **UI tests are automated, on a Simulator, against the fake server.** They
+  cover sign in with a code, join from a pasted link, add and undo add,
+  check off, done shopping, undo purchase, claim and release, rename, leave,
+  and the offline change. No one tapped them by hand, on a device, or
+  against the real server. Remove member, copy personal items, delete list,
+  and removing a pending member were not in the UI test list; the replay
+  and fake-server tests cover their data rules.
 - **No live server, no keys.** Nothing ran against Supabase, the Workers or
   the real email flow. The fake server only proves the request/response
   shapes used by the screens shown.

@@ -65,6 +65,7 @@ class State:
         }
         self.changes = {SHARED: copy.deepcopy(changes)}
         self.revision = {SHARED: max([c["seq"] for c in self.changes[SHARED]], default=0)}
+        self.links = {SHARED: bool(options.get("link", False))}
         self.active = SHARED
         self.ops_received = []
         self.sync_requests = 0
@@ -78,6 +79,8 @@ class State:
         if active is not None:
             out["house"] = active
             out["owner"] = self.lists[active]["owner"]
+            if self.lists[active]["owner"] == MEMBER:
+                out["link"] = self.links.get(active, False)
             out["members"] = [
                 {"id": member, "name": NAMES.get(member, member[:8])}
                 for member in self.members.get(active, [])
@@ -95,6 +98,7 @@ class State:
             self.members[JOIN] = [OTHER]
             self.changes[JOIN] = []
             self.revision[JOIN] = 0
+            self.links[JOIN] = False
         if MEMBER not in self.members[JOIN]:
             self.members[JOIN].append(MEMBER)
         self.active = JOIN
@@ -130,6 +134,7 @@ class State:
             "members": self.members,
             "changes": self.changes,
             "revision": self.revision,
+            "links": self.links,
             "active": self.active,
         }
 
@@ -224,13 +229,20 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.members[CREATED] = [MEMBER]
                 STATE.changes[CREATED] = []
                 STATE.revision[CREATED] = 0
+                STATE.links[CREATED] = False
                 STATE.active = CREATED
                 return self.reply(STATE.directory())
             if command == "invite":
+                if house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
+                    STATE.links[house] = True
                 out = STATE.directory()
                 if out.get("owner") == MEMBER:
                     out["invite"] = JOIN
                 return self.reply(out)
+            if command == "uninvite":
+                if house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
+                    STATE.links[house] = False
+                return self.reply(STATE.directory())
             if command in ("leave", "drop_list", "remove"):
                 if command == "leave" and house in STATE.lists and STATE.lists[house]["owner"] != MEMBER:
                     if house in STATE.members and MEMBER in STATE.members[house]:
@@ -240,11 +252,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif command == "drop_list" and house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
                     STATE.members.pop(house, None)
                     STATE.lists.pop(house, None)
+                    STATE.links.pop(house, None)
                     STATE.active = None
                 elif command == "remove" and house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
                     member = body.get("arg")
                     if member in STATE.members.get(house, []):
                         STATE.members[house].remove(member)
+                        STATE.links[house] = False
                 return self.reply(STATE.directory())
             return self.reply(STATE.directory())
         self.reply({"error": "not found"}, 404)
