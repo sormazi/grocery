@@ -54,6 +54,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
      */
     var missed by mutableStateOf<Pair<Long,Long>?>(null)
         private set
+    /** Highest server revision when this phone first caught up while open. Null means not caught up yet (stay silent). */
+    var liveFrom by mutableStateOf<Long?>(null)
+        private set
     private var opening = false
     private class Turned(val house:String?, val left:Long?, val missed:Pair<Long,Long>?, val opening:Boolean)
     /** Whoever answers has read it. */
@@ -158,6 +161,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     init { if (turned==null) Memory.queue.execute { Outbox.release(app.applicationContext) } }
 
     fun resume() {
+        liveFrom=null
         lastRefresh=0L
         // Coming back from a permission question isn't opening the list again.
         if (!active) {
@@ -192,6 +196,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
 
     /** [turning] when Android only makes the screen again, such as after turning the phone. */
     fun pause(turning:Boolean=false) {
+        liveFrom=null
         if (!turning) setTyping(false)
         turned=if (turning) Turned(house,left,missed,opening) else null
         active = false
@@ -704,6 +709,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                                 apply.onSuccess { (list,more) ->
                                     offline=false
                                     retry=2000
+                                    if (liveFrom==null && !more) liveFrom=response.getLong("revision")
                                     if (list!=null) app.remote(list,revision)
                                     else if (changes.length()>0) app.sent()
                                     if (seen==null || saw>told || awaiting()) lookSoon()
