@@ -129,7 +129,7 @@ Never apply these mechanically.
   turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
 ## Grocery: look
-- Black, white, monospace; pixel font for headings only. Coral is for the
+- Black, white, monospace; Courier Prime Bold for headings only. Coral is for the
   one main action and for what the app noticed.
 - One exception: the paper in a conversation is warm paper with dark ink, rounded and
   creased (`Paper.kt`). Nothing else looks like paper. It has two moves of its own: a nudge

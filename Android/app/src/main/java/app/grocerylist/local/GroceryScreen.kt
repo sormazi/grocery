@@ -57,6 +57,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +65,7 @@ import androidx.compose.ui.unit.sp
 internal val charcoal = Color.Black
 internal val ink = Color.White
 internal val mono = FontFamily.Monospace
-internal val pixel = FontFamily(Font(R.font.press_start))
+internal val titleFont = FontFamily(Font(R.font.courier_prime_bold))
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 private val typography = Typography(
     headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
@@ -854,7 +855,7 @@ internal fun Modifier.pageFrame(): Modifier =
 @Composable
 internal fun PageHeader(title: String, back: () -> Unit) =
     Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
+        Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading))
         TextButton(onClick = back) { Text("back") }
     }
 
@@ -863,7 +864,7 @@ private fun roomKey(room: String) = "room:$room"
 /** A room and what is in it, the same on the list and in home. */
 @Composable
 internal fun RoomHeading(title: String, modifier: Modifier = Modifier, color: Color = ink) =
-    Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = pixel, fontSize = 11.sp)
+    Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
 
 /** Opens and closes what is below it. */
 @Composable

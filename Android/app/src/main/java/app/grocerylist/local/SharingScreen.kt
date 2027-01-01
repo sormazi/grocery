@@ -52,12 +52,12 @@ internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, 
 }
 
 @Composable private fun Title(text: String) =
-    Text(text, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, fontFamily = pixel, fontSize = 12.sp)
+    Text(text, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
 
 @Composable private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
 
 @Composable private fun Part(title: String, text: String) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(title, Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
+    Text(title, Modifier.semantics { heading() }, fontFamily = titleFont, fontSize = 14.sp, lineHeight = 20.sp)
     Note(text)
 }
 

@@ -133,7 +133,7 @@ internal fun ChatPreviewContent(
         modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("to buy", Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
+        Text("to buy", Modifier.semantics { heading() }, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp)
         Column(
             Modifier.weight(1f, fill = false).heightIn(max = maxRowsHeight).verticalScroll(rememberScrollState())
         ) {

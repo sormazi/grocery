@@ -190,7 +190,7 @@ internal fun ListHeader(
         }
         val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
         Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
-            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(list.name, fontFamily = titleFont, fontSize = 24.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedContent(
                 targetState = subtitleText,
                 transitionSpec = { fadeIn(coming()) togetherWith fadeOut(going()) },
@@ -382,7 +382,7 @@ internal fun ListSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("lists", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
+                Text("lists", Modifier.weight(1f).semantics { heading() }, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp)
                 // Beside the title, so nothing moves when it comes and goes.
                 if (household.configured && household.busy) Text("loading…", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
