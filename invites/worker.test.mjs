@@ -209,3 +209,32 @@ test('guest names stay text, never HTML', async () => {
   assert.deepEqual(JSON.parse(text).items[0].by, {name:'leo & "co"'})
   assert.equal(calls[0].body.called, 'leo & "co"')
 })
+test('guest_names is on every list answer only when the flag is on', async () => {
+  const item = '11111111-1111-4111-8111-111111111111'
+  const kinds = [
+    {ask:{known:-1},
+      answer:{name:'home', revision:3, add:true, items:[{id:item, name:'milk', done:false, by:{name:'leo'}}]},
+      off:{name:'home', revision:3, add:true, items:[{id:item, name:'milk', done:false}]}},
+    {ask:{known:3}, answer:{name:'home', revision:3, add:true}, off:{name:'home', revision:3, add:true}},
+    {ask:{item, op, done:true},
+      answer:{name:'home', revision:4, add:true, items:[{id:item, name:'milk', done:true, by:{you:true}}]},
+      off:{name:'home', revision:4, add:true, items:[{id:item, name:'milk', done:true}]}}
+  ]
+  const send = (body, vars) => ask(`/grocery/join/${code}/list`, {method:'POST', body:JSON.stringify(body)}, vars)
+  for (const vars of [env, {...env, GUEST_NAMES:'off'}]) {
+    for (const kind of kinds) {
+      answer = () => Response.json(kind.answer)
+      const body = await (await send(kind.ask, vars)).json()
+      assert.deepEqual(body, kind.off, 'off keeps exactly the old fields')
+      assert.ok(!Object.hasOwn(body, 'guest_names'))
+      for (const i of body.items ?? []) assert.ok(!Object.hasOwn(i, 'by'))
+    }
+  }
+  for (const kind of kinds) {
+    answer = () => Response.json(kind.answer)
+    const body = await (await send(kind.ask, {...env, GUEST_NAMES:'on'})).json()
+    assert.deepEqual(body, {...kind.answer, guest_names:true})
+    assert.equal(body.guest_names, true)
+    for (const [i, itemOut] of (body.items ?? []).entries()) assert.deepEqual(itemOut.by, kind.answer.items[i].by)
+  }
+})

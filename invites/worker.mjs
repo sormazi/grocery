@@ -99,7 +99,10 @@ async function list(request, env, code) {
     const answer = await rpc(env, 'grocery_guest', args, 10000)
     const result = await answer.json()
     if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)
-    return result ? Response.json(result,{headers}) : status(410)
+    if (!result) return status(410)
+    const {items, ...rest} = result
+    return Response.json(names ? {...result, guest_names:true}
+      : items ? {...rest, items:items.map(({by, ...item}) => item)} : result, {headers})
   } catch { return status(502) }
 }
 
