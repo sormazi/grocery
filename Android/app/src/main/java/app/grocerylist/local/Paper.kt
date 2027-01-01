@@ -435,9 +435,13 @@ internal fun FloatingPaper(
         if (fresh.isNotEmpty() && motionOn && !slip) {
             printingIds = fresh.filter { id -> lines.none { it.item.id == id && it.item.done } }.toSet()
             if (printingIds.isNotEmpty()) {
-                printProgress.snapTo(0f)
-                printProgress.animateTo(1f, printingSpec())
-                printingIds = emptySet()
+                try {
+                    printProgress.snapTo(0f)
+                    printProgress.animateTo(1f, printingSpec())
+                } finally {
+                    // Never leave any word half-printed if the effect is cancelled mid-animation.
+                    printingIds = emptySet()
+                }
             }
         }
     }
@@ -472,7 +476,10 @@ internal fun FloatingPaper(
     LaunchedEffect(latestMsgId, fingersDown, motionOn) {
         if (!motionOn) {
             swingAngle.snapTo(3f)
-        } else if (fingersDown == 0 && swingGate.shouldSwing(messages, clock(), touching = false, paperOpen = false, animationsOn = motionOn)) {
+        } else if (fingersDown > 0) {
+            // Messages arriving while a finger is down count as handled, so letting go won't swing.
+            swingGate.markHandled(messages)
+        } else if (swingGate.shouldSwing(messages, clock(), touching = false, paperOpen = false, animationsOn = motionOn)) {
             swingAngle.animateTo(3f, paperSwingSpec())
         }
     }
