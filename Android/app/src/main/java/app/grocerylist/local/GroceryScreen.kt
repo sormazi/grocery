@@ -560,7 +560,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             showInlineUndo = false,
                             modifier = Modifier.graphicsLayer { alpha = listShown }
                         ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
-                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
+                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true }, messages = app.talk.messages)
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(

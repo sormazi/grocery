@@ -1,11 +1,14 @@
 package app.grocerylist.local
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Unit tests for G-306 playful paper helpers (printing, leftToGet, TalkBack announcements). */
+/** Unit tests for G-306 playful paper helpers (printing, leftToGet, TalkBack announcements, swing gate). */
 class PaperTest {
+    private fun msg(id: String, by: String, at: Long) = ChatMessage(id, "hi", true, by, 1L, at)
     private fun line(id: String, name: String, done: Boolean = false) =
         PaperLine(Item(name, done, id), null)
 
@@ -44,5 +47,39 @@ class PaperTest {
         assertNull(
             paperAnnouncement(listOf(line("1", "ice", true), line("2", "popcorn", true)), setOf("1", "2"), setOf("1", "2"))
         )
+    }
+
+    @Test fun swingRequires4MessagesFrom2PeopleIn20sAnd10MinuteCooldown() {
+        val gate = PaperSwingGate()
+        val now = 1_000_000L
+
+        // Only 3 messages -> no swing
+        val three = listOf(msg("1", "u1", now - 5_000), msg("2", "u2", now - 3_000), msg("3", "u1", now - 1_000))
+        assertFalse(gate.shouldSwing(three, now, dragging = false, paperOpen = false, animationsOn = true))
+
+        // 4 messages from 1 person -> no swing
+        val onePerson = (1..4).map { msg("$it", "u1", now - it * 1_000L) }
+        assertFalse(gate.shouldSwing(onePerson, now, dragging = false, paperOpen = false, animationsOn = true))
+
+        // 4 messages from 2 people, one older than 20s -> no swing
+        val tooOld = listOf(msg("1", "u1", now - 25_000), msg("2", "u2", now - 5_000), msg("3", "u1", now - 3_000), msg("4", "u2", now - 1_000))
+        assertFalse(gate.shouldSwing(tooOld, now, dragging = false, paperOpen = false, animationsOn = true))
+
+        // 4 messages from 2 people within 20s, but dragging/open/animationsOff -> no swing
+        val busy = listOf(msg("1", "u1", now - 15_000), msg("2", "u2", now - 10_000), msg("3", "u1", now - 5_000), msg("4", "u2", now - 1_000))
+        assertFalse(gate.shouldSwing(busy, now, dragging = true, paperOpen = false, animationsOn = true))
+        assertFalse(gate.shouldSwing(busy, now, dragging = false, paperOpen = true, animationsOn = true))
+        assertFalse(gate.shouldSwing(busy, now, dragging = false, paperOpen = false, animationsOn = false))
+
+        // Valid -> swings once
+        assertTrue(gate.shouldSwing(busy, now, dragging = false, paperOpen = false, animationsOn = true))
+        // 9m59s later -> blocked by cooldown
+        val almostTen = now + SWING_COOLDOWN_MS - 1_000L
+        val busy2 = listOf(msg("5", "u1", almostTen - 5_000), msg("6", "u2", almostTen - 4_000), msg("7", "u1", almostTen - 2_000), msg("8", "u2", almostTen - 1_000))
+        assertFalse(gate.shouldSwing(busy2, almostTen, dragging = false, paperOpen = false, animationsOn = true))
+        // At 10 minutes -> swings again
+        val ten = now + SWING_COOLDOWN_MS
+        val busy3 = listOf(msg("9", "u1", ten - 5_000), msg("10", "u2", ten - 4_000), msg("11", "u1", ten - 2_000), msg("12", "u2", ten - 1_000))
+        assertTrue(gate.shouldSwing(busy3, ten, dragging = false, paperOpen = false, animationsOn = true))
     }
 }

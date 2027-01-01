@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -320,9 +322,43 @@ private fun GotItAllStamp(scale: Float, modifier: Modifier = Modifier) {
     }
 }
 
+internal const val SWING_WINDOW_MS = 20_000L
+internal const val SWING_COOLDOWN_MS = 600_000L
+internal const val SWING_DURATION_MS = 1_700
+
+/**
+ * Decides when the small floating paper swings:
+ * 4+ messages from 2+ people within 20 s, at most once in 10 minutes, never while dragged or open,
+ * and never with animations off.
+ */
+internal class PaperSwingGate {
+    private var lastSwingAt = Long.MIN_VALUE / 2
+
+    fun shouldSwing(
+        messages: List<ChatMessage>,
+        now: Long,
+        dragging: Boolean,
+        paperOpen: Boolean,
+        animationsOn: Boolean
+    ): Boolean {
+        if (!animationsOn || dragging || paperOpen) return false
+        if (now - lastSwingAt < SWING_COOLDOWN_MS) return false
+        val recent = messages.filter { msg ->
+            val t = msg.shownTime(now) ?: return@filter false
+            now - t in 0L..SWING_WINDOW_MS
+        }
+        val senders = recent.mapNotNull { it.by }.toSet()
+        if (recent.size >= 4 && senders.size >= 2) {
+            lastSwingAt = now
+            return true
+        }
+        return false
+    }
+}
+
 /**
  * The small torn paper on top of the conversation. It can be dragged off a message that it covers.
- * On a small screen or with large text it shows only "N to get" with the torn edge.
+ * On a small screen or with large text it shows only "N to get" with the torn edge (and swing).
  */
 @Composable
 internal fun FloatingPaper(
@@ -330,7 +366,9 @@ internal fun FloatingPaper(
     lines: List<PaperLine>,
     place: PaperPlace,
     onOpen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    messages: List<ChatMessage> = emptyList(),
+    clock: () -> Long = System::currentTimeMillis
 ) = BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -367,6 +405,28 @@ internal fun FloatingPaper(
     val stampScale = remember { Animatable(if (allDone) 1f else 0f) }
     val paperDip = remember { Animatable(0f) }
     var stamped by remember { mutableStateOf(allDone) }
+    // Swing from near top-right: -2, 6.5, 1, 4, 3 degrees in 1.7 s (at most once in 10 minutes).
+    var dragging by remember { mutableStateOf(false) }
+    val swingGate = remember { PaperSwingGate() }
+    val swingAngle = remember { Animatable(3f) }
+    val latestMsgId = messages.lastOrNull()?.id
+    LaunchedEffect(latestMsgId, dragging, motionOn) {
+        if (swingGate.shouldSwing(messages, clock(), dragging = dragging, paperOpen = false, animationsOn = motionOn)) {
+            swingAngle.animateTo(
+                3f,
+                keyframes {
+                    durationMillis = SWING_DURATION_MS
+                    -2f at 300
+                    6.5f at 680
+                    1f at 1050
+                    4f at 1380
+                    3f at SWING_DURATION_MS
+                }
+            )
+        } else if (!motionOn) {
+            swingAngle.snapTo(3f)
+        }
+    }
     LaunchedEffect(allDone, motionOn, slip) {
         if (!allDone) {
             stamped = false
@@ -394,7 +454,11 @@ internal fun FloatingPaper(
             Modifier
                 .onSizeChanged { size = it }
                 .pointerInput(place) {
-                    detectDragGestures(onDragEnd = place::keep, onDragCancel = place::keep) { change, by ->
+                    detectDragGestures(
+                        onDragStart = { dragging = true },
+                        onDragEnd = { dragging = false; place.keep() },
+                        onDragCancel = { dragging = false; place.keep() }
+                    ) { change, by ->
                         change.consume()
                         val to = place.at + Offset(by.x / free.value.x, by.y / free.value.y)
                         place.at = Offset(to.x.coerceIn(0f, 1f), to.y.coerceIn(0f, 1f))
@@ -407,7 +471,10 @@ internal fun FloatingPaper(
                     liveRegion = LiveRegionMode.Polite
                     onClick { onOpen(); true }
                 }
-                .rotate(3f),
+                .graphicsLayer {
+                    rotationZ = if (motionOn) swingAngle.value else 3f
+                    transformOrigin = TransformOrigin(0.88f, 0.06f)
+                },
             torn = true
         ) {
             if (slip) {
