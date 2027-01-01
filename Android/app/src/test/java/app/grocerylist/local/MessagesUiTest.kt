@@ -436,4 +436,115 @@ class MessagesUiTest {
         assertNotNull(wordBounds)
         assertTrue("word menu bounds should be below top message bounds", wordBounds!!.top > openBounds!!.top)
     }
+
+    @Test fun menuShowsDeleteAndQuoteOnFullScreen411dp() {
+        val msg = ChatMessage("m1", "Grab the spicy salsa and chips please", true, "u1", 1L, todayEarly)
+        host {
+            MessageMenu(
+                message = msg,
+                authorName = "you",
+                myReaction = "👍",
+                canEdit = true,
+                canDelete = true,
+                putOnListLabel = "put on the list: salsa",
+                onPutOnList = {},
+                onReact = {}, onReply = {}, onCopy = {}, onEdit = {}, onDelete = {},
+                onDismiss = {},
+                mine = true,
+                anchorBounds = Rect(120f, 1500f, 780f, 1620f),
+                quoted = "maya" to "any snacks?"
+            )
+        }
+        compose.onNodeWithText("maya").assertIsDisplayed()
+        compose.onNodeWithText("any snacks?").assertIsDisplayed()
+        compose.onNodeWithText("reply").assertIsDisplayed()
+        compose.onNodeWithText("delete").assertIsDisplayed()
+    }
+
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", sdk = [34])
+    @Test fun menuDeleteReachableAt320dpWith1_5xAnd2xText() {
+        val msg = ChatMessage(
+            "m1",
+            "Long message about picking up olive oil, tomatoes, basil, garlic, mozzarella, and sourdough bread tonight",
+            true, "u1", 1L, todayEarly
+        )
+        for (scale in listOf(1.5f, 2f)) {
+            host {
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, scale)
+                ) {
+                    MessageMenu(
+                        message = msg,
+                        authorName = "you",
+                        myReaction = null,
+                        canEdit = true,
+                        canDelete = true,
+                        putOnListLabel = "put on the list: olive oil",
+                        onPutOnList = {},
+                        onReact = {}, onReply = {}, onCopy = {}, onEdit = {}, onDelete = {},
+                        onDismiss = {},
+                        mine = true,
+                        anchorBounds = Rect(40f, 950f, 600f, 1180f),
+                        quoted = "maya" to "what should we get for dinner?"
+                    )
+                }
+            }
+            val deleteNode = compose.onNodeWithText("delete")
+            val shown = runCatching { deleteNode.assertIsDisplayed() }.isSuccess
+            if (!shown) deleteNode.performScrollTo().assertIsDisplayed()
+            controller?.pause()?.stop()?.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+            controller = null
+        }
+    }
+
+    @Test fun reactionPillDoesNotOverlapMessageText() {
+        val msg = ChatMessage("r1", "Milk and bread", true, "u2", 1L, todayEarly, reactions = mapOf("u1" to "👍", "u2" to "👍"))
+        host {
+            Conversation(
+                messages = listOf(msg),
+                linked = emptyMap(),
+                me = "u1",
+                by = { Adder("Ma", "maya") },
+                seenId = null, firstUnread = null, unread = 0, deleted = null,
+                state = rememberLazyListState(),
+                onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {},
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> },
+                canEdit = { false }, canDelete = { false },
+                clock = { now }, zone = zone
+            )
+        }
+        val textBounds = compose.onNode(
+            hasAnyAncestor(hasContentDescription("Milk and bread", substring = true)) and
+                hasText("Milk and bread", substring = true),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        val pillEmojiBounds = compose.onNode(
+            hasAnyAncestor(hasContentDescription("👍 2, your reaction, tap to remove")) and
+                hasText("👍"),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "reaction pill should hang below the message text (text bottom=${textBounds.bottom}, pill emoji top=${pillEmojiBounds.top})",
+            pillEmojiBounds.top >= textBounds.bottom - 1f
+        )
+    }
+
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", sdk = [34])
+    @Test fun undoBarWrapsMessageDeletedAt320dp2x() {
+        host {
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, 2f)
+            ) {
+                ConversationUndoBar(MESSAGE_DELETED, {})
+            }
+        }
+        val node = compose.onNodeWithText(MESSAGE_DELETED)
+        node.assertIsDisplayed()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("expected text not to be ellipsized", layouts.isNotEmpty() && !layouts[0].hasVisualOverflow)
+    }
 }
