@@ -37,7 +37,7 @@ MEMBER=10000000-0000-4000-8000-000000000001
 JOIN=30000000-0000-4000-8000-000000001001
 
 shoot() {
-  local state="$1" appearance="$2" size="$3" server="$4"
+  local state="$1" appearance="$2" size="$3" server="$4" picture="${5:-$1}" slice="${6:-}"
   local file="$OUT/${state}-${appearance}-${size}.png"
   xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
   xcrun simctl ui "$UDID" appearance "$appearance"
@@ -49,7 +49,10 @@ shoot() {
   sleep 2
   xcrun simctl uninstall "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
   xcrun simctl install "$UDID" "$APP"
-  local envs=("SIMCTL_CHILD_GROCERY_PICTURE=$state")
+  local envs=("SIMCTL_CHILD_GROCERY_PICTURE=$picture")
+  if [ -n "$slice" ]; then
+    envs+=("SIMCTL_CHILD_GROCERY_CHAT_SLICE=$slice")
+  fi
   if [ "$server" = "server" ]; then
     envs+=("SIMCTL_CHILD_GROCERY_TEST_SERVER=http://127.0.0.1:$PORT")
     if [ "$state" = "list-claims" ]; then
@@ -72,6 +75,9 @@ for appearance in light dark; do
     shoot empty-list "$appearance" "$size" none
     shoot list-claims "$appearance" "$size" server
     shoot join "$appearance" "$size" server
+    for slice in 1 2 3 4 5; do
+      shoot "chat-pieces-$slice" "$appearance" "$size" none chat-pieces "$slice"
+    done
   done
 done
 ls -la "$OUT"
