@@ -172,65 +172,68 @@ internal fun ListHeader(
     }
 
     val headerMinH = if (list.shared && conversations) 64.dp else 56.dp
-    Row(
-        modifier.fillMaxWidth().heightIn(min = headerMinH)
-            .then(if (list.shared && conversations) Modifier.height(64.dp) else Modifier)
-            .loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
-                    (if (household.busy) ", loading" else "") +
-                    (if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now") +
-                    if (typingIds.isEmpty()) "" else ", ${typingLine(typingSymbols, compact)}"
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Hidden polite live-region node for typing announcements (silent on stop).
+    Box(modifier.fillMaxWidth()) {
+        // Hidden polite live-region node outside the clearAndSetSemantics Row so TalkBack sees it.
         if (politeText.isNotEmpty()) {
             Box(Modifier.size(0.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = politeText })
         }
-        val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
-        Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
-            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            AnimatedContent(
-                targetState = subtitleText,
-                transitionSpec = { fadeIn(coming()) togetherWith fadeOut(going()) },
-                label = "subtitle"
-            ) { text ->
-                Text(
-                    text,
-                    color = if (typingIds.isNotEmpty()) iconBright else muted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
-            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
-                // Typing members come first (never behind +N), then people here now.
-                val names = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
-                val shownTiles = if (names) 3 else 2
-                val ordered = members.sortedWith(
-                    compareByDescending<Pair<String, String>> { it.first in typingSet }
-                        .thenByDescending { it in here }
-                )
-                ordered.take(shownTiles).forEach { (id, name) ->
-                    val isTyping = id in growingSet
-                    if (list.shared && conversations) {
-                        val count = app.getting(id)
-                        val pulse = household.typingState.pulse(id)
-                        TypingHeaderTile(
-                            symbol = household.symbol(id),
-                            typing = isTyping,
-                            pulse = pulse,
-                            count = count,
-                            memberName = name
-                        )
-                    } else {
-                        ElementTile(household.symbol(id), here = here.any { it.first == id }, count = app.getting(id), name = name.takeIf { names && it.isNotBlank() }, side = 40.dp)
-                    }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = headerMinH)
+                .loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
+                .clearAndSetSemantics {
+                    contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
+                        (if (household.busy) ", loading" else "") +
+                        (if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now") +
+                        if (typingIds.isEmpty()) "" else ", ${typingLine(typingSymbols, compact)}"
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
+            Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
+                Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AnimatedContent(
+                    targetState = subtitleText,
+                    transitionSpec = { fadeIn(coming()) togetherWith fadeOut(going()) },
+                    label = "subtitle"
+                ) { text ->
+                    Text(
+                        text,
+                        color = if (typingIds.isNotEmpty()) iconBright else muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (members.size > shownTiles) Text("+${members.size - shownTiles}", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
+            }
+            AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
+                Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
+                    // Typing members come first (never behind +N), then people here now.
+                    val names = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
+                    val shownTiles = if (names) 3 else 2
+                    val ordered = members.sortedWith(
+                        compareByDescending<Pair<String, String>> { it.first in typingSet }
+                            .thenByDescending { it in here }
+                    )
+                    ordered.take(shownTiles).forEach { (id, name) ->
+                        val isTyping = id in growingSet
+                        val isHere = here.any { it.first == id }
+                        if (list.shared && conversations) {
+                            val count = app.getting(id)
+                            val pulse = household.typingState.pulse(id)
+                            TypingHeaderTile(
+                                symbol = household.symbol(id),
+                                typing = isTyping,
+                                here = isHere,
+                                pulse = pulse,
+                                count = count,
+                                memberName = name
+                            )
+                        } else {
+                            ElementTile(household.symbol(id), here = isHere, count = app.getting(id), name = name.takeIf { names && it.isNotBlank() }, side = 40.dp)
+                        }
+                    }
+                    if (members.size > shownTiles) Text("+${members.size - shownTiles}", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
@@ -238,11 +241,11 @@ internal fun ListHeader(
 
 /** Fixed-dp header tile (44 -> 60 dp, radius 11 -> 15, letters 17 -> 24 dp) that grows from its top-right corner when typing. */
 @Composable
-private fun TypingHeaderTile(symbol: String, typing: Boolean, pulse: Int, count: Int, memberName: String) {
+private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pulse: Int, count: Int, memberName: String) {
     val density = LocalDensity.current
     val side by animateDpAsState(if (typing) 60.dp else 44.dp, coming(), label = "tileSide")
     val radius by animateDpAsState(if (typing) 15.dp else 11.dp, coming(), label = "tileRadius")
-    val edge by animateColorAsState(if (typing) iconBright else Color(0xFF8A8A8A), coming(), label = "tileEdge")
+    val edge by animateColorAsState(if (here) notice else if (typing) iconBright else Color(0xFF8A8A8A), coming(), label = "tileEdge")
     val fill by animateColorAsState(if (typing) surfaceRaised else Color(0xFF111111), coming(), label = "tileFill")
     val letterDp = if (typing) 24.dp else 17.dp
     val bump = remember { Animatable(1f) }
@@ -262,7 +265,7 @@ private fun TypingHeaderTile(symbol: String, typing: Boolean, pulse: Int, count:
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
             }
             .background(fill, RoundedCornerShape(radius))
-            .border(1.dp, edge, RoundedCornerShape(radius))
+            .border(if (here) 2.dp else 1.dp, edge, RoundedCornerShape(radius))
             .clearAndSetSemantics {
                 val gettingText = if (count > 0) ", $count thing${if (count == 1) "" else "s"} to get" else ""
                 contentDescription = "${memberName.ifBlank { symbol }}$gettingText" + if (typing) ", typing" else ""
