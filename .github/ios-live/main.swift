@@ -388,6 +388,45 @@ do {
           "one refresh makes one request", "requests \(refreshRequests), delivered \(delivered)")
 }
 
+// 7. A join with no answer after 10 seconds counts as a lost connection.
+do {
+    let scheduler = FakeScheduler()
+    let factory = FakeFactory()
+    var syncCalls = 0
+    var joinCalls = 0
+    var lostCalls = 0
+    let live = LiveUpdates(
+        house: "h1", uid: "me", token: "t", scheduler: scheduler,
+        makeConnection: { factory.make() },
+        sync: { done in syncCalls += 1; done() },
+        onJoined: { joinCalls += 1 },
+        onLost: { lostCalls += 1 }
+    )
+    live.connect()
+    let first = factory.last!
+    first.open()
+    check(first.sent.count == 1 && (first.sentObject(0)["event"] as? String) == "phx_join",
+          "connection asks to join")
+    check(scheduler.waiting == 1, "the join timer waits for an answer")
+    let wait = scheduler.fireNext()
+    check(wait == 10, "no join answer after 10 seconds counts as lost",
+          "got \(String(describing: wait))")
+    check(lostCalls == 1 && !live.isJoined, "join timeout reports a lost connection")
+    check(first.cancelled, "join timeout closes the silent connection")
+    check(syncCalls == 0 && joinCalls == 0, "a join with no answer does not sync")
+    joinReply(first)
+    check(syncCalls == 0 && joinCalls == 0, "a late join answer does nothing")
+    let retry = scheduler.fireNext()
+    check(retry == 1, "a lost join retries after 1 second", "got \(String(describing: retry))")
+    let second = factory.last!
+    second.open()
+    joinReply(second)
+    check(live.isJoined && joinCalls == 1 && syncCalls == 1, "the next connection joins and syncs once")
+    check(scheduler.waiting == 0, "a join answer cancels the 10 second timer")
+    live.close()
+    check(scheduler.waiting == 0 && factory.connections.count == 2, "close leaves no timer running")
+}
+
 if failures > 0 {
     print("live tests failed: \(failures)")
     exit(1)

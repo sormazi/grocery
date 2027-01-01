@@ -98,6 +98,9 @@ final class Presence {
 
 /// One live connection for the open shared list. An event only asks for a sync.
 final class LiveUpdates {
+    /// A join that gets no answer in this time counts as a lost connection.
+    static let joinAnswerTimeout: TimeInterval = 10
+
     private let house: String
     private let uid: String
     private let makeConnection: () -> LiveConnection
@@ -114,6 +117,7 @@ final class LiveUpdates {
     private var closed = false
     private var backoff: TimeInterval = 1
     private var retryToken: LiveCancelToken?
+    private var joinTimeout: LiveCancelToken?
     private var syncing = false
     private var syncAgain = false
     private let presence = Presence()
@@ -146,6 +150,8 @@ final class LiveUpdates {
         if connection != nil { return }
         retryToken?.cancel()
         retryToken = nil
+        joinTimeout?.cancel()
+        joinTimeout = nil
         generation += 1
         let epoch = generation
         let next = makeConnection()
@@ -186,6 +192,8 @@ final class LiveUpdates {
         generation += 1
         retryToken?.cancel()
         retryToken = nil
+        joinTimeout?.cancel()
+        joinTimeout = nil
         joined = false
         connection?.onOpen = nil
         connection?.onMessage = nil
@@ -197,6 +205,8 @@ final class LiveUpdates {
     }
 
     private func dropConnection() {
+        joinTimeout?.cancel()
+        joinTimeout = nil
         generation += 1
         joined = false
         connection?.onOpen = nil
@@ -226,6 +236,12 @@ final class LiveUpdates {
             "payload": ["config": config, "access_token": token] as [String: Any],
             "ref": "1"
         ]
+        joinTimeout?.cancel()
+        joinTimeout = scheduler.after(LiveUpdates.joinAnswerTimeout) { [weak self] in
+            guard let self, !self.closed, epoch == self.generation, !self.joined else { return }
+            self.joinTimeout = nil
+            self.lost(epoch)
+        }
         connection.send(encode(join))
     }
 
@@ -254,6 +270,8 @@ final class LiveUpdates {
                 lost(epoch)
             } else if ref == "1" && !joined {
                 joined = true
+                joinTimeout?.cancel()
+                joinTimeout = nil
                 backoff = 1
                 let track: [String: Any] = [
                     "topic": topic,
@@ -276,6 +294,8 @@ final class LiveUpdates {
 
     private func lost(_ epoch: Int) {
         guard !closed, epoch == generation else { return }
+        joinTimeout?.cancel()
+        joinTimeout = nil
         generation += 1
         joined = false
         connection?.onOpen = nil
