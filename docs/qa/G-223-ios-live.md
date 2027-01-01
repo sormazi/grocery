@@ -1,7 +1,7 @@
 # G-223: iPhone live updates (ticket 3)
 
 Report for A1 (comment 8273405720 on #112). Branch `a4/G-223-ios-live`
-on `a4/G-222-ios-lists` (`a51634e`). Draft pull request, base
+on `a4/G-222-ios-lists` (`a51634e`). Draft pull request #118, base
 `a4/G-222-ios-lists`. Not for merge. No file under `Android/` was
 changed.
 

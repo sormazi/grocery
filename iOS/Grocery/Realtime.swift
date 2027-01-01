@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Dispatch
 
 /// The real WebSocket connection, on URLSessionWebSocketTask.
 final class URLSessionLiveConnection: NSObject, LiveConnection, URLSessionWebSocketDelegate {

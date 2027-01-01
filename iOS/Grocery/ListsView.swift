@@ -367,7 +367,7 @@ struct ListsView: View {
                                   (!you && model.present.contains(member.id)) ? "here now" : nil]
                                 .compactMap { $0 }.joined(separator: ", "))
                                 .font(.footnote)
-                                .foregroundStyle(model.activeListId != nil && model.present.contains(member.id) && !you ? Color.notice : .secondary)
+                                .foregroundStyle(model.activeListId != nil && model.present.contains(member.id) && !you ? Color.notice : Color.secondary)
                         }
                         .accessibilityElement(children: .combine)
                         Spacer()

@@ -138,7 +138,7 @@ extension Grocery {
                 if wait > 86_400_000 * 365 { return }
                 try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
                 if Task.isCancelled { return }
-                guard let self, self.liveGeneration == epoch, self.active, self.liveListId == listId else { return }
+                guard self.liveGeneration == epoch, self.active, self.liveListId == listId else { return }
                 guard let auth = await self.account.liveToken() else {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     continue
