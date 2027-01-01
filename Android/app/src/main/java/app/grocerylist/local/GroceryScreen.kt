@@ -637,7 +637,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                             else -> null
                         }
-                        Appearing(undoState, Modifier.padding(bottom = 4.dp)) { (msg, act) ->
+                        Appearing(undoState) { (msg, act) ->
                             ConversationUndoBar(msg, act)
                         }
                     } else {
@@ -744,6 +744,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 else if (!alreadyListed) namedIn(message.text)
                 else emptyList()
             }
+            val quoted = message.re?.let { ref ->
+                val target = app.talk.messages.firstOrNull { it.id == ref }
+                if (target == null) null to MESSAGE_DELETED
+                else {
+                    val targetMine = target.by != null && target.by == household.uid
+                    (if (targetMine) "you" else target.by?.let { household.adder(it)?.name } ?: "member") to target.text
+                }
+            }
             MessageMenu(
                 message = message,
                 authorName = authorName,
@@ -765,7 +773,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     { app.makeList(names.map { ChatPick(it, listOf(message.id)) }) }
                 },
                 mine = message.by != null && message.by == household.uid,
-                anchorBounds = menuAnchorBounds
+                anchorBounds = menuAnchorBounds,
+                quoted = quoted
             )
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->

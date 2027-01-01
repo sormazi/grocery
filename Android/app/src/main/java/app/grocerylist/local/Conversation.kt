@@ -277,12 +277,11 @@ internal fun ConversationUndoBar(
     ) {
         Text(
             message,
-            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             color = ink,
             fontFamily = mono,
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 3
         )
         Row(
             Modifier.heightIn(min = 48.dp)
@@ -643,10 +642,16 @@ private fun ChatBubble(
         }
     }
 
+    val pillHeight = with(density) { 26.sp.toDp().coerceAtLeast(26.dp) }
+    val touchPad = ((48.dp - pillHeight) / 2f).coerceAtLeast(0.dp)
+
     // Whole row (bubble + reactions + time) takes the swipe right.
     Box(
         Modifier.fillMaxWidth()
-            .padding(top = if (starts) 12.dp else 3.dp, bottom = if (groupedReactions.isNotEmpty()) 20.dp else 0.dp)
+            .padding(
+                top = if (starts) 12.dp else 3.dp,
+                bottom = if (groupedReactions.isNotEmpty()) 20.dp + touchPad else 0.dp
+            )
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { delta ->
@@ -866,10 +871,9 @@ private fun ChatBubble(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         groupedReactions.forEach { (emoji, count, isMine) ->
-                            val pillHeight = with(density) { 26.sp.toDp().coerceAtLeast(26.dp) }
                             Box(
                                 Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp)
-                                    .offset(y = -(48.dp - pillHeight) / 2f)
+                                    .offset(y = touchPad)
                                     .clickable(role = Role.Button) { onReact(if (isMine) "" else emoji) }
                                     .semantics {
                                         selected = isMine
