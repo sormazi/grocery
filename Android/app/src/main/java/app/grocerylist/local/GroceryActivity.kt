@@ -238,6 +238,7 @@ class GroceryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Flags.start(applicationContext)
+        Feel.init(this)
         // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
         val black = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(black, black)
@@ -499,6 +500,7 @@ class GroceryActivity : ComponentActivity() {
         update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
         chat = chat.tapped(item, on)
         getters = if (on) getters + (item.id to me) else getters - item.id
+        if (on) Feel.claim(this, window.decorView)
         say(if (on) "you're getting ${item.name}." else "${item.name} is up for grabs.")
     }
     /** What the chat agreed on and nobody put on the shopping list yet. */
@@ -514,6 +516,7 @@ class GroceryActivity : ComponentActivity() {
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
         onList(chat, picks, changes)
+        Feel.land(this, window.decorView)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
     }
     /** A tap on a word of a message puts it on the list. */

@@ -118,6 +118,30 @@ internal fun Modifier.unfolding(): Modifier = composed {
     }
 }
 
+internal const val PAPER_SWING_DURATION_MS = 1_700
+
+/** Paper typewriter reveal (at most 300 ms). */
+internal fun printingSpec(): TweenSpec<Float> = tween(280, easing = FastOutSlowInEasing)
+/** Loose pencil scribble draw across an item name (300 ms). */
+internal fun scribbleDrawSpec(): TweenSpec<Float> = tween(300, easing = FastOutSlowInEasing)
+/** Erasing a scribble on uncheck (80 ms). */
+internal fun scribbleEraseSpec(): TweenSpec<Float> = tween(80, easing = FastOutSlowInEasing)
+/** Rubber stamp landing from 1.7 to 1 (200 ms). */
+internal fun stampLandSpec(): TweenSpec<Float> = tween(200, easing = FastOutSlowInEasing)
+/** Paper dip recovery after the stamp lands (160 ms). */
+internal fun paperDipReturnSpec(): TweenSpec<Float> = tween(160, easing = FastOutSlowInEasing)
+/** Restores an interrupted swing back to the resting 3-degree tilt. */
+internal fun paperSwingRestSpec(): TweenSpec<Float> = tween(COMING, easing = FastOutSlowInEasing)
+/** Busy-chat swing keyframes (-2, 6.5, 1, 4, 3 degrees in 1.7 s). */
+internal fun paperSwingSpec() = keyframes<Float> {
+    durationMillis = PAPER_SWING_DURATION_MS
+    -2f at 300
+    6.5f at 680
+    1f at 1050
+    4f at 1380
+    3f at PAPER_SWING_DURATION_MS
+}
+
 /** One thing in place of another. Whatever comes in uses [arrive]. */
 internal fun handOver() = ContentTransform(EnterTransition.None, fadeOut(going()), sizeTransform = null)
 

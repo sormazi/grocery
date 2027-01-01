@@ -134,9 +134,10 @@ Never apply these mechanically.
 ## Grocery: look
 - Black, white, monospace; Courier Prime Bold for headings only. Coral is for the
   one main action and for what the app noticed.
-- One exception: the paper in a conversation is warm paper with dark ink, rounded and
-  creased (`Paper.kt`). Nothing else looks like paper. It has two moves of its own: a nudge
-  when something lands on it, and unfolding.
+- One exception: the paper in a conversation is warm paper with dark ink (`Paper.kt`).
+  Nothing else looks like paper. It has its own moves: new words print, a pencil crosses
+  things out, a stamp lands when everything is bought, it unfolds, and it swings when the
+  chat is busy, at most once in ten minutes. None of them blocks a tap.
 - Reuse: `PageHeader`, `Toggle` ([on]/[off]), `Fold` (> / v), `Note`,
   `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`
   (the message menu opens at the message),

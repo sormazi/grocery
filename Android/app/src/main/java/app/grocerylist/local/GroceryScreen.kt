@@ -39,12 +39,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import java.util.Locale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -237,15 +240,19 @@ internal fun GroceryScreen(app: GroceryActivity) {
         if (expanded) listState.reveal(PURCHASED)
     }
     val focus = LocalFocusManager.current
+    val feelView = LocalView.current
     fun check(item: Item) {
         // Shopping now, not writing the list. Without the keyboard there is room for the button that ends the trip.
         focus.clearFocus()
-        if (!item.done && motionOn) {
-            settling += item.id
-            if (checked.isEmpty()) expect(listOf(PURCHASED), 0)
-            scope.launch {
-                delay(COMING.toLong())
-                settling -= item.id
+        if (!item.done) {
+            Feel.checkOff(context, feelView)
+            if (motionOn) {
+                settling += item.id
+                if (checked.isEmpty()) expect(listOf(PURCHASED), 0)
+                scope.launch {
+                    delay(COMING.toLong())
+                    settling -= item.id
+                }
             }
         }
         app.toggle(item)
@@ -377,6 +384,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (editingMessageId != null) finishEdit()
         }
     }
+    val receiveTracker = remember(currentList.id) { ReceiveSoundTracker() }
+    LaunchedEffect(household.liveFrom, app.talk.messages, conversing, household.uid) {
+        if (conversing && receiveTracker.shouldPlay(household.liveFrom, app.talk.messages, household.uid)) {
+            Feel.receive(context, feelView)
+        }
+    }
     val add = {
         if (conversing) {
             val editing = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
@@ -385,6 +398,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             } else {
                 val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                 if (app.talk.send(draft, reply)) {
+                    Feel.send(context, feelView)
                     household.setTyping(false)
                     draft = ""
                     replyToId = null
@@ -490,6 +504,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     }
                     Appearing(app.nearStore.takeIf { !tour }, Modifier.arrive(part(1))) { NearStore(it, app::dismissNearStore) }
                     val listShown by animateFloatAsState(if (next == null) 1f else 0f, if (next == null) coming() else going(), label = "list")
+                    val density = LocalDensity.current
+                    val imeOpen = WindowInsets.isImeVisible
+                    val imePx = WindowInsets.ime.getBottom(density)
+                    val screenPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
+                    val oneMsgPx = with(density) { (72.dp * density.fontScale).roundToPx() }
+                    // Hide floating paper and offers above the box when typing with keyboard leaves no room for one whole message.
+                    val cramped = conversing && (typing || draft.isNotEmpty()) && imeOpen &&
+                        (screenPx - imePx - with(density) { 280.dp.roundToPx() }) < oneMsgPx
                     if (conversing && app.review.isNotEmpty()) Choices("did you mean", app.review, app::reviewItem)
                     Box(Modifier.weight(1f).teaches(Lesson.Chat)) {
                     if (conversing) {
@@ -527,7 +549,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             showInlineUndo = false,
                             modifier = Modifier.graphicsLayer { alpha = listShown }
                         ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
-                        if (paper.isNotEmpty() && next == null && !unfolded) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true })
+                        val swingGate = remember(currentList.id) { PaperSwingGate() }
+                        LaunchedEffect(unfolded, app.talk.messages) {
+                            if (unfolded) swingGate.markHandled(app.talk.messages)
+                        }
+                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true }, messages = app.talk.messages, swingGate = swingGate)
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
@@ -615,10 +641,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     val low = remember(app.suggestions, app.stock, app.items, app.copied) { lowItems(app.suggestions, app.stock.filterNot { it.id in app.copied }, app.items) }
                     // Restocking waits until the trip is over: one main action at a time.
                     val shopping = !tour && !conversing && next == null && checked.isNotEmpty() && !WindowInsets.isImeVisible
-                    val offerRestock = !tour && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
+                    val offerRestock = !tour && !cramped && next == null && checked.isEmpty() && !currentList.temporary && !typing && draft.isEmpty() && !showStores && editId == null &&
                         !app.sending && app.currentVoice == null && app.review.isEmpty()
                     // The box keeps its focus after something is sent, so only words in it count as typing.
-                    val offerChat = !tour && next == null && (checked.isEmpty() || conversing) && draft.isEmpty() && editId == null && !app.sending &&
+                    val offerChat = !tour && !cramped && next == null && (checked.isEmpty() || conversing) && draft.isEmpty() && editId == null && !app.sending &&
                         app.currentVoice == null && app.review.isEmpty() && app.status.isEmpty()
                     Column(Modifier.arrive(part(3))) {
                     Appearing(app.chatPicks.takeIf { offerChat && it.isNotEmpty() }) { picks ->
@@ -1187,6 +1213,8 @@ private fun Home(
                                 Text("> $BACKUP" + if (!app.cloud.configured) "" else if (app.cloud.needsPhrase) " · needs phrase" else if (!app.cloud.on && !app.cloud.starting) " · off" else if (app.cloud.on && app.cloud.problem.isEmpty() || app.cloud.busy.isNotEmpty()) " · on" else " · not saving")
                             }
                             if (app.sharing.configured) TextButton(onClick = { onOpen(SHARING) }) { Text("> $SHARING · " + if (app.sharing.on) "on" else "off") }
+                            val settingsContext = LocalContext.current
+                            Toggle("sounds", Feel.soundsEnabled) { Feel.setSounds(settingsContext, !Feel.soundsEnabled) }
                             TextButton(onClick = onReplayTour) { Text("> how to use") }
                             PolicyLink()
                             EraseHistory(app)
