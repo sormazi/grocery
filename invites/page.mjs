@@ -158,7 +158,7 @@ function end() {
  ended=true; clearTimeout(timer)
  const lost=Object.keys(unsaved).length
  unsaved={}; keep()
- document.title='link ended · grocery'
+ document.title='link ended · wingding'
  say('name','this link has ended')
  say('status',(lost?count(lost)+' did not save. ':'')+'the link was turned off, ran out or was replaced.')
  $('ended').hidden=false
@@ -218,7 +218,7 @@ async function sync() {
    }
   }
   for (const id in unsaved) if (!unsaved[id].name && !items.some(i=>i.id===id)) { delete unsaved[id]; keep() }
-  document.title=list.name+' · grocery'
+  document.title=list.name+' · wingding'
   say('name',list.name); $('loading').hidden=true
   draw()
   more=Object.keys(unsaved).length>0||claims.length>0
@@ -320,17 +320,17 @@ li.named{flex-wrap:wrap;padding:4px 0}li.named>label{flex:1 1 7rem}
 const safe = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 export const shell = (title, body, preview = {title:'a shared grocery list', description:'open it to see the list. no app needed.'}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000000">
-<title>${title}</title><meta property="og:site_name" content="grocery"><meta property="og:type" content="website">
+<title>${title}</title><meta property="og:site_name" content="wingding"><meta property="og:type" content="website">
 <meta property="og:title" content="${preview.title}"><meta property="og:description" content="${preview.description}">
 ${preview.url ? `<meta property="og:url" content="${preview.url}">
 <meta property="og:image" content="${preview.image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="a list with one item checked off"><meta name="twitter:card" content="summary_large_image">
 ` : ''}<link rel="icon" href="data:,">
 <style>${style}</style></head>${body}</html>`
-const byCode = code => `<p class="how">in the grocery app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
+const byCode = code => `<p class="how">in the wingding app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
 
 /** Only a link whose owner chose what it says about them (invite.from) names the list to the chat app it is sent through. */
-export const listPage = ({code, nonce, open, store, origin, invite, missing}) => shell('shared list · grocery', `<body><main data-code="${code}" data-people="${Number(invite?.people) || 0}">
+export const listPage = ({code, nonce, open, store, origin, invite, missing}) => shell('shared list · wingding', `<body><main data-code="${code}" data-people="${Number(invite?.people) || 0}">
 ${invite?.group ? `<p id="from" class="quiet">${invite.from ? safe(invite.from)+' invited you to' : "you're invited to"}</p>
 ` : ''}<h1 id="name">${invite ? safe(invite.name) : 'shared list'}</h1>
 <p id="status" class="quiet" role="status">loading the list…</p>
@@ -343,12 +343,12 @@ ${invite?.group ? `<p id="from" class="quiet">${invite.from ? safe(invite.from)+
 <div id="bar"><div id="problem" role="alert" hidden><p id="why"></p><button id="retry" type="button">try again</button></div>
 <p id="hint" role="status"></p>
 <form id="add" hidden autocomplete="off"><input id="new" aria-label="add an item" placeholder="add an item" maxlength="500" enterkeyhint="done" autocapitalize="none"><button>add</button></form>
-${missing ? `<p id="missing" class="quiet">the grocery app isn't on this phone. you can keep using the list here.</p>`
-  : open ? `${store ? '<p id="pitch" hidden>know when the list changes, and keep your own lists.</p>' : ''}<a class="go" href="${open}">${store ? 'get the app' : 'open in the grocery app'}</a>` : ''}</div>
+${missing ? `<p id="missing" class="quiet">the wingding app isn't on this phone. you can keep using the list here.</p>`
+  : open ? `${store ? '<p id="pitch" hidden>know when the list changes, and keep your own lists.</p>' : ''}<a class="go" href="${open}">${store ? 'get the app' : 'open in the wingding app'}</a>` : ''}</div>
 </main><script nonce="${nonce}">${script}</script></body>`, {
   url:`${origin}/grocery/join/${code}`, image:`${origin}/grocery/card.png`,
   title:invite?.from == null ? 'a shared grocery list' : safe(`${invite.from ? invite.from+' invited you' : "you're invited"} to “${invite.name}”`),
   description:invite?.group ? 'see the list and add to it. no app needed.' : 'open it to see the list. no app needed.'})
 
-export const codePage = code => shell('list invitation · grocery', `<body><main><h1>shared list invite</h1>
+export const codePage = code => shell('list invitation · wingding', `<body><main><h1>shared list invite</h1>
 <p class="quiet" style="margin-bottom:20px">join the list in the app with this code.</p>${byCode(code)}</main></body>`)

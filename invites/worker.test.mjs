@@ -60,7 +60,7 @@ test('the page still opens when the invite cannot be looked up', async () => {
 test('the app is only offered where there is one to get', async () => {
   const play = {...env, STORE_URL:'https://play.google.com/store/apps/details?id=app.grocerylist.local'}
   assert.match(await page(play), /id="pitch" hidden>.*<\/p><a class="go" [^>]+>get the app</)
-  assert.match(await page(), /class="go" [^>]+>open in the grocery app</)
+  assert.match(await page(), /class="go" [^>]+>open in the wingding app</)
   for (const text of [await page(), await page(play, {})]) assert.doesNotMatch(text.split('<script nonce')[0], /id="pitch"/)
 })
 test('the button opens the app, or carries the invite through Play', async () => {

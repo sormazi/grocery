@@ -1,4 +1,4 @@
-# Grocery
+# Wingding
 
 @AGENTS.md
 

@@ -163,7 +163,7 @@ struct GroceryScreen: View {
 
             if !spotlight && model.historyNotice {
                 HStack(alignment: .center) {
-                    Text("grocery now saves list and purchase history on this phone to predict restocks.")
+                    Text("wingding now saves list and purchase history on this phone to predict restocks.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
@@ -434,7 +434,7 @@ struct GroceryScreen: View {
             "Type a grocery and tap +. Entries stay lowercase and keep multiword names.",
             "Tap [ ] when you pick up an item. Purchased items move to the purchased section and go to home when you tap done shopping.",
             "Open lists to switch between personal and shared lists. Each list keeps its own data and open count. Temporary lists hide restock hints.",
-            "Sign in with your email only when you share or join. Links open Grocery and ask before joining."
+            "Sign in with your email only when you share or join. Links open Wingding and ask before joining."
         ]
         let step = max(0, min(tourStep, titles.count - 1))
         return ZStack(alignment: (hole?.midY ?? 0) > size.height / 2 ? .top : .bottom) {

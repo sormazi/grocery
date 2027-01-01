@@ -867,9 +867,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
 
 /** The one thing the app may say above the list. The first that applies wins, and only one is shown per visit. */
 private enum class Notice(val text: String, val action: String) {
-    Restore("used grocery before?", "restore"),
-    History("grocery uses your list history to spot restocks.", "ok"),
-    Sharing("help grocery get better? optional.", "details"),
+    Restore("used wingding before?", "restore"),
+    History("wingding uses your list history to spot restocks.", "ok"),
+    Sharing("help wingding get better? optional.", "details"),
     Phrase("backup needs your recovery phrase.", "enter"),
     Backup("back up every day?", "set up")
 }
@@ -1036,7 +1036,7 @@ internal fun NoticeStores(app: GroceryActivity) {
     Column {
         Toggle("nearby stores", app.noticing) { if (app.noticing) app.noticeStores(false) else asking = !asking }
         if (asking && !app.noticing) {
-            Text("Grocery collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists.")
+            Text("Wingding collects your location in the background, even when the app is closed or not in use, to tell you when a store nearby may sell something on your lists.")
             Text("It sends your location, rounded to about 100 meters, and the kinds of store you need to our server. Your items are not sent.")
             Row {
                 TextButton(onClick = { asking = false; app.noticeStores(true) }) { Text("agree") }
@@ -1170,7 +1170,7 @@ internal fun PolicyLink() {
 
 private const val ACCOUNT = "account"
 private const val BACKUP = "backup"
-private const val SHARING = "help grocery improve"
+private const val SHARING = "help wingding improve"
 
 /** [open] is the page inside settings, or empty. [direct] means the list opened it, so back goes there. */
 @Composable
