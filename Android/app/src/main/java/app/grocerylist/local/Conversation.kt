@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -319,7 +320,7 @@ internal fun Conversation(
     onEdit: (ChatMessage) -> Unit,
     onDelete: (ChatMessage) -> Unit,
     onUndoDelete: () -> Unit,
-    onWord: (String, Word) -> Unit,
+    onWord: (String, Word, Rect?) -> Unit,
     canEdit: (ChatMessage) -> Boolean,
     canDelete: (ChatMessage) -> Boolean,
     modifier: Modifier = Modifier,
@@ -477,7 +478,7 @@ internal fun Conversation(
                             onCopy = { onCopy(message) },
                             onEdit = { onEdit(message) },
                             onDelete = { onDelete(message) },
-                            onWord = { onWord(message.id, it) }
+                            onWord = { word, bounds -> onWord(message.id, word, bounds) }
                         )
                     }
                 }
@@ -584,7 +585,7 @@ private fun ChatBubble(
     onCopy: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onWord: (Word) -> Unit
+    onWord: (Word, Rect?) -> Unit
 ) {
     val round = 18.dp
     val point = if (isLastInRun) 4.dp else 18.dp
@@ -638,7 +639,7 @@ private fun ChatBubble(
         if (canEdit) add(CustomAccessibilityAction("edit") { onEdit(); true })
         if (canDelete) add(CustomAccessibilityAction("delete") { onDelete(); true })
         if (!bought && listed.isNotEmpty()) {
-            listed.forEach { name -> add(CustomAccessibilityAction("take $name off the list") { onWord(Word(name, true)); true }) }
+            listed.forEach { name -> add(CustomAccessibilityAction("take $name off the list") { onWord(Word(name, true), bubbleBounds[0]); true }) }
         }
     }
 
@@ -744,26 +745,40 @@ private fun ChatBubble(
                         }
                     }
                 } else {
-                    Column(
-                        Modifier.widthIn(max = 300.dp).heightIn(min = 40.dp)
-                            .onGloballyPositioned { bubbleBounds[0] = it.boundsInRoot() }
-                            .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
-                            .then(if (highlightAlpha > 0f) Modifier.border(1.5.dp, notice.copy(alpha = highlightAlpha), shape) else Modifier)
+                    // 48 dp touch target centered on the 40 dp drawn bubble, without enlarging run gaps (3 dp).
+                    // Text stays a descendant of the combinedClickable/semantics node so TalkBack and word taps work.
+                    val minTouchPx = with(density) { 48.dp.roundToPx() }
+                    var bubbleH by remember { mutableIntStateOf(0) }
+                    Box(
+                        Modifier
+                            .layout { measurable, constraints ->
+                                val p = measurable.measure(constraints.copy(minHeight = maxOf(constraints.minHeight, minTouchPx)))
+                                val drawnH = if (bubbleH > 0) bubbleH else p.height
+                                layout(p.width, drawnH) { p.placeRelative(0, (drawnH - p.height) / 2) }
+                            }
                             .combinedClickable(
                                 role = Role.Button,
                                 onClickLabel = "open",
                                 onLongClickLabel = "message menu",
                                 onLongClick = { finger[0] = null; onOpen(bubbleBounds[0]) }
-                            ) { tapped()?.let(onWord) ?: onOpen(bubbleBounds[0]) }
+                            ) { tapped()?.let { onWord(it, bubbleBounds[0]) } ?: onOpen(bubbleBounds[0]) }
                             .semantics(mergeDescendants = false) {
                                 contentDescription = bubbleSemanticDesc
                                 if (bought) stateDescription = "bought"
                                 else if (listed.isNotEmpty()) stateDescription = "${listed.joinToString()} on the list"
                                 customActions = actions
-                            }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.Center
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
+                        Column(
+                            Modifier.widthIn(max = 300.dp).heightIn(min = 40.dp)
+                                .onSizeChanged { bubbleH = it.height }
+                                .onGloballyPositioned { bubbleBounds[0] = it.boundsInRoot() }
+                                .background(if (mine) Color(0xFF333333) else Color(0xFF1C1C1C), shape)
+                                .then(if (highlightAlpha > 0f) Modifier.border(1.5.dp, notice.copy(alpha = highlightAlpha), shape) else Modifier)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
                         if (quoted != null) {
                             val (qAuthor, qText) = quoted
                             val missing = qAuthor == null
@@ -837,6 +852,7 @@ private fun ChatBubble(
                         } else {
                             textNode()
                         }
+                    }
                     }
                 }
 

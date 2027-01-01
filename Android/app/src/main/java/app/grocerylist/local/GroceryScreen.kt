@@ -512,10 +512,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             onEdit = ::startEdit,
                             onDelete = app.talk::delete,
                             onUndoDelete = app.talk::undoDelete,
-                            onWord = { id, word ->
+                            onWord = { id, word, bounds ->
                                 // A word we don't know is only a suggestion in the message's window: "takis" and "broke" look the same from here.
                                 if (word.on) app.takeOff(word.name, id) else if (word.known) app.putOn(word.name, id)
-                                else { tappedWord = word.name; menuMessageId = id }
+                                else { tappedWord = word.name; menuMessageId = id; menuAnchorBounds = bounds }
                             },
                             canEdit = app.talk::canEdit,
                             canDelete = app.talk::canDelete,

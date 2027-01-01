@@ -191,7 +191,7 @@ class MessagesUiTest {
                 onEdit = {},
                 onDelete = {},
                 onUndoDelete = { undone = true },
-                onWord = { _, _ -> },
+                onWord = { _, _, _ -> },
                 canEdit = { it.by == "u1" },
                 canDelete = { true },
                 clock = { now },
@@ -261,7 +261,7 @@ class MessagesUiTest {
         host {
             Conversation(messages = messages, linked = emptyMap(), me = "u1", by = { null }, seenId = null, firstUnread = null, unread = 0,
                 deleted = null, state = rememberLazyListState(), onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {},
-                onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> }, canEdit = { false }, canDelete = { false }, clock = { time }, zone = zone)
+                onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> }, canEdit = { false }, canDelete = { false }, clock = { time }, zone = zone)
         }
         compose.runOnIdle {
             time = todayLater
@@ -288,7 +288,7 @@ class MessagesUiTest {
                 deleted = null,
                 state = rememberLazyListState(),
                 onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {},
-                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> },
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> },
                 canEdit = { false }, canDelete = { false },
                 clock = { fakeNow },
                 zone = zone
@@ -363,7 +363,7 @@ class MessagesUiTest {
                 deleted = null,
                 state = rememberLazyListState(),
                 onOpen = { _, _ -> }, onReply = {}, onReact = { _, _ -> }, onCopy = {},
-                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _ -> },
+                onEdit = {}, onDelete = {}, onUndoDelete = {}, onWord = { _, _, _ -> },
                 canEdit = { true }, canDelete = { true },
                 clock = { now }, zone = zone
             )
@@ -393,5 +393,47 @@ class MessagesUiTest {
         compose.onNode(isDialog()).performTouchInput { click(androidx.compose.ui.geometry.Offset(5f, height - 5f)) }
         compose.waitForIdle()
         assertTrue(dismissed)
+    }
+
+    @Test fun wordTapPassesTargetMessageBoundsNotPreviousMenuBounds() {
+        val top = ChatMessage("top", "Top message here", true, "u2", 1L, yesterday)
+        val bottom = ChatMessage("bot", "Try zorblax tonight", true, "u2", 2L, todayLater)
+        var openBounds: Rect? = null
+        var wordBounds: Rect? = null
+        var tappedWord: Word? = null
+        host {
+            Conversation(
+                messages = listOf(top, bottom),
+                linked = emptyMap(),
+                me = "u1",
+                by = { Adder("Ma", "maya") },
+                seenId = null, firstUnread = null, unread = 0, deleted = null,
+                state = rememberLazyListState(),
+                onOpen = { _, bounds -> openBounds = bounds },
+                onReply = {}, onReact = { _, _ -> }, onCopy = {}, onEdit = {}, onDelete = {}, onUndoDelete = {},
+                onWord = { _, w, bounds -> tappedWord = w; wordBounds = bounds },
+                canEdit = { false }, canDelete = { false },
+                clock = { now }, zone = zone
+            )
+        }
+        // Long-press top message
+        compose.onNodeWithContentDescription("Top message here", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        assertNotNull(openBounds)
+        // Tap unknown word "zorblax" on bottom message
+        val node = compose.onNode(
+            hasAnyAncestor(hasContentDescription("Try zorblax tonight", substring = true)) and
+                hasText("zorblax", substring = true) and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+            useUnmergedTree = true
+        )
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val box = layouts[0].getBoundingBox(layouts[0].layoutInput.text.text.indexOf("zorblax") + 1)
+        node.performTouchInput { click(box.center) }
+        compose.waitForIdle()
+        assertEquals("zorblax", tappedWord?.name)
+        assertNotNull(wordBounds)
+        assertTrue("word menu bounds should be below top message bounds", wordBounds!!.top > openBounds!!.top)
     }
 }

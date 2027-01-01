@@ -1,5 +1,7 @@
 package app.grocerylist.local
 
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +21,7 @@ internal class Talk(private val app: GroceryActivity) {
     var deleted by mutableStateOf<ChatMessage?>(null)
         private set
     private var held: String? = null
+    private var undoUntil = 0L
     private var offers = 0
     private var said: String? = null
 
@@ -75,11 +78,47 @@ internal class Talk(private val app: GroceryActivity) {
         messages = messages - now
         offerUndo(now, op.getString("id"))
     }
-    private fun offerUndo(message: ChatMessage, op: String) {
+    private fun offerUndo(message: ChatMessage, op: String, wait: Long = app.readingTime()) {
         deleted = message
         held = op
+        undoUntil = SystemClock.elapsedRealtime() + wait
         val turn = ++offers
-        app.window.decorView.postDelayed({ if (held == op && turn == offers) settle() }, app.readingTime())
+        app.window.decorView.postDelayed({ if (held == op && turn == offers) settle() }, wait)
+    }
+
+    /** Keeps a pending delete undo alive across configuration changes (e.g. rotating the phone). */
+    fun save(out: Bundle) {
+        val op = held ?: return
+        val msg = deleted ?: return
+        if (undoUntil <= SystemClock.elapsedRealtime()) return
+        out.putString("talk.held", op)
+        out.putLong("talk.undoUntil", undoUntil)
+        out.putString("talk.del.id", msg.id)
+        out.putString("talk.del.text", msg.text)
+        out.putBoolean("talk.del.said", msg.said)
+        out.putString("talk.del.by", msg.by)
+        if (msg.seq != null) out.putLong("talk.del.seq", msg.seq)
+        out.putLong("talk.del.time", msg.time)
+    }
+
+    fun restore(saved: Bundle) {
+        val op = saved.getString("talk.held") ?: return
+        val remaining = saved.getLong("talk.undoUntil", 0L) - SystemClock.elapsedRealtime()
+        if (remaining <= 0L) {
+            app.release()
+            return
+        }
+        val id = saved.getString("talk.del.id") ?: return
+        val text = saved.getString("talk.del.text") ?: return
+        val msg = ChatMessage(
+            id = id,
+            text = text,
+            said = saved.getBoolean("talk.del.said", true),
+            by = saved.getString("talk.del.by"),
+            seq = if (saved.containsKey("talk.del.seq")) saved.getLong("talk.del.seq") else null,
+            time = saved.getLong("talk.del.time", 0L)
+        )
+        offerUndo(msg, op, remaining)
     }
 
     fun undoDelete() {
@@ -100,7 +139,7 @@ internal class Talk(private val app: GroceryActivity) {
         app.release()
     }
     /** For when the app leaves the screen, which lets held changes go by itself. */
-    fun forget() { held = null; deleted = null }
+    fun forget() { held = null; deleted = null; undoUntil = 0L }
 
     /** Every change of a message says that it is one, so nobody is told that an item was removed. */
     fun mark(op: JSONObject) {

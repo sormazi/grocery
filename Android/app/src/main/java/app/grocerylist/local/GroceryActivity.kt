@@ -250,6 +250,7 @@ class GroceryActivity : ComponentActivity() {
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
+        if (savedInstanceState != null) talk.restore(savedInstanceState)
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         val alerted = if (savedInstanceState==null) sharedListId(intent) else null
@@ -341,13 +342,14 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
+        if (isChangingConfigurations) talk.save(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
         currentVoice?.let { if (!it.stopped) it.cancelled = true }
         household.pause(isChangingConfigurations)
-        talk.forget()
+        if (!isChangingConfigurations) talk.forget()
         nearby.refresh() // the list may now need another kind of store
         CloudBackup.schedule(applicationContext)
         super.onStop()
