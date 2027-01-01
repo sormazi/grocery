@@ -82,7 +82,30 @@ Never apply these mechanically.
   below it, without checkboxes. Nothing in the chat is moved or removed. From then
   on a product you ask for or claim goes on it as you say it, and one undo takes back
   both. What someone else said, or what might be talk, is still offered.
-- Who is getting an item is a name after it ("wine · maya"), from what they say in
+- When two or more people talk in a shared list, it is shown as a conversation: their
+  messages, and what there is to buy on a paper that floats on top, at the right to
+  begin with. It has no "chat" and "to buy" headings. A tap opens the paper and checks
+  things off, a drag moves it off a message. Stores, home and settings are then behind
+  the list's name. Shared lists nobody talks in, and the tutorial, stay a plain list.
+  So does one that is mostly groceries, because messages have no checkboxes. What is
+  checked is always on the paper, where it can be unchecked.
+  (Replaces the rule above where `CONVERSATION` is on. It is off until it was tried.)
+- In a conversation, what people agree on goes on the paper by itself, with one undo for the
+  message and what it put there. A tap on a product in a message puts it on or takes it off.
+  Other words, a long press and a screen reader open the message, where the same can be done.
+  A word we do not know is suggested there first, since it may be no thing to buy.
+- The mic of a conversation is on the open paper, because it hears things to buy and doesn't write down
+  what is said. What it hears goes on the paper and never becomes a message. Where the audio goes is said
+  there too. Folding the paper up while it records throws the recording away.
+- Only products we know are offered from a chat, or what someone says to buy. When it is
+  wrong anyway, "these aren't items" stops it, on that phone only. One undo brings it back.
+- An offer names what it would add ("to buy: ice"), never only how many.
+- People are elements, as in the periodic table: a tile with two letters of their name, in
+  chats, on lists and at the top. Whoever would get the same letters gets another one of
+  their own name ("Ma", "Mi", "Mk"), and never a number unless their
+  name has no letters. The large tiles have how many things someone is getting in the corner. It is the same on every phone (`Elements.kt`). The
+  whole name is one tap on the list's name away, in the item's window, and in what a screen reader says.
+- Who is getting an item is their tile after it ("wine · Ma"), yours too, from what they say in
   the chat or from the item's window. Crossed out always means bought. The app only
   puts a name on what someone said they'd get themselves; when unsure, it doesn't.
 - Any other list is grouped by the rooms of home. One main button ends the trip; undo
@@ -109,11 +132,17 @@ Never apply these mechanically.
   turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
 ## Grocery: look
-- Black, white, monospace; pixel font for headings only. Coral is for the
+- Black, white, monospace; Courier Prime Bold for headings only. Coral is for the
   one main action and for what the app noticed.
+- One exception: the paper in a conversation is warm paper with dark ink (`Paper.kt`).
+  Nothing else looks like paper. It has its own moves: new words print, a pencil crosses
+  things out, a stamp lands when everything is bought, it unfolds, and it swings when the
+  chat is busy, at most once in ten minutes. None of them blocks a tap.
 - Reuse: `PageHeader`, `Toggle` ([on]/[off]), `Fold` (> / v), `Note`,
-  `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`,
-  and the motion in Motion.kt. `> text` opens or does something.
+  `StatusNote`, `NoticeButton` (main), `OutlineButton` (other), `AppDialog`
+  (the message menu opens at the message),
+  and the motion in Motion.kt. `> text` opens or does something (not in the
+  message menu and message box, where icons take over).
 - One back button per page, top right, the same as the phone's own back.
 - Rare or risky options sit behind a `Fold` or a settings row.
 - Check every screen at 320 dp wide with 1.5x text.

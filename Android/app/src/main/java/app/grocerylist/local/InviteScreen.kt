@@ -12,8 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -62,7 +64,7 @@ internal fun InviteScreen(app: GroceryActivity, onLater: () -> Unit) {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!ended) Note(if (card?.from.isNullOrEmpty()) "you're invited to" else "${card?.from} invited you to", quiet = true)
-                        Text(if (ended) "link ended" else card?.name ?: "a shared list", fontFamily = pixel, fontSize = 18.sp, lineHeight = 28.sp)
+                        Text(if (ended) "link ended" else card?.name ?: "a shared list", fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading))
                         if (card != null) Note(listOfNotNull("${card.people} people".takeIf { card.people > 1 }, "${card.left} left to get").joinToString(" · "), quiet = true)
                         else if (state == InviteState.Loading && household.configured) Note("loading…", quiet = true)
                     }

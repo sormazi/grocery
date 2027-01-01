@@ -49,30 +49,30 @@ class ChatListUiTest {
     }).around(compose)
 
     @Test fun chatOfferZeroDrawsNothing() {
-        compose.setContent { ChatOffer(0, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(emptyList(), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("make a list").assertDoesNotExist()
         compose.onNodeWithText("0 to buy").assertDoesNotExist()
     }
 
     @Test fun chatOfferOneUsesSingular() {
-        compose.setContent { ChatOffer(1, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(listOf("ice"), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("1 to buy").assertExists()
         compose.onNodeWithText("make a list").assertExists()
     }
 
     @Test fun chatOfferFiveUsesPlural() {
-        compose.setContent { ChatOffer(5, made = false, enabled = true, onClick = {}) }
+        compose.setContent { ChatOffer(listOf("ice", "chips", "wine", "limes", "salsa"), made = false, enabled = true, onClick = {}) }
         compose.onNodeWithText("5 to buy").assertExists()
         compose.onNodeWithText("make a list").assertExists()
     }
 
     @Test fun chatOfferMadeUsesNewWordingAndAdd() {
-        val count = mutableStateOf(1)
-        compose.setContent { ChatOffer(count.value, made = true, enabled = true, onClick = {}) }
-        compose.onNodeWithText("1 new to buy").assertExists()
+        val names = mutableStateOf(listOf("ice"))
+        compose.setContent { ChatOffer(names.value, made = true, enabled = true, onClick = {}) }
+        compose.onNodeWithText("to buy: ice").assertExists()
         compose.onNodeWithText("add").assertExists()
-        compose.runOnIdle { count.value = 2 }
-        compose.onNodeWithText("2 new to buy").assertExists()
+        compose.runOnIdle { names.value = listOf("ice", "limes") }
+        compose.onNodeWithText("to buy: ice, limes").assertExists()
         compose.onNodeWithText("add").assertExists()
     }
 
@@ -81,7 +81,7 @@ class ChatListUiTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
                 ChatOffer(
-                    2,
+                    listOf("ice", "chips"),
                     made = false,
                     enabled = true,
                     onClick = {},
@@ -211,16 +211,31 @@ class ChatListUiTest {
 
 
     @Test fun theClaimButtonSaysWhatItDoes() {
-        val getter = mutableStateOf<String?>(null)
+        val getter = mutableStateOf<Adder?>(null)
         val tapped = mutableListOf<Boolean>()
         compose.setContent { ClaimButton(getter.value) { tapped += it } }
         compose.onNodeWithText("i'll get this").assertHeightIsAtLeast(48.dp).performClick()
-        compose.runOnIdle { getter.value = "maya" }
+        compose.runOnIdle { getter.value = Adder("M", "maya") }
         compose.onNodeWithText("maya is getting this.").assertExists()
         compose.onNodeWithText("i'll get this instead").performClick()
-        compose.runOnIdle { getter.value = "you" }
+        compose.runOnIdle { getter.value = Adder("Av", "you", isYou = true) }
         compose.onNodeWithText("you're getting this.").assertExists()
         compose.onNodeWithText("i can't get this").performClick()
         compose.runOnIdle { assertEquals(listOf(true, true, false), tapped) }
+    }
+
+    @Test fun whatIsNotAnItemCanBeSaidOnASmallScreenWithLargeText() {
+        val picks = listOf(ChatPick("wine", listOf("line-1")), ChatPick("bread", listOf("line-2")))
+        var refused = emptyList<ChatPick>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                Box(Modifier.width(320.dp)) { ChatPreviewContent(picks, onMake = {}, onRefuse = { refused = it }) }
+            }
+        }
+        compose.onNodeWithText("> these aren't items").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(picks, refused)
+        compose.onNodeWithText("[x] wine").performClick()
+        compose.onNodeWithText("> unticked aren't items").performClick()
+        assertEquals(picks.take(1), refused)
     }
 }
