@@ -405,7 +405,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         Memory.queue.execute { files.forEach { app.deleteDatabase(it) } }
     }
     /** Shared lists leave this phone with the account. The others stay, also the one that is open. */
-    fun signedOut() = switch(privateIn(file),true)
+    fun signedOut() { MealDrafts.clear(app.applicationContext); switch(privateIn(file),true) }
     private fun switch(next:String?, clear:Boolean) {
         val oldFile=file
         val before=open
@@ -562,6 +562,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         app.startActivity(Intent.createChooser(send,"invite"))
                     }
                     // The server only knows about shared lists.
+                    if ((command=="leave" || command=="drop_list") && current!=null) MealDrafts.remove(app.applicationContext,current)
                     switch(next ?: privateIn(file),false)
                     if (next==current) {
                         refreshInactive()
@@ -681,6 +682,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     } else if (!response.has("house")) {
                         syncing=false
                         discard(listOf(local))
+                        house?.let { MealDrafts.remove(app.applicationContext, it) }
                         switch(null,false)
                     } else {
                         val changes=response.getJSONArray("changes")

@@ -154,7 +154,7 @@ class FlagsTest {
         start(known = emptySet(), fetch = { fetches++; file })
         assertEquals(0, fetches)
         assertFalse(Flags.on("live_shopping"))
-        assertTrue("the shipped app knows no flags yet", Flags.knownFlags.isEmpty())
+        assertEquals(setOf("plan_meal"), Flags.knownFlags)
     }
 
     @Test fun releaseIgnoresGradleOverrideAndDebugUsesIt() {

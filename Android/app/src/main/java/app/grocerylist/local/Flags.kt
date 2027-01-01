@@ -17,7 +17,7 @@ internal data class FlagRule(val min: Int, val percent: Int)
 
 internal object Flags {
     /** Names this app knows and may ask about. Empty until a feature uses one, so no request is made yet. */
-    internal val knownFlags: Set<String> = emptySet()
+    internal val knownFlags: Set<String> = setOf("plan_meal")
 
     private const val PREFS = "flags"
     private const val KEY_FILE = "file"
