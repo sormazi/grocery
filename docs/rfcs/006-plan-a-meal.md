@@ -1,6 +1,6 @@
 # RFC 006: Planning a meal together
 
-**Status:** Draft, waits for Agent 5's review | **Author:** A1 | **Built by:** A3 (server), A2 (app), A6 (reminders) | **Avi approval:** flow, words and privacy sentence, December 31, 2026. Publishing the policy and each deploy still need a yes. The drawings are approved separately
+**Status:** Accepted January 1, 2027 (reviewed by Agent 5 at ca855cb) | **Author:** A1 | **Built by:** A3 (server), A2 (app), A6 (reminders) | **Avi approval:** flow, words and privacy sentence, December 31, 2026. Publishing the policy and each deploy still need a yes. The drawings are approved separately
 **Tickets:** G-410 (drafting on the server), G-411 (plan in the app), G-412 (reminders)
 
 ## 1. Problem and goal
@@ -36,9 +36,9 @@ An RFC 005 message with one more optional field, and its things as ordinary rows
   { "id": "<item uuid>", "name": "6 limes", "done": false, "action": "add", "source": "chat", "from": ["<message uuid>"] } ] }
 ```
 - **A valid `plan`** sits on a row with `say: true`. `what` is 1 to 60 long after trimming, without control characters or line breaks. `for` is a whole number from 1 to 50. `at` is the start in milliseconds. Every length in this RFC counts like Kotlin's and JavaScript's `length`. Anything else (`null`, a missing field, `for: 51`) is no plan: the rest of the row works as if `plan` were not there.
-- **Changing it** is an RFC 005 `edit` row, with `say: true`, that carries `text` and the whole `plan`. In `seq` order, every edit sets the text, an edit with a valid plan replaces the whole plan, and any other edit keeps the plan. An edit counts when the text **or** the plan differs, both when written and when read. As in RFC 005 the replay takes edits from any member. The app offers them only to the person who made the plan.
+- **Changing it** is an RFC 005 `edit` row, with `say: true`, that carries `text` and the whole `plan`. In `seq` order, every edit sets the text, an edit with a valid plan replaces the whole plan, and any other edit keeps the plan. A message that was not shared as a plan never becomes one by an edit. An edit counts when the text **or** the plan differs, both when written and when read. As in RFC 005 the replay takes edits from any member. The app offers them only to the person who made the plan.
 - **The sentence.** The app writes it from the plan's fields, at sharing and again at every change, in the author's time zone. The day is a weekday when it is less than 7 days away, otherwise a date ("tacos for 5, fri jan 22, 7 pm"). A plan has no other way to edit its text. Only an older app can make the two disagree. Then the message shows its text as it is, and the paper, the count and the reminders follow `plan`.
-- **Limits when sharing or changing:** `at` lies between now and one year from now, and there are 1 to 40 things. Without a thing, **share with everyone** is off. Things crossed out in the draft are not shared.
+- **Limits when sharing or changing:** `at` lies between now and one year from now, and a plan is shared with 1 to 40 things. Changing it later doesn't look at the number of things. Without a thing, **share with everyone** is off. Things crossed out in the draft are not shared.
 - **After a change** the things stay as they are, also when the meal or the number of people changed. The change has the usual undo, which is another edit.
 - **Deleting it** is the RFC 005 `delete` row, the only way to end a plan early. Its things stay on the list, because someone may already have them. The undo right after sharing takes back both.
 - A list can have several plans. Nothing stops two people from planning the same dinner, and each can delete theirs.
@@ -49,7 +49,7 @@ An RFC 005 message with one more optional field, and its things as ordinary rows
 - **Its things** are the items whose `from` names the message. Every member can add one from the plan's paper, which writes `from`, and delete or buy one, as on any list. An item that was on the list before is not part of the plan, even with the same name. Sharing always adds rows of its own and never changes an older one.
 - **Counted by item id, never by product**, as RFC 003 does for claims. Two "6 limes" of one plan are two things. A different "6 limes" that is crossed out changes nothing here.
 - **Taken** means that someone holds it, or that it is crossed out or bought. Deleted things are in neither number. With no things left, the message shows only its text.
-- **Nobody can claim the message itself.** RFC 003 lets a claim name a message, which would take all its things at once. For a message with a valid plan the app never writes such a row, and "i'll get this" as a reply to it claims nothing. **pick something** is the way.
+- **Nobody can claim the message itself.** RFC 003 lets a claim name a message, which would take all its things at once. For a message with a valid plan the app never writes such a row, and "i'll get this" as a reply to it claims nothing. `Plan.kt` also ignores such a claim when it receives one. **pick something** is the way.
 - One function in `Plan.kt` answers all of this, for the message and for the reminders.
 
 ### The offer
