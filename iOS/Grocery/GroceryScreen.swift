@@ -22,6 +22,7 @@ struct GroceryScreen: View {
     @State private var showLists = false
     @State private var showInvite = false
     @State private var showAccount = false
+    @State private var inviteAfterLists = false
     @State private var editItem: Item?
     @State private var editName = ""
     @State private var purchasedExpanded = false
@@ -50,7 +51,12 @@ struct GroceryScreen: View {
             .sheet(isPresented: $showLists) {
                 ListsView(model: model, onReviewInvite: {
                     showLists = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showInvite = true }
+                    inviteAfterLists = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        guard inviteAfterLists, !model.invite.isEmpty else { return }
+                        inviteAfterLists = false
+                        showInvite = true
+                    }
                 })
             }
             .fullScreenCover(isPresented: $showInvite) {
@@ -82,10 +88,11 @@ struct GroceryScreen: View {
                 model.resume()
             }
             .onChange(of: model.invite) { _, value in
-                if !value.isEmpty {
-                    if !spotlight { showInvite = true }
-                } else {
+                if value.isEmpty {
+                    inviteAfterLists = false
                     showInvite = false
+                } else if !spotlight && !showLists && !inviteAfterLists {
+                    showInvite = true
                 }
             }
             .onChange(of: model.uid) { _, uid in

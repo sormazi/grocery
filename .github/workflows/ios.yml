@@ -5,6 +5,9 @@ on:
     paths:
       - 'iOS/**'
       - 'supabase/tests/journals.json'
+      - '.github/ios-fake/**'
+      - '.github/ios-ui/**'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
 
 permissions:
@@ -56,3 +59,14 @@ jobs:
             echo "::error title=iOS replay failed::$msg"
             exit "$status"
           fi
+
+  ui:
+    name: ui
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Run UI tests with the fake server
+        run: bash .github/ios-ui/run.sh 8787

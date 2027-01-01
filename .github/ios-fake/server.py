@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Fake server for the iOS pictures. No live server and no keys."""
+"""Fake server for the iOS pictures and UI tests. No live server and no keys."""
+import copy
 import json
+import socket
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 MEMBER = "10000000-0000-4000-8000-000000000001"
@@ -10,8 +13,10 @@ GUEST = "10000000-0000-4000-8000-0000000000a1"
 ZERO = "00000000-0000-0000-0000-000000000000"
 SHARED = "20000000-0000-4000-8000-000000000001"
 JOIN = "30000000-0000-4000-8000-000000001001"
+CREATED = "40000000-0000-4000-8000-000000000001"
+NAMES = {MEMBER: "sam", OTHER: "maya"}
 
-CHANGES = [
+DEFAULT_CHANGES = [
     {"seq": 1, "actor": MEMBER, "at": 1000, "payload": {
         "kind": "list", "id": "c0000000-0000-4000-8000-000000000001", "time": 1000,
         "rows": [
@@ -38,12 +43,98 @@ CHANGES = [
             {"id": "i0000000-0000-4000-8000-000000000002", "name": "eggs", "done": False, "action": "claim", "source": "browser"},
         ]}},
 ]
-REVISION = 4
 
-LISTS = [
-    {"id": SHARED, "name": "weekend trip", "temporary": False, "owner": MEMBER},
-]
-MEMBERS = [{"id": MEMBER, "name": "sam"}, {"id": OTHER, "name": "maya"}]
+
+class State:
+    def __init__(self):
+        self.reset({"pictures": True})
+
+    def reset(self, options=None):
+        options = options or {}
+        self.down = False
+        owner = options.get("owner", MEMBER)
+        name = options.get("name", "weekend trip")
+        changes = options.get("changes")
+        if changes is None:
+            changes = DEFAULT_CHANGES if options.get("pictures") else []
+        self.lists = {
+            SHARED: {"id": SHARED, "name": name, "temporary": False, "owner": owner},
+        }
+        self.members = {
+            SHARED: [MEMBER, OTHER] if owner == MEMBER else [OTHER, MEMBER],
+        }
+        self.changes = {SHARED: copy.deepcopy(changes)}
+        self.revision = {SHARED: max([c["seq"] for c in self.changes[SHARED]], default=0)}
+        self.active = SHARED
+        self.ops_received = []
+        self.sync_requests = 0
+
+    def directory(self):
+        out = {
+            "lists": [self.lists[i] for i in self.lists if MEMBER in self.members.get(i, [])],
+            "link": True,
+        }
+        active = self.active if self.active in self.lists and MEMBER in self.members.get(self.active, []) else None
+        if active is not None:
+            out["house"] = active
+            out["owner"] = self.lists[active]["owner"]
+            out["members"] = [
+                {"id": member, "name": NAMES.get(member, member[:8])}
+                for member in self.members.get(active, [])
+            ]
+        else:
+            out["owner"] = None
+            out["members"] = []
+        return out
+
+    def join(self, code):
+        if str(code).lower() != JOIN.lower():
+            return None
+        if JOIN not in self.lists:
+            self.lists[JOIN] = {"id": JOIN, "name": "party list", "temporary": False, "owner": OTHER}
+            self.members[JOIN] = [OTHER]
+            self.changes[JOIN] = []
+            self.revision[JOIN] = 0
+        if MEMBER not in self.members[JOIN]:
+            self.members[JOIN].append(MEMBER)
+        self.active = JOIN
+        return self.directory()
+
+    def sync(self, house, after, ops):
+        if house not in self.lists or MEMBER not in self.members.get(house, []):
+            return {"house": None}
+        self.sync_requests += 1
+        for op in ops or []:
+            if not isinstance(op, dict):
+                continue
+            self.ops_received.append(copy.deepcopy(op))
+            op_id = op.get("id")
+            existing = any(change.get("payload", {}).get("id") == op_id for change in self.changes.get(house, []))
+            if existing:
+                continue
+            seq = self.revision.get(house, 0) + 1
+            self.revision[house] = seq
+            self.changes.setdefault(house, []).append({
+                "seq": seq, "actor": MEMBER, "at": int(time.time() * 1000),
+                "payload": copy.deepcopy(op),
+            })
+        changes = [c for c in self.changes.get(house, []) if c["seq"] > after]
+        return {"house": house, "revision": self.revision.get(house, 0), "changes": changes}
+
+    def snapshot(self):
+        return {
+            "down": self.down,
+            "ops_received": self.ops_received,
+            "sync_requests": self.sync_requests,
+            "lists": self.lists,
+            "members": self.members,
+            "changes": self.changes,
+            "revision": self.revision,
+            "active": self.active,
+        }
+
+
+STATE = State()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,6 +149,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def drop(self):
+        self.close_connection = True
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.connection.close()
+        except OSError:
+            pass
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
         raw = self.rfile.read(length) if length else b"{}"
@@ -65,7 +164,19 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8") or "{}")
         except Exception:
             body = {}
+        if not isinstance(body, dict):
+            body = {}
         path = self.path.split("?")[0]
+        if path == "/test/reset":
+            STATE.reset(body)
+            return self.reply({"ok": True})
+        if path == "/test/down":
+            STATE.down = bool(body.get("down", True))
+            return self.reply({"down": STATE.down})
+        if path == "/test/state":
+            return self.reply(STATE.snapshot())
+        if STATE.down:
+            return self.drop()
         if path == "/auth/v1/otp":
             return self.reply({})
         if path == "/auth/v1/verify":
@@ -91,29 +202,61 @@ class Handler(BaseHTTPRequestHandler):
             command = body.get("command", "")
             house = body.get("house")
             if command == "status":
-                return self.reply({"lists": LISTS, "house": SHARED, "owner": MEMBER, "members": MEMBERS, "link": True})
+                return self.reply(STATE.directory())
             if command == "sync":
                 after = int(body.get("after_seq") or 0)
-                changes = [c for c in CHANGES if c["seq"] > after]
-                return self.reply({"house": house or SHARED, "revision": REVISION, "changes": changes})
-            if command in ("create", "rename", "invite"):
-                name = (body.get("options") or {}).get("name", "shared list")
-                lists = [{"id": SHARED, "name": name, "temporary": False, "owner": MEMBER}]
-                out = {"lists": lists, "house": SHARED, "owner": MEMBER, "members": MEMBERS}
-                if command == "invite":
+                return self.reply(STATE.sync(house, after, body.get("ops") or []))
+            if command == "join":
+                joined = STATE.join(body.get("arg", ""))
+                if joined is None:
+                    return self.reply({"error": "invite expired"}, 400)
+                return self.reply(joined)
+            if command == "rename":
+                if house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
+                    name = (body.get("options") or {}).get("name", STATE.lists[house]["name"])
+                    STATE.lists[house]["name"] = name
+                    STATE.active = house
+                return self.reply(STATE.directory())
+            if command == "create":
+                option = body.get("options") or {}
+                STATE.lists[CREATED] = {"id": CREATED, "name": option.get("name", "shared list"),
+                                        "temporary": bool(option.get("temporary", False)), "owner": MEMBER}
+                STATE.members[CREATED] = [MEMBER]
+                STATE.changes[CREATED] = []
+                STATE.revision[CREATED] = 0
+                STATE.active = CREATED
+                return self.reply(STATE.directory())
+            if command == "invite":
+                out = STATE.directory()
+                if out.get("owner") == MEMBER:
                     out["invite"] = JOIN
                 return self.reply(out)
-            if command == "join":
-                lists = LISTS + [{"id": JOIN, "name": "party list", "temporary": False, "owner": OTHER}]
-                return self.reply({"lists": lists, "house": JOIN, "owner": OTHER, "members": MEMBERS})
             if command in ("leave", "drop_list", "remove"):
-                return self.reply({"lists": LISTS, "house": None, "owner": None, "members": []})
-            return self.reply({"lists": LISTS, "house": SHARED, "owner": MEMBER, "members": MEMBERS})
+                if command == "leave" and house in STATE.lists and STATE.lists[house]["owner"] != MEMBER:
+                    if house in STATE.members and MEMBER in STATE.members[house]:
+                        STATE.members[house].remove(MEMBER)
+                    if STATE.active == house:
+                        STATE.active = None
+                elif command == "drop_list" and house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
+                    STATE.members.pop(house, None)
+                    STATE.lists.pop(house, None)
+                    STATE.active = None
+                elif command == "remove" and house in STATE.lists and STATE.lists[house]["owner"] == MEMBER:
+                    member = body.get("arg")
+                    if member in STATE.members.get(house, []):
+                        STATE.members[house].remove(member)
+                return self.reply(STATE.directory())
+            return self.reply(STATE.directory())
         self.reply({"error": "not found"}, 404)
 
     def do_GET(self):
-        if self.path == "/health":
+        path = self.path.split("?")[0]
+        if path == "/health":
             return self.reply({"ok": True})
+        if path == "/test/state":
+            return self.reply(STATE.snapshot())
+        if STATE.down:
+            return self.drop()
         self.reply({"error": "not found"}, 404)
 
 

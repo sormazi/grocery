@@ -69,6 +69,28 @@ final class Grocery: NSObject, ObservableObject {
         #endif
     }
 
+    /// True when the app was launched by UI tests on the simulator.
+    static var uiTestMode: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["GROCERY_UI_TEST"] == "1"
+        #else
+        return false
+        #endif
+    }
+
+    /// UI tests start from empty storage when they ask for it.
+    static func resetForTests() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["GROCERY_TEST_RESET"] == "1" else { return }
+        if let bundle = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundle)
+        }
+        UserDefaults.standard.synchronize()
+        LocalStore.clearAll()
+        Keychain.delete()
+        #endif
+    }
+
     var activeList: ListSummary {
         if let found = lists.first(where: { $0.id == activeListId }) { return found }
         if let id = activeListId { return ListSummary(id: id, name: "shared list", temporary: false, ownerId: ownerId) }
@@ -79,10 +101,11 @@ final class Grocery: NSObject, ObservableObject {
     var isSharedActive: Bool { activeListId != nil && uid != nil }
 
     override init() {
+        Grocery.resetForTests()
         super.init()
         sessionStarted = nowMs()
         let defaults = UserDefaults.standard
-        if Grocery.pictureMode {
+        if Grocery.pictureMode || Grocery.uiTestMode {
             defaults.set(true, forKey: Grocery.historyNoticeKey)
             defaults.set(true, forKey: Grocery.walkthroughSeenKey)
         }

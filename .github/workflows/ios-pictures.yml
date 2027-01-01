@@ -5,6 +5,9 @@ on:
     paths:
       - 'iOS/**'
       - 'supabase/tests/journals.json'
+      - '.github/ios-fake/**'
+      - '.github/ios-pictures/**'
+      - '.github/workflows/ios-pictures.yml'
   workflow_dispatch:
 
 permissions:
