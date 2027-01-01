@@ -27,6 +27,8 @@ test('says nothing about changes that cancel out or are not the list', () => {
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048,
   privateKeyEncoding: { type:'pkcs8', format:'pem' }, publicKeyEncoding: { type:'spki', format:'pem' } })
 const id = '0b6f4a52-7f0e-4c57-9a51-0d2f3a1b4c5d'
+const LONG_TOKEN = 't'.repeat(200)
+const messageBytes = message => Buffer.byteLength(JSON.stringify({ message }), 'utf8')
 let account = 0
 function world(work, fcm = () => 200, keys = { SUPABASE_SECRET_KEYS:'{"default":"sb_secret_x"}' }) {
   const calls = []
@@ -215,10 +217,11 @@ test('the whole notification stays within 400 characters', async () => {
   const text = describe(changes, 'maya')
   assert.ok(text.length <= 400)
   assert.ok(text.includes('maya: ' + 'z'.repeat(200)))
-  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token:'one', user:'a' }] })
+  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token: LONG_TOKEN, user:'a' }] })
   assert.equal((await w.run()).status, 204)
-  const sent = JSON.parse(w.sent()[0].body).message.data.text
-  assert.ok(sent.length <= 400)
+  const sent = JSON.parse(w.sent()[0].body).message
+  assert.ok(sent.data.text.length <= 400)
+  assert.ok(messageBytes(sent) <= 3800)
 })
 
 
@@ -259,7 +262,7 @@ test('a list without a name uses Grocery for the iPhone title', async () => {
   }
 })
 
-test('the longest emoji text stays under 4 KB in data and alert', async () => {
+test('the longest emoji text stays under 3800 bytes in the whole message', async () => {
   const family = '👨‍👩‍👧‍👦'
   const changes = [
     say(message('a'.repeat(180) + family, { id:'m1' })),
@@ -269,15 +272,15 @@ test('the longest emoji text stays under 4 KB in data and alert', async () => {
   const text = describe(changes, 'maya')
   assert.ok(text.length <= 400 && text.length > 380)
   assert.ok(text.includes(family))
-  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token:'one', user:'a' }] })
+  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token: LONG_TOKEN, user:'a' }] })
   assert.equal((await w.run()).status, 204)
   const raw = w.sent()[0].body
-  assert.ok(Buffer.byteLength(raw, 'utf8') <= 4096)
+  assert.ok(Buffer.byteLength(raw, 'utf8') <= 3800)
   const sent = JSON.parse(raw).message
   assert.equal(sent.data.text, text)
   assert.equal(sent.apns.payload.aps.alert.body, text)
   assert.ok(sent.apns.payload.aps.alert.body.includes(family))
-  assert.ok(Buffer.byteLength(JSON.stringify(sent.apns.payload.aps), 'utf8') <= 4096)
+  assert.ok(messageBytes(sent) <= 3800)
 })
 
 test('a missing Apple key leaves the iPhone token and still reaches Android', async () => {
@@ -298,12 +301,10 @@ test('a missing Apple key leaves the iPhone token and still reaches Android', as
 })
 
 const sentFor = async (changes, who = 'maya', extra = {}) => {
-  const w = world({ house:'h', list:'home', who, changes, devices:[{ token:'one', user:'a' }], ...extra })
+  const w = world({ house:'h', list:'home', who, changes, devices:[{ token: LONG_TOKEN, user:'a' }], ...extra })
   assert.equal((await w.run()).status, 204)
   return JSON.parse(w.sent()[0].body).message
 }
-const partBytes = message => Buffer.byteLength(JSON.stringify(message.data), 'utf8') +
-  Buffer.byteLength(JSON.stringify(message.apns.payload), 'utf8')
 
 test('a message adds messages beside today\'s text and iPhone alert', async () => {
   const changes = [say(message('Ok, see you at 8!'))]
@@ -313,7 +314,7 @@ test('a message adds messages beside today\'s text and iPhone alert', async () =
   assert.equal(sent.data.text, 'maya: Ok, see you at 8!')
   assert.deepEqual(sent.apns.payload.aps,
     { alert:{ title:'home', body:'maya: Ok, see you at 8!' }, sound:'default', 'thread-id':'h' })
-  assert.ok(partBytes(sent) <= 3800)
+  assert.ok(messageBytes(sent) <= 3800)
 })
 
 test('several messages go oldest first, newest three, with who cut at 40', async () => {
@@ -369,8 +370,7 @@ test('size limit counts emoji, quotes and long Japanese in UTF-8 bytes', async (
     say(message('"'.repeat(200), { id:'m3' }))
   ]
   const sent = await sentFor(changes)
-  assert.ok(partBytes(sent) <= 3800)
-  assert.ok(Buffer.byteLength(JSON.stringify(sent), 'utf8') <= 4096)
+  assert.ok(messageBytes(sent) <= 3800)
   const messages = JSON.parse(sent.data.messages)
   assert.ok(messages.length >= 1 && messages.length <= 3)
   assert.ok(messages.length > 0)
@@ -388,7 +388,7 @@ test('over 3800 bytes drops oldest messages first', async () => {
     say(message('う'.repeat(200), { id:'m3' }))
   ]
   const sent = await sentFor(changes, long)
-  assert.ok(partBytes(sent) <= 3800)
+  assert.ok(messageBytes(sent) <= 3800)
   const messages = JSON.parse(sent.data.messages)
   assert.equal(messages.length, 1)
   assert.equal(messages[0].text, 'う'.repeat(200))
@@ -403,9 +403,9 @@ test('over 3800 bytes shortens the last message before falling back', async () =
     message('い'.repeat(200), { id:'m1' }),
     { id:'milk', name:'milk', action:'add', source:'typed' }
   )]
-  const actor = 'あ'.repeat(300)
+  const actor = 'あ'.repeat(200)
   const sent = await sentFor(changes, actor)
-  assert.ok(partBytes(sent) <= 3800)
+  assert.ok(messageBytes(sent) <= 3800)
   const messages = JSON.parse(sent.data.messages)
   assert.equal(messages.length, 1)
   assert.equal(messages[0].who.length, 40)
@@ -415,8 +415,77 @@ test('over 3800 bytes shortens the last message before falling back', async () =
 
   const huge = 'あ'.repeat(500)
   const fallback = await sentFor(changes, huge)
-  assert.ok(partBytes(fallback) <= 3800)
+  assert.ok(messageBytes(fallback) <= 3800)
   assert.equal(Object.hasOwn(fallback.data, 'messages'), false)
   assert.equal(Object.hasOwn(fallback.data, 'changes'), false)
   assert.equal(fallback.data.text, fallback.apns.payload.aps.alert.body)
+})
+
+test('Agent 6 case: long list, sender, Japanese messages and 163 character token fit 3800', async () => {
+  const token = 'k'.repeat(163)
+  const actor = 'あ'.repeat(40)
+  const changes = [
+    say(message('い'.repeat(200), { id:'m1' })),
+    say(message('う'.repeat(200), { id:'m2' })),
+    say(message('え'.repeat(200), { id:'m3' })),
+    list(['add', 'お'.repeat(40)])
+  ]
+  const sent = await sentFor(changes, actor, { list:'お'.repeat(48), devices:[{ token, user:'a' }] })
+  assert.equal(sent.token, token)
+  assert.ok(messageBytes(sent) <= 3800)
+  assert.equal(sent.data.text, describe(changes, actor))
+  assert.equal(sent.apns.payload.aps.alert.title, 'お'.repeat(48))
+  assert.equal(sent.apns.payload.aps.alert.body, sent.data.text)
+})
+
+test('Agent 6 case: 28 character sender, short list and 200 character token fit 3800', async () => {
+  const actor = 'あ'.repeat(28)
+  const changes = [
+    say(message('い'.repeat(200), { id:'m1' })),
+    say(message('う'.repeat(200), { id:'m2' })),
+    say(message('え'.repeat(200), { id:'m3' }))
+  ]
+  const sent = await sentFor(changes, actor, { list:'お'.repeat(4) })
+  assert.equal(sent.token, LONG_TOKEN)
+  assert.ok(messageBytes(sent) <= 3800)
+  assert.equal(sent.data.text, describe(changes, actor))
+  assert.equal(sent.apns.payload.aps.alert.body, sent.data.text)
+})
+
+test('today\'s four fields stay under 3800 bytes at the longest list and Japanese text', async () => {
+  const actor = 'あ'.repeat(64)
+  const names = ['い', 'う', 'え', 'お'].map(letter => letter.repeat(40))
+  const changes = [
+    list(...names.map((name, i) => ['add', name, `a${i}`]), ...names.map((name, i) => ['check', name, `c${i}`]))
+  ]
+  const text = describe(changes, actor)
+  assert.equal(text.length, 400)
+  const sent = await sentFor(changes, actor, { list:'か'.repeat(48) })
+  assert.equal(sent.token, LONG_TOKEN)
+  assert.equal(sent.data.text, text)
+  assert.equal(sent.apns.payload.aps.alert.body, text)
+  assert.equal(sent.apns.payload.aps.alert.title, 'か'.repeat(48))
+  assert.deepEqual(Object.keys(sent.data), ['user', 'house', 'list', 'text'])
+  assert.ok(messageBytes(sent) <= 3800)
+})
+
+test('two devices with tokens of different lengths each fit 3800 bytes', async () => {
+  const short = 's'.repeat(64)
+  const long = 'l'.repeat(200)
+  const actor = 'あ'.repeat(28)
+  const changes = [
+    say(message('い'.repeat(200), { id:'m1' })),
+    say(message('う'.repeat(200), { id:'m2' })),
+    say(message('え'.repeat(200), { id:'m3' }))
+  ]
+  const w = world({ house:'h', list:'お'.repeat(4), who:actor, changes,
+    devices:[{ token:short, user:'a' }, { token:long, user:'b' }] })
+  assert.equal((await w.run()).status, 204)
+  const sent = w.sent().map(c => JSON.parse(c.body).message)
+  assert.deepEqual(sent.map(m => m.token), [short, long])
+  for (const message of sent) assert.ok(messageBytes(message) <= 3800)
+  assert.equal(sent[0].data.text, sent[1].data.text)
+  assert.equal(sent[0].apns.payload.aps.alert.title, sent[1].apns.payload.aps.alert.title)
+  const count = message => message.data.messages ? JSON.parse(message.data.messages).length : 0
+  assert.ok(count(sent[0]) >= count(sent[1]))
 })

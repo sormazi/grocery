@@ -168,11 +168,10 @@ function database(env, send) {
 
 const PUSH_BYTES = 3800
 const utf8Bytes = value => new TextEncoder().encode(value).length
-const fitsPush = (data, payload) =>
-  utf8Bytes(JSON.stringify(data)) + utf8Bytes(JSON.stringify(payload)) <= PUSH_BYTES
 
-function pushData(base, parts, payload) {
+function pushData(base, parts, messageFor) {
   if (!parts.messages.length) return base
+  const fits = data => utf8Bytes(JSON.stringify({ message: messageFor(data) })) <= PUSH_BYTES
   const build = list => {
     const data = { ...base, messages: JSON.stringify(list) }
     if (parts.changes) data.changes = parts.changes
@@ -180,7 +179,7 @@ function pushData(base, parts, payload) {
   }
   let list = parts.messages.slice()
   let data = build(list)
-  while (!fitsPush(data, payload)) {
+  while (!fits(data)) {
     if (list.length > 1) {
       list = list.slice(1)
       data = build(list)
@@ -190,7 +189,7 @@ function pushData(base, parts, payload) {
     for (let most = last.text.length - 1; most >= 1; most--) {
       const shorter = [{ who: last.who, text: clipUtf16(last.text, most) }]
       const attempt = build(shorter)
-      if (fitsPush(attempt, payload)) return attempt
+      if (fits(attempt)) return attempt
     }
     return base
   }
@@ -213,13 +212,13 @@ export async function handle(request, env, send = fetch) {
     const text = clipUtf16(what, 400)
     const title = typeof work.list === 'string' && work.list.trim() ? work.list : 'Grocery'
     const expiration = String(Math.floor(Date.now() / 1000) + 6 * 60 * 60)
+    const android = { priority:'HIGH', ttl:'21600s' }
+    const headers = { 'apns-push-type':'alert', 'apns-priority':'10', 'apns-expiration':expiration }
     const payload = { aps: { alert: { title, body: text }, sound:'default', 'thread-id':work.house } }
     const results = await Promise.allSettled(work.devices.map(async device => {
       const base = { user: device.user, house: work.house, list: work.list, text }
-      const message = { token: device.token, android: { priority:'HIGH', ttl:'21600s' },
-        data: pushData(base, parts, payload),
-        apns: { headers: { 'apns-push-type':'alert', 'apns-priority':'10', 'apns-expiration':expiration },
-          payload } }
+      const messageFor = data => ({ token: device.token, android, data, apns: { headers, payload } })
+      const message = messageFor(pushData(base, parts, messageFor))
       const post = () => send(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
         method:'POST', headers: { Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
         body: JSON.stringify({ message }) })
