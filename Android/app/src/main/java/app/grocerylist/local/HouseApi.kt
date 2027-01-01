@@ -48,6 +48,11 @@ private const val LOOKED = "seen"
 internal fun WebSocket.sayLooked(house:String) = send(JSONObject().put("topic","realtime:house-$house").put("event","broadcast")
     .put("payload",JSONObject().put("type","broadcast").put("event",LOOKED).put("payload",JSONObject())).put("ref",LOOKED).toString())
 
+/** Tells present members whether this member is typing. Never carries text, length, or name. */
+internal fun WebSocket.sayTyping(house:String, uid:String, on:Boolean) = send(JSONObject().put("topic","realtime:house-$house").put("event","broadcast")
+    .put("payload",JSONObject().put("type","broadcast").put("event",TYPING)
+        .put("payload",JSONObject().put("id",uid).put("on",on))).put("ref",TYPING).toString())
+
 internal class AccountError(val display:String,private val code:Int=0): Exception() {
     /** The server is having trouble, so the same request may work later. */
     val passing get() = code==429 || code>=500
@@ -178,7 +183,7 @@ internal class HouseApi(context:Context) : BackupServer {
     fun seen(house:String,upto:Long,share:Boolean?) =
         post("/rest/v1/rpc/list_seen",JSONObject().put("house",house).put("upto",upto).put("share",share),token())
 
-    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,looked:()->Unit,changed:()->Unit,lost:()->Unit):WebSocket {
+    fun subscribe(house:String,uid:String,present:(Set<String>)->Unit,looked:()->Unit,changed:()->Unit,lost:()->Unit,typing:(JSONObject?)->Unit={}):WebSocket {
         val jwt = token()
         val req = Request.Builder().url(url+"/realtime/v1/websocket?apikey="+key+"&vsn=1.0.0").build()
         val presence = Presence()
@@ -213,7 +218,10 @@ internal class HouseApi(context:Context) : BackupServer {
                         present(presence.users)
                     }
                     "postgres_changes" -> changed()
-                    "broadcast" -> if (payload?.optString("event")==LOOKED) looked()
+                    "broadcast" -> when (payload?.optString("event")) {
+                        LOOKED -> looked()
+                        TYPING -> runCatching { typing(payload.optJSONObject("payload")) }
+                    }
                     "phx_reply","system" -> if (payload?.optString("status")=="error") webSocket.cancel()
                         else if (body.optString("ref")=="1") { track(webSocket); changed() }
                         else if ( body.optString("event")=="system") changed()

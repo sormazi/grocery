@@ -14,7 +14,12 @@ import java.util.concurrent.Executors
 
 /** The author of every change made from a browser, as in supabase/guest/schema.sql. */
 internal const val GUEST = "00000000-0000-0000-0000-000000000000"
-internal data class Adder(val initial:String, val name:String)
+/** The last change this phone had on screen, by list. */
+private const val READ = "read-"
+internal data class Adder(val symbol:String, val name:String, val isYou:Boolean=false) {
+    /** For a screen reader, who hears the whole name. */
+    val isGetting get() = if (isYou) "you're getting it" else "$name is getting it"
+}
 
 internal class Household(private val app:GroceryActivity) : ListDirectory {
     private val prefs = app.getSharedPreferences("house",0)
@@ -39,11 +44,62 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         private set
     private var saw = 0L
     private var told = 0L
+    /** The last change that was on screen before the list was opened, or null when this phone never kept it. */
+    private var left:Long? = null
+    /**
+     * The changes that came while the list was not on screen: after the first, up to the second. Null until the list has
+     * caught up, and on a phone that sees this list for the first time, where everything would be new.
+     */
+    var missed by mutableStateOf<Pair<Long,Long>?>(null)
+        private set
+    /** Highest server revision when this phone first caught up while open. Null means not caught up yet (stay silent). */
+    var liveFrom by mutableStateOf<Long?>(null)
+        private set
+    private var opening = false
+    private class Turned(val house:String?, val left:Long?, val missed:Pair<Long,Long>?, val opening:Boolean)
+    /** Whoever answers has read it. */
+    fun caughtUp() { missed=null; opening=false }
     private var deaf = false
     /** Replaced in tests, which have no server. */
     internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
     internal var askSync:(String,Long,JSONArray)->JSONObject = { list,after,ops -> api.rpc("sync",list,after=after,ops=ops) }
+    internal var listen:(String,String,(Set<String>)->Unit,()->Unit,()->Unit,()->Unit,(JSONObject?)->Unit)->WebSocket = api::subscribe
     private val lookAgain = Runnable { askWhoSaw() }
+    internal val typingState = TypingState()
+    var typingNow by mutableStateOf<List<String>>(emptyList())
+        private set
+    private val expireTyping = Runnable {
+        if (typingState.expire()) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
+    private fun scheduleTypingExpiry() {
+        main.removeCallbacks(expireTyping)
+        val delay = typingState.nextExpiryDelayMs() ?: return
+        main.postDelayed(expireTyping, delay)
+    }
+    internal fun receiveTyping(payload: JSONObject?) {
+        val (id, on) = parseTyping(payload) ?: return
+        if (typingState.receive(id, on, uid, present, seen?.sharing == true)) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
+    internal fun setTyping(on: Boolean) {
+        val current = house ?: return
+        val me = uid ?: return
+        if (!conversations) return
+        if (typingState.shouldSend(on, present.any { it != me }, seen?.sharing == true)) {
+            runCatching { socket?.sayTyping(current, me, on) }
+        }
+    }
+    internal fun typingArrivedMessage(actor: String?) {
+        if (actor != null && typingState.onMessageFrom(actor)) {
+            typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+            scheduleTypingExpiry()
+        }
+    }
     var ownerId by mutableStateOf<String?>(null)
     val owner get() = uid!=null && uid==ownerId
     /** Whether the group invite link of this list is on. Only its owner is told. */
@@ -94,14 +150,25 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         /** The shared list on screen. It updates live, so it needs no notifications. */
         @Volatile var visible:String? = null
             private set
+        /** What was new on the list before the phone was turned. It is still new after that. */
+        private var turned:Turned? = null
     }
     internal val push = Push(app.applicationContext)
 
     // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
-    init { Memory.queue.execute { Outbox.release(app.applicationContext) } }
+    init { if (turned==null) Memory.queue.execute { Outbox.release(app.applicationContext) } }
 
     fun resume() {
+        liveFrom=null
         lastRefresh=0L
+        // Coming back from a permission question isn't opening the list again.
+        if (!active) {
+            val before=turned?.takeIf { it.house==house }
+            turned=null
+            left=if (before!=null) before.left else house?.let { prefs.getLong(READ+it,-1L) }?.takeIf { it>=0 }
+            missed=before?.missed
+            opening=before?.opening ?: true
+        }
         active = true
         deaf = false
         visible = house
@@ -125,13 +192,17 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         sync()
     }
 
-    fun pause() {
+    /** [turning] when Android only makes the screen again, such as after turning the phone. */
+    fun pause(turning:Boolean=false) {
+        liveFrom=null
+        if (!turning) setTyping(false)
+        turned=if (turning) Turned(house,left,missed,opening) else null
         active = false
         visible = null
         runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connections) }
         connection=null
         disconnect()
-        Outbox.schedule(app.applicationContext)
+        if (!turning) Outbox.schedule(app.applicationContext)
     }
 
     private fun disconnect() {
@@ -139,6 +210,10 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         socket?.cancel()
         socket=null
         present=emptySet()
+        typingState.clear()
+        typingState.resetSent()
+        typingNow=emptyList()
+        main.removeCallbacks(expireTyping)
         main.removeCallbacks(heartbeat)
         main.removeCallbacks(lookAgain)
     }
@@ -147,6 +222,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     fun saw(seq:Long) {
         if (house==null || !active || seq<=saw) return
         saw=seq
+        prefs.edit().putLong(READ+house,seq).apply()
         lookSoon()
     }
     /** Changes come in bursts, and one answer covers them all. */
@@ -373,23 +449,32 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         prefs.edit().putString("names",JSONObject(known).toString()).apply()
     }
 
+    /** Members come in the order they joined. Kept for when they can't be loaded, so nobody is called something else offline. */
+    private val symbols by derivedStateOf {
+        if (members.isNotEmpty()) symbols(members.map { (id,name) -> id to name.ifBlank { id } },names)
+        else prefs.getString("symbols:$house",null)?.let { saved -> JSONObject(saved).run { keys().asSequence().associateWith(::getString) } }.orEmpty()
+    }
+    /** Two letters that stand for someone. When someone leaves, whoever wanted the same letters after them can get those. */
+    fun symbol(id:String):String = symbols[id] ?: symbols(listOf(id to names[id].orEmpty())).getValue(id)
+
     /** Who added an item, or null when it was you or the names are still loading. */
     fun adder(author:String?):Adder? = when {
         author==null || author==uid -> null
         author==GUEST -> Adder("?","someone with the link")
-        author in names -> names.getValue(author).let { Adder(it.take(1).uppercase(),it) }
+        author in names -> Adder(symbol(author),names.getValue(author))
         members.isEmpty() -> null
         else -> Adder("?","someone who left")
     }
 
     /** Who is getting an item, in the words of the list. Null when nobody is, also when whoever said so has left. */
-    fun getter(by:String?):String? = when {
+    fun getter(by:String?):Adder? = when {
         by==null -> null
-        by==uid -> "you"
+        // The same tile as on everyone else's phone. Until the names are there, there are no letters to show.
+        by==uid -> Adder(if (by in names) symbol(by) else "you","you",isYou=true)
         // Browser guests have no name yet.
-        by==GUEST -> "someone"
+        by==GUEST -> Adder("?","someone")
         members.isNotEmpty() && members.none { it.first==by } -> null
-        else -> names[by] ?: "someone"
+        else -> names[by]?.let { Adder(symbol(by),it) } ?: Adder("?","someone")
     }
 
     fun run(command:String,arg:String?=null,email:String="") {
@@ -459,6 +544,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     }
                     linkOn=response.optBoolean("link")
                     remember(members)
+                    prefs.edit().putString("symbols:$house",JSONObject(symbols).toString()).apply()
                     if (command=="join") {
                         if (next!=null) {
                             prefs.edit().putString(LINK+arg,next).apply()
@@ -561,14 +647,21 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     val (cursor,pending)=snapshot.getOrThrow()
                     val response=askSync(current,cursor,pending)
                     if (response.has("house") && socket==null && epoch==generation) {
-                        val ws=api.subscribe(current,prefs.getString("uid",null).orEmpty(),{ main.post { if (generation==epoch) {
-                                // Someone who just opened the list needs a moment before they have seen it.
-                                if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
-                                present=it
-                            } } },
-                            { main.post { if (generation==epoch && awaiting()) lookSoon() } },{ main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } },{
-                            main.post { if (generation==epoch) { disconnect(); reconnect() } }
-                        })
+                        val onPresent: (Set<String>) -> Unit = { main.post { if (generation==epoch) {
+                            // Someone who just opened the list needs a moment before they have seen it.
+                            if ((it-present).isNotEmpty() && awaiting()) lookSoon(3000L)
+                            present=it
+                            if (typingState.onPresence(it)) {
+                                typingNow = if (seen?.sharing == true) typingState.active else emptyList()
+                                scheduleTypingExpiry()
+                            }
+                        } } }
+                        val onLooked: () -> Unit = { main.post { if (generation==epoch && awaiting()) lookSoon() } }
+                        val onChanged: () -> Unit = { main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } }
+                        val onLost: () -> Unit = { main.post { if (generation==epoch) { disconnect(); reconnect() } } }
+                        val ws = listen(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost) { payload ->
+                            main.post { if (generation==epoch) receiveTyping(payload) }
+                        }
                         main.post {
                             if (epoch==generation && active) {
                                 socket=ws
@@ -591,6 +684,9 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         switch(null,false)
                     } else {
                         val changes=response.getJSONArray("changes")
+                        for (i in 0 until changes.length()) {
+                            changes.optJSONObject(i)?.optString("actor")?.takeIf { it.isNotEmpty() }?.let(::typingArrivedMessage)
+                        }
                         val revision=app.revision
                         Memory.queue.execute {
                             val apply=runCatching {
@@ -612,11 +708,16 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                                 apply.onSuccess { (list,more) ->
                                     offline=false
                                     retry=2000
+                                    if (liveFrom==null && !more) liveFrom=response.getLong("revision")
                                     if (list!=null) app.remote(list,revision)
                                     else if (changes.length()>0) app.sent()
                                     if (seen==null || saw>told || awaiting()) lookSoon()
                                     val repeat=again || more
                                     again=false
+                                    if (opening && !more) {
+                                        opening=false
+                                        missed=left?.let { it to response.getLong("revision") }
+                                    }
                                     if (repeat) sync()
                                 }.onFailure { message="sync failed"; reconnect() }
                             }

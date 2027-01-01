@@ -37,7 +37,10 @@ class ChatShoppingTest {
         field.isAccessible = true
         field.set(null, null)
     }
+    /** These are the headings of a chat list without the paper. ConversationTest has the other one. */
+    @Before fun off() { conversations = false }
     @After fun clean() {
+        conversations = BuildConfig.CONVERSATION
         controller?.pause()?.stop()?.destroy()
         Memory.queue.submit {}.get()
         shadowOf(Looper.getMainLooper()).idle()
@@ -74,6 +77,50 @@ class ChatShoppingTest {
 
     private fun evening() = start("u1" to "where are you?", "u2" to "on my way", "u2" to "lol", "u1" to "chips?", "u1" to "wine?", "u2" to "whatever you like", "u1" to "ice")
 
+    @Test fun whatIsNotAnItemIsNotOfferedAgain() {
+        evening()
+        screen.onNodeWithText("make a list").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("> these aren't items").assertExists()
+        screen.onNodeWithText("[x] wine").performClick()
+        screen.onNodeWithText("> unticked aren't items").performClick()
+        settle()
+        assertEquals(listOf("chips", "ice"), offered)
+        act { undo() }
+        assertEquals(setOf("chips", "wine", "ice"), offered.toSet())
+        act { notItems(chatPicks.filter { it.name == "wine" }) }
+        // The next thing anyone says reads the whole chat again.
+        act { add("lol") }
+        until { offered == listOf("chips", "ice") }
+        assertTrue("the chat stays", app.items.any { it.name == "wine?" })
+        act { makeList(chatPicks) }
+        act { add("we need wine") }
+        until { "wine" in shopping }
+    }
+
+    /** The list on screen and the saved one have to agree, or the purchase is refused. */
+    @Test fun whatAMessagePutOnTheListCanBeBought() {
+        evening()
+        act { makeList(chatPicks) }
+        act { add("we need milk") }
+        act { toggle(items.single { it.name == "milk" }) }
+        act { confirmPurchases() }
+        until { app.stock.any { it.name == "milk" } }
+        assertNotEquals("last change wasn't saved. try again.", app.status)
+    }
+
+    @Test fun whatIsRemembered() {
+        val prefs = Fixture.context.getSharedPreferences("house", 0)
+        val known = ChatPick("apple", listOf("l1"))
+        val unknown = ChatPick("tified", listOf("l1"))
+        val milk = ChatPick("milk", listOf("l2"))
+        NotItems(prefs).add(listOf(known, unknown))
+        val later = listOf(known, unknown, milk, known.copy(lines = listOf("l1", "l3")), unknown.copy(lines = listOf("l9")))
+        assertEquals("a product can be needed later", listOf(milk, later[3]), NotItems(prefs).leftOut(later))
+        NotItems(prefs).remove(listOf(unknown))
+        assertTrue(unknown in NotItems(prefs).leftOut(later))
+    }
+
     @Test fun makingItKeepsTheChat() {
         evening()
         assertEquals(listOf("chips", "wine", "ice"), offered)
@@ -103,7 +150,7 @@ class ChatShoppingTest {
         // Its place is taken by what was just done, for a moment.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         screen.waitForIdle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: wine").assertIsDisplayed()
         assertTrue(top("to buy") < top("chat"))
         screen.onNodeWithContentDescription("doc night, 2 open", substring = true).assertExists()
         screen.onNodeWithContentDescription("Check chips?").assertDoesNotExist()
@@ -253,9 +300,9 @@ class ChatShoppingTest {
         listOf("ok ill get the wine", "im testing features", "if you say ill get the wine", "itll say you", "ill get chicken also", "ill get chips").forEach(::send)
         settle()
         System.getenv("CLAIM_OLD")?.let {
-            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("to buy: ", substring = true)).fetchSemanticsNodes().size)
             send("chicken is needed"); send("ill get the chicken"); settle()
-            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("new to buy", substring = true)).fetchSemanticsNodes().size)
+            println("OLD offered=$offered focused, bar=" + screen.onAllNodes(hasText("to buy: ", substring = true)).fetchSemanticsNodes().size)
             return
         }
         assertEquals("u1", getter("chicken"))
@@ -297,11 +344,11 @@ class ChatShoppingTest {
     @Test fun theOfferStaysWhileTheBoxHasFocus() {
         docnight()
         settle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performClick()
         settle()
         screen.onNode(hasSetTextAction()).assertIsFocused()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         screen.onNode(hasSetTextAction()).performTextInput("ill get chicken also")
         screen.onNode(hasSetTextAction()).performImeAction()
         until { !app.inventoryBusy && "chicken" in shopping }
@@ -309,7 +356,7 @@ class ChatShoppingTest {
         screen.onNodeWithText("chicken is on the list.").assertIsDisplayed()
         picture("said")
         settle()
-        screen.onNodeWithText("1 new to buy").assertIsDisplayed()
+        screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
         picture("said-later")
     }
 

@@ -346,9 +346,19 @@ class TourTest {
                 close()
                 open()
                 until { app.chatPicks.isNotEmpty() }
-                screen.onNodeWithText("3 to buy").assertIsDisplayed()
-                screen.onNodeWithText("make a list").assertHasClickAction()
                 assertEquals("u1", app.chatPicks.first { it.name == "wine" }.by)
+                if (conversations) {
+                    // What you agree to lands, and so does a word you tap.
+                    app.runOnUiThread { app.add("sounds good") }
+                    until { !app.inventoryBusy && app.items.any { it.name == "sounds good" } }
+                    screen.onNodeWithText("> to buy: ", substring = true).assertIsDisplayed()
+                    app.runOnUiThread { app.putOn("ice", app.items.first { it.name == "ice" }.id) }
+                    until { !app.inventoryBusy && app.chat.exists }
+                    screen.onNodeWithContentDescription("shopping list,", substring = true).assertIsDisplayed()
+                } else {
+                    screen.onNodeWithText("3 to buy").assertIsDisplayed()
+                    screen.onNodeWithText("make a list").assertHasClickAction()
+                }
                 close()
                 Fixture.context.deleteDatabase(shared)
                 house.edit().clear().commit()
@@ -406,7 +416,7 @@ class TourTest {
             // One-line offers above the list.
             "set up", "Dismiss")
         tap("settings")
-        check("settings", "back", "> sign in", "> account", "> backup", "> help grocery improve", "> how to use", "> privacy policy", "> erase history")
+        check("settings", "back", "> sign in", "> account", "> backup", "> help grocery improve", "sounds", "> how to use", "> privacy policy", "> erase history")
         tap("back")
         tap("stores")
         tap("> alert settings")

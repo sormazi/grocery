@@ -49,6 +49,8 @@ class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
     internal val household by lazy { Household(this) }
+    /** The messages of a shared list. */
+    internal val talk by lazy { Talk(this) }
     internal val sharing by lazy { Sharing.of(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }
@@ -129,7 +131,7 @@ class GroceryActivity : ComponentActivity() {
 
     private var addedIds = emptySet<String>()
     /** Added on this phone, by the last change made here. */
-    internal fun justAdded(id: String) = id in addedIds
+    internal fun justAdded(id: String) = id in addedIds || talk.justSaid(id)
     private var pendingName: String? = null
     private var locationRequest: CancellationTokenSource? = null
     private var registered = emptySet<String>()
@@ -236,6 +238,7 @@ class GroceryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Flags.start(applicationContext)
+        Feel.init(this)
         // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
         val black = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(black, black)
@@ -249,6 +252,7 @@ class GroceryActivity : ComponentActivity() {
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
+        if (savedInstanceState != null) talk.restore(savedInstanceState)
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         val alerted = if (savedInstanceState==null) sharedListId(intent) else null
@@ -340,12 +344,14 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
+        if (isChangingConfigurations) talk.save(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
-        currentVoice?.let { if (!it.stopped) it.cancelled = true }
-        household.pause()
+        stopListening()
+        household.pause(isChangingConfigurations)
+        if (!isChangingConfigurations) talk.forget()
         nearby.refresh() // the list may now need another kind of store
         CloudBackup.schedule(applicationContext)
         super.onStop()
@@ -356,6 +362,7 @@ class GroceryActivity : ComponentActivity() {
         discoveryLocationRequest?.cancel()
         stopObservingOneTimeStore?.invoke()
         currentVoice?.cancelled=true
+        talk.forget()
         super.onDestroy()
     }
 
@@ -481,6 +488,8 @@ class GroceryActivity : ComponentActivity() {
     /** Who is getting which item, by item id. */
     internal var getters by mutableStateOf(emptyMap<String,String>())
         private set
+    /** How many things someone is getting, also those in the cart. */
+    internal fun getting(id: String) = items.count { getters[it.id] == id }
     /** Lines that only say who is getting something else on the list. */
     internal var claimLines by mutableStateOf(emptySet<String>())
         private set
@@ -491,6 +500,7 @@ class GroceryActivity : ComponentActivity() {
         update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
         chat = chat.tapped(item, on)
         getters = if (on) getters + (item.id to me) else getters - item.id
+        if (on) Feel.claim(this, window.decorView)
         say(if (on) "you're getting ${item.name}." else "${item.name} is up for grabs.")
     }
     /** What the chat agreed on and nobody put on the shopping list yet. */
@@ -500,12 +510,40 @@ class GroceryActivity : ComponentActivity() {
     internal fun makeList(picks: List<ChatPick>) {
         val list = household.house ?: return
         // It can have arrived from someone else while the preview was open.
-        val changes = chat.changes(picks, list).filter { new -> items.none { it.id == new.item.id } }
+        val changes = chat.changes(picks, list, items).filter { new -> items.none { it.id == new.item.id } }
         if (changes.isEmpty()) return
+        notItems.remove(picks)
         chatPicks = chatPicks - picks.toSet()
         update(changes.map(Change::item) + items, changes, changes.map { it.item.id }.toSet())
         onList(chat, picks, changes)
+        Feel.land(this, window.decorView)
         say(if (changes.size == 1) "${changes[0].item.name} is on the list." else "${changes.size} things are on the list.")
+    }
+    /** A tap on a word of a message puts it on the list. */
+    internal fun putOn(name: String, line: String) {
+        if (inventoryBusy) return
+        // It can have another name by now: "chips" became "tortilla chips".
+        val there = items.firstOrNull { it.id in chat.made && !it.done && (productKey(it.name) == productKey(name) || chat.productOf(it.id) == productKey(name)) }
+        if (there != null) say("${there.name} is already on the list.")
+        else makeList(listOf(ChatPick(name, listOf(line))))
+    }
+    /** A tap on a word that is on the list takes it off. The message stays. */
+    internal fun takeOff(name: String, line: String) {
+        if (inventoryBusy) return
+        val item = items.firstOrNull { line in chat.made[it.id].orEmpty() && normalized(it.name) == normalized(name) } ?: return
+        delete(item)
+        say("${item.name} is off the list.")
+    }
+    private val notItems by lazy { NotItems(getSharedPreferences("house", MODE_PRIVATE)) }
+    /** What was just said not to be items, until something else changes. */
+    private var refused by mutableStateOf(emptyList<ChatPick>())
+    /** Stops offering [picks]. Only this phone knows, and the chat stays as it is. */
+    internal fun notItems(picks: List<ChatPick>) {
+        if (picks.isEmpty()) return
+        notItems.add(picks)
+        refused = picks
+        chatPicks = chatPicks - picks.toSet()
+        say("ok, not offered again.")
     }
     /** Shows what went on the list at once, not after it is saved. */
     private fun onList(heard: ChatList, picks: List<ChatPick>, changes: List<Change>) {
@@ -520,10 +558,26 @@ class GroceryActivity : ComponentActivity() {
     /** Changes made here got their place in the list's history. The list itself is the same. */
     internal fun sent() {
         val file = listFile
+        val me = household.uid
+        val request = revision
         Memory.queue.execute {
-            val (added, newest) = runCatching { Memory(applicationContext, file).use { it.readableDatabase.run { authors() to cursor() } } }
-                .getOrNull() ?: return@execute
-            runOnUiThread { if (!isDestroyed && file == listFile && file == Memory.activeFile(this)) { authors = added; latest = newest } }
+            val (added, rest) = runCatching {
+                Memory(applicationContext, file).use {
+                    it.readableDatabase.run {
+                        (authors() to cursor()) to (said(file, me) to if (isSharedFile(file)) chatList(me) else null)
+                    }
+                }
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (isDestroyed || file != listFile || file != Memory.activeFile(this)) return@runOnUiThread
+                authors = added.first
+                latest = added.second
+                // Something said meanwhile isn't in here yet. It is read again once it is saved.
+                if (request == revision) {
+                    talk.read(rest.first)
+                    rest.second?.let { chat = it }
+                }
+            }
         }
     }
     private var trip by mutableStateOf<Trip?>(null)
@@ -548,7 +602,10 @@ class GroceryActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshMemory(op:JSONObject?=null, write: SQLiteDatabase.() -> Unit = {}) {
+    /** Only read where it is shown: going through the whole history takes a moment. */
+    private fun SQLiteDatabase.said(file: String, me: String?) = if (conversations && isSharedFile(file)) conversation(me) else emptyList()
+
+    private fun refreshMemory(op:JSONObject?=null, held:Boolean=false, write: SQLiteDatabase.() -> Unit = {}) {
         val file=listFile
         if (file!=Memory.activeFile(this)) return
         val temporary=household.activeList.temporary
@@ -557,7 +614,8 @@ class GroceryActivity : ComponentActivity() {
         val request = ++revision
         val open = items.map { normalized(it.name) }.toSet()
         Memory.queue.execute {
-            var talk: Pair<ChatList, List<ChatPick>>? = null
+            var heard: Pair<ChatList, List<ChatPick>>? = null
+            var said = emptyList<ChatMessage>()
             var taken = emptyMap<String,String>() to emptySet<String>()
             val result = runCatching {
                 Memory(applicationContext,file).use { memory ->
@@ -565,32 +623,36 @@ class GroceryActivity : ComponentActivity() {
                     db.beginTransaction()
                     try {
                         db.write()
-                        if (op!=null && isSharedFile(file)) db.enqueue(op)
+                        if (op!=null && isSharedFile(file)) { db.enqueue(op); if (held) db.hold(op.getString("id")) }
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     val copied = db.copied()
-                    talk = if (isSharedFile(file)) db.chatList().let { it to it.picks(db.listItems(), me) } else ChatList() to emptyList()
-                    talk?.first?.let { chat ->
+                    heard = if (isSharedFile(file)) db.chatList(me).let { it to it.picks(db.listItems(), me) } else ChatList() to emptyList()
+                    said = db.said(file, me)
+                    heard?.first?.let { chat ->
                         val list = db.listItems()
-                        val said = chat.read(list, me)
-                        taken = chat.getters(list, me, said) to chat.claimLines(list, said)
+                        val claims = chat.read(list, me)
+                        taken = chat.getters(list, me, claims) to chat.claimLines(list, claims)
                     }
                     (db.authors() to db.cursor()) to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
                 }
             }
             val restored = if (result.isFailure) runCatching {
-                Memory(applicationContext,file).use { it.readableDatabase.run { listItems() to inventory() } }
+                Memory(applicationContext,file).use { it.readableDatabase.run { Triple(listItems(), inventory(), said(file, me)) } }
             }.getOrNull() else null
             runOnUiThread {
                 if (isDestroyed || listFile!=Memory.activeFile(this)) return@runOnUiThread
                 if (result.isFailure) {
                     status = "last change wasn't saved. try again."
+                    // The undo line makes way for this, so what it held back goes out.
+                    talk.settle()
                     deleted = null
                     removedStock = null
                     if (op?.getString("kind") == "buy") sharing.undone(op.getString("id"))
                     if (revision == request && restored != null) {
                         items = restored.first
                         stock = restored.second
+                        talk.read(restored.third)
                         chat = shown.first
                         getters = shown.second
                         canUndo = items.any { it.id in addedIds }
@@ -603,7 +665,8 @@ class GroceryActivity : ComponentActivity() {
                     result.onSuccess { (added, memory) ->
                         val (home, due, elsewhere) = memory
                         authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
-                        talk?.let { chat = it.first; chatPicks = it.second; getters = taken.first; claimLines = taken.second }
+                        talk.read(said)
+                        heard?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimLines = taken.second }
                     }
                 }
             }
@@ -617,6 +680,7 @@ class GroceryActivity : ComponentActivity() {
         if (inventoryBusy || items.none(Item::done)) return
         val batch = Trip(java.util.UUID.randomUUID().toString(), items, stock)
         trip = batch
+        refused = emptyList()
         deleted = null
         removedStock = null
         val chat = chatIn(items.map { normalized(it.name) })
@@ -646,7 +710,7 @@ class GroceryActivity : ComponentActivity() {
         window.decorView.postDelayed({ if (status == text) status = "" }, readingTime())
     }
     /** Longer for people who told Android they need more time. */
-    private fun readingTime() = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    internal fun readingTime() = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         .getRecommendedTimeoutMillis(5_000, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
 
     /** Purchases saved in the personal list, for someone who shares and may want to add them. */
@@ -702,11 +766,20 @@ class GroceryActivity : ComponentActivity() {
             formattedItems(text) != null -> "formatted"
             else -> "typed"
         }
-        addNames(splitItems(text, spoken), source)
+        // A comma in a message is only a comma. What it asks for is read from the whole of it.
+        val words = splitItems(text, spoken)
+        val shared = household.house != null
+        // The first things said make it a conversation, and they keep their own words too.
+        if (shared && !spoken && formattedItems(text) == null && (chat.isConversation(items) || conversations && isChat(text) && words.none(::isJustAProduct))) {
+            talk.send(text)
+            return
+        }
+        addNames(words, source)
     }
 
     private fun addNames(names: List<String>, source: String) {
         if (names.isEmpty()) return
+        if (source in spokenSources && conversing) return putHeard(names, source)
         val added = mutableListOf<Item>()
         val list = items.toMutableList()
         val before = mutableListOf<Item>()
@@ -736,23 +809,89 @@ class GroceryActivity : ComponentActivity() {
         changes.addAll(0, added.map { Change(it, "add", source) })
         if (source == "suggestion") changes.addAll(added.map { Change(it, "accept", source) })
         // Saying "i'll get chicken" is enough to have chicken on the list. One undo takes back both.
-        val heard = chat.hearing(added)
-        val picks = if (talking && added.isNotEmpty()) heard.asked(added, added + list, household.uid, chatPicks) else emptyList()
-        val asked = heard.changes(picks, household.house.orEmpty()).filter { new -> list.none { it.id == new.item.id } }
+        val landing = landing(added, list)
+        val asked = landing.changes
         changes += asked
-        val all = asked.map(Change::item) + added
+        // In the order they are saved, or the list on screen and the saved one differ and a purchase is refused.
+        val all = added + asked.map(Change::item)
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
-        if (asked.isNotEmpty()) onList(heard, picks, asked)
-        status = ""
+        landed(landing)
         val now = before.singleOrNull()?.let { old -> list.first { it.id == old.id }.name }
         if (repeats.size == 1) say("${repeats[0]} is already on your list.")
         else if (repeats.isNotEmpty()) say("${repeats.size} are already on your list.")
         else if (now != null && added.isEmpty()) say("changed to $now.")
-        else if (asked.isNotEmpty()) say(if (asked.size == 1) "${asked[0].item.name} is on the list." else "${asked.size} things are on the list.")
+    }
+
+    /** What new lines put on the shopping list by themselves. */
+    internal class Landing(val heard: ChatList, val picks: List<ChatPick>, val changes: List<Change>)
+    internal fun landing(lines: List<Item>, list: List<Item>, asMessage: Boolean = false): Landing {
+        val house = household.house
+        val heard = chat.hearing(lines, asMessage)
+        // The answer that makes it a conversation counts as well.
+        if (house == null || lines.isEmpty() || !chat.isTalk(items) && !heard.isConversation(lines + list)) return Landing(heard, emptyList(), emptyList())
+        val picks = notItems.leftOut(heard.asked(lines, lines + list, household.uid, chatPicks))
+        return Landing(heard, picks, heard.changes(picks, house, list).filter { new -> list.none { it.id == new.item.id } })
+    }
+    internal fun landed(landing: Landing, asMessage: Boolean = false) {
+        val new = landing.changes
+        status = ""
+        if (new.isEmpty()) {
+            // A message counts as one at once, so the conversation doesn't turn into a list until it is read back.
+            if (asMessage) chat = landing.heard
+            return
+        }
+        onList(landing.heard, landing.picks, new)
+        say(if (new.size == 1) "${new[0].item.name} is on the list." else "${new.size} things are on the list.")
+    }
+
+    /** People talk in this list, so what is on it is a message, or a thing on the paper. */
+    private val conversing get() = household.house != null && chat.isConversation(items)
+
+    /** What was spoken goes on the paper of a conversation. Nobody said it to the others, so it is no message. */
+    private fun putHeard(names: List<String>, source: String) {
+        val changes = mutableListOf<Change>()
+        val before = mutableListOf<Item>()
+        val repeats = mutableListOf<String>()
+        val list = items.toMutableList()
+        for (name in names) {
+            val new = changes.indexOfFirst { it.action == "add" && sameProduct(it.item.name, name) }
+            val here = list.indexOfFirst { it.id in chat.made && !it.done && sameProduct(it.name, name) }
+            // The latest amount counts. No amount leaves the one that is there.
+            val counts = productName(name) != normalized(name)
+            when {
+                new >= 0 -> if (counts) changes[new] = changes[new].let { it.copy(item = it.item.copy(name = name)) }
+                here < 0 -> changes += Change(Item(name), "add", source, from = emptyList())
+                counts && normalized(list[here].name) != normalized(name) -> {
+                    val old = list[here]
+                    if (before.none { it.id == old.id }) before += old
+                    list[here] = old.copy(name = name)
+                    changes += Change(list[here], "edit", source, old.name)
+                }
+                else -> repeats += list[here].name
+            }
+        }
+        val added = changes.filter { it.action == "add" }.map(Change::item)
+        if (changes.isNotEmpty()) update(added + list, changes, added.mapTo(HashSet(), Item::id), before)
+        status = ""
+        say(when {
+            added.size == 1 -> "${added[0].name} is on the list."
+            added.isNotEmpty() -> "${added.size} things are on the list."
+            before.size == 1 -> "changed to ${list.first { it.id == before[0].id }.name}."
+            before.isNotEmpty() -> "${before.size} things changed."
+            repeats.size == 1 -> "${repeats[0]} is already on the list."
+            else -> "${repeats.size} are already on the list."
+        })
     }
 
     internal fun undo() {
         if (inventoryBusy) return
+        if (refused.isNotEmpty()) {
+            notItems.remove(refused)
+            chatPicks = refused + chatPicks
+            refused = emptyList()
+            status = ""
+            return
+        }
         trip?.let { batch ->
             saveBusy = true
             trip = null
@@ -768,9 +907,11 @@ class GroceryActivity : ComponentActivity() {
         val removed = items.filter { it.id in addedIds }
         val back = replaced.associateBy(Item::id)
         // Someone may have checked it off on another phone meanwhile. Only the words go back.
-        update((items - removed.toSet()).map { row -> back[row.id]?.let { row.copy(name = it.name) } ?: row },
-            removed.map { Change(it, "undo", "manual") } +
-                items.mapNotNull { row -> back[row.id]?.let { Change(row.copy(name = it.name), "edit", "manual", row.name) } })
+        val changes = removed.map { Change(it, "undo", "manual") } +
+            items.mapNotNull { row -> back[row.id]?.let { Change(row.copy(name = it.name), "edit", "manual", row.name) } }
+        update((items - removed.toSet()).map { row -> back[row.id]?.let { row.copy(name = it.name) } ?: row }, changes,
+            op = listOperation(changes).also(talk::mark))
+        talk.gone(removed)
     }
 
     internal fun toggle(item: Item) {
@@ -791,6 +932,7 @@ class GroceryActivity : ComponentActivity() {
     private var removedStock by mutableStateOf<Stock?>(null)
     /** What the undo button takes back, or null when there is nothing to undo. */
     internal val undoLabel get() = when {
+        refused.isNotEmpty() -> "undo"
         trip != null -> "undo purchase"
         deleted != null -> "undo delete"
         checkedNow != null -> "undo check"
@@ -812,7 +954,7 @@ class GroceryActivity : ComponentActivity() {
         val back = Item(item.name, item.done)
         // Shared lists add on top, on every phone.
         val place = if (household.house != null) 0 else index.coerceAtMost(items.size)
-        update(items.take(place) + back + items.drop(place), listOf(Change(back, "add", "manual", from = chat.made[item.id].orEmpty())))
+        update(items.take(place) + back + items.drop(place), listOf(Change(back, "add", "manual", from = chat.made[item.id])))
     }
 
     internal fun undoRemoveStock() {
@@ -832,11 +974,14 @@ class GroceryActivity : ComponentActivity() {
     }
 
     /** [added] and [before] are what undo takes away and brings back. Undo is only ever about the last change. */
-    private fun update(value: List<Item>, changes: List<Change>, added: Set<String> = emptySet(), before: List<Item> = emptyList()) {
+    internal fun update(value: List<Item>, changes: List<Change>, added: Set<String> = emptySet(), before: List<Item> = emptyList(),
+        op: JSONObject = listOperation(changes), held: Boolean = false) {
+        talk.settle()
         val shown = items.map(Item::id).toSet()
         addedIds = added
         replaced = before
         checkedId = null
+        refused = emptyList()
         trip = null
         deleted = null
         moved = ""
@@ -844,21 +989,45 @@ class GroceryActivity : ComponentActivity() {
         canUndo = value.any { it.id in addedIds }
         val time = System.currentTimeMillis()
         val shared = household.house!=null
-        refreshMemory(listOperation(changes)) {
+        refreshMemory(op, held) {
             if (shared) {
                 val state=HouseholdState()
                 state.list.addAll(listItems())
-                state.apply(listOperation(changes),null)
+                state.apply(op,null)
                 saveList(state.list)
             } else savePersonal(shown, value)
             recordChanges(changes, time)
         }
     }
 
+    /** For a change that the list itself doesn't show. */
+    internal fun save(op: JSONObject) = refreshMemory(op)
+    /** Lets held changes go out. */
+    internal fun release() {
+        val file = listFile
+        Memory.queue.execute {
+            runCatching { Memory(applicationContext, file).use { it.writableDatabase.release() } }
+            runOnUiThread { if (!isDestroyed) household.sync() }
+        }
+    }
+    /** Changes the history itself, then shows the list as it is after that. [done] gets null when it couldn't be saved. */
+    internal fun reread(change: SQLiteDatabase.() -> Boolean, done: (Boolean?) -> Unit) {
+        val file = listFile
+        val expected = revision
+        Memory.queue.execute {
+            val result = runCatching { Memory(applicationContext, file).use { it.writableDatabase.run { change() to listItems() } } }
+            runOnUiThread {
+                if (isDestroyed || file != Memory.activeFile(this)) return@runOnUiThread
+                result.onSuccess { (changed, list) -> remote(list, expected); done(changed) }
+                    .onFailure { status = "couldn't undo that. try again."; done(null) }
+            }
+        }
+    }
+
     internal var review by mutableStateOf(emptyList<String>())
         private set
+    /** Only [dictate] and a test, which has no microphone, set this. */
     internal var currentVoice by mutableStateOf<Voice?>(null)
-        private set
     internal var sending by mutableStateOf(false)
         private set
     private var askingMic by mutableStateOf(false)
@@ -874,6 +1043,9 @@ class GroceryActivity : ComponentActivity() {
         review = review - name
         if (accept) addNames(listOf(name), "voice_review")
     }
+
+    /** Whoever leaves while they are still speaking didn't say they were done, so nothing is sent. */
+    internal fun stopListening() { currentVoice?.let { if (!it.stopped) it.cancelled = true } }
 
     internal fun dictate() {
         currentVoice?.let {
@@ -899,15 +1071,18 @@ class GroceryActivity : ComponentActivity() {
                 if (session.cancelled) return@runOnUiThread
                 if (result == null) {
                     if (hasWindowFocus()) nativeDictation() else status = "voice unavailable. try again or type."
-                } else {
-                    val open = items.filterNot(Item::done).map { normalized(it.name) }.toSet()
-                    val clear = result.clear - open
-                    review = ((review + result.review).distinct() - open) - clear.toSet()
-                    if (clear.isNotEmpty()) addNames(clear, "gemini")
-                    else status = if (review.isEmpty()) "no new items" else ""
-                }
+                } else heard(result)
             }
         }.start()
+    }
+
+    internal fun heard(result: Inference) {
+        // Someone who only said "chips?" didn't put it on the list.
+        val open = items.filter { !it.done && (!conversing || it.id in chat.made) }.map { normalized(it.name) }.toSet()
+        val clear = result.clear - open
+        review = ((review + result.review).distinct() - open) - clear.toSet()
+        if (clear.isNotEmpty()) addNames(clear, "gemini")
+        else status = if (review.isEmpty()) "no new items" else ""
     }
 
     private fun nativeDictation() {
@@ -1284,3 +1459,6 @@ class GroceryActivity : ComponentActivity() {
         catch (_: ActivityNotFoundException) { status = "change this in android settings." }
     }
 }
+
+/** Where a [Change] comes from when it was spoken: on the phone, by the voice service, and picked from what that wasn't sure of. */
+private val spokenSources = setOf("system_voice", "gemini", "voice_review")
