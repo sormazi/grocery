@@ -220,3 +220,79 @@ test('the whole notification stays within 400 characters', async () => {
   const sent = JSON.parse(w.sent()[0].body).message.data.text
   assert.ok(sent.length <= 400)
 })
+
+
+
+test('adds apns for iPhones and keeps Android fields byte for byte', async () => {
+  const before = Math.floor(Date.now() / 1000)
+  const w = world(work)
+  assert.equal((await w.run()).status, 204)
+  const after = Math.floor(Date.now() / 1000)
+  const sent = w.sent().map(c => JSON.parse(c.body).message)
+  assert.equal(sent.length, 2)
+  for (const [i, message] of sent.entries()) {
+    const user = i === 0 ? 'a' : 'b', token = i === 0 ? 'one' : 'two'
+    assert.equal(JSON.stringify({ token: message.token, android: message.android, data: message.data }),
+      JSON.stringify({ token, android: { priority:'HIGH', ttl:'21600s' },
+        data: { user, house:'h', list:'home', text:'leo added milk' } }))
+    assert.deepEqual(Object.keys(message), ['token', 'android', 'data', 'apns'])
+    assert.equal(Object.hasOwn(message, 'notification'), false)
+    assert.equal(message.apns.headers['apns-push-type'], 'alert')
+    assert.equal(message.apns.headers['apns-priority'], '10')
+    assert.match(message.apns.headers['apns-expiration'], /^\d+$/)
+    const expires = Number(message.apns.headers['apns-expiration'])
+    assert.ok(expires >= before + 6 * 60 * 60 && expires <= after + 6 * 60 * 60)
+    assert.deepEqual(message.apns.payload.aps,
+      { alert: { title:'home', body:'leo added milk' }, sound:'default', 'thread-id':'h' })
+  }
+})
+
+test('a list without a name uses Grocery for the iPhone title', async () => {
+  for (const list of [null, undefined, '', '   ']) {
+    const w = world({ ...work, list, devices: [{ token:'one', user:'a' }] })
+    assert.equal((await w.run()).status, 204)
+    const message = JSON.parse(w.sent()[0].body).message
+    assert.equal(message.apns.payload.aps.alert.title, 'Grocery')
+    assert.equal(message.apns.payload.aps['thread-id'], 'h')
+    if (list !== undefined) assert.equal(message.data.list, list)
+    else assert.equal(Object.hasOwn(message.data, 'list'), false)
+  }
+})
+
+test('the longest emoji text stays under 4 KB in data and alert', async () => {
+  const family = '👨‍👩‍👧‍👦'
+  const changes = [
+    say(message('a'.repeat(180) + family, { id:'m1' })),
+    say(message('b'.repeat(180) + family, { id:'m2' })),
+    say(message('c'.repeat(180) + family, { id:'m3' }))
+  ]
+  const text = describe(changes, 'maya')
+  assert.ok(text.length <= 400 && text.length > 380)
+  assert.ok(text.includes(family))
+  const w = world({ house:'h', list:'home', who:'maya', changes, devices:[{ token:'one', user:'a' }] })
+  assert.equal((await w.run()).status, 204)
+  const raw = w.sent()[0].body
+  assert.ok(Buffer.byteLength(raw, 'utf8') <= 4096)
+  const sent = JSON.parse(raw).message
+  assert.equal(sent.data.text, text)
+  assert.equal(sent.apns.payload.aps.alert.body, text)
+  assert.ok(sent.apns.payload.aps.alert.body.includes(family))
+  assert.ok(Buffer.byteLength(JSON.stringify(sent.apns.payload.aps), 'utf8') <= 4096)
+})
+
+test('a missing Apple key leaves the iPhone token and still reaches Android', async () => {
+  const devices = [{ token:'iphone-token', user:'a' }, { token:'android-token', user:'b' }]
+  const w = world({ ...work, devices }, token => token === 'iphone-token' ? 401 : 200)
+  const errors = [], original = console.error
+  console.error = (...args) => errors.push(args.join(' '))
+  let response
+  try { response = await w.run() } finally { console.error = original }
+  assert.equal(response.status, 502)
+  assert.deepEqual(w.sent().map(c => JSON.parse(c.body).message.token), ['iphone-token', 'android-token'])
+  assert.equal(w.calls.filter(c => c.url.includes('forget')).length, 0)
+  const android = JSON.parse(w.sent()[1].body).message
+  assert.equal(android.data.text, 'leo added milk')
+  assert.equal(android.apns.payload.aps.alert.body, 'leo added milk')
+  const logged = errors.join('\n')
+  for (const word of ['iphone-token', 'android-token', 'milk', 'leo']) assert.ok(!logged.includes(word))
+})

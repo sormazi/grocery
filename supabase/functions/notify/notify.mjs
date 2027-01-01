@@ -173,9 +173,13 @@ export async function handle(request, env, send = fetch) {
     if (!what || !work.devices.length) return new Response(null, { status: 204 })
     const token = await googleToken(account, send)
     const text = clipUtf16(what, 400)
+    const title = typeof work.list === 'string' && work.list.trim() ? work.list : 'Grocery'
+    const expiration = String(Math.floor(Date.now() / 1000) + 6 * 60 * 60)
     const results = await Promise.allSettled(work.devices.map(async device => {
       const message = { token: device.token, android: { priority:'HIGH', ttl:'21600s' },
-        data: { user: device.user, house: work.house, list: work.list, text } }
+        data: { user: device.user, house: work.house, list: work.list, text },
+        apns: { headers: { 'apns-push-type':'alert', 'apns-priority':'10', 'apns-expiration':expiration },
+          payload: { aps: { alert: { title, body: text }, sound:'default', 'thread-id':work.house } } } }
       const post = () => send(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
         method:'POST', headers: { Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
         body: JSON.stringify({ message }) })
@@ -184,7 +188,8 @@ export async function handle(request, env, send = fetch) {
         await new Promise(resolve => setTimeout(resolve, env.RETRY_MS ?? 2000))
         response = await post()
       }
-      // The app was uninstalled or its token was replaced.
+      // 404 UNREGISTERED includes an iPhone app removed or APNs token invalid. A missing APNs key
+      // answers 401 THIRD_PARTY_AUTH_ERROR, so it is not forgotten and other phones still get theirs.
       if (response.status === 404) await rpc('push_forget', { device: device.token })
       else if (!response.ok) throw new Error(`fcm ${response.status}`)
     }))
