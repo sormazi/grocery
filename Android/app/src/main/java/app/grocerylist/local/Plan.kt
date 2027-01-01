@@ -238,62 +238,10 @@ internal fun whenText(at: Long, zone: ZoneId): String {
     return "$date, $time"
 }
 
-private val meridiemTime = Regex("(?<!\\d)(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)(?!\\d)")
-private val clockTime = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)")
-private val isoDay = Regex("(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)")
-
-private class WhenTime(val hour: Int, val minute: Int, val found: String)
-
-private fun timeIn(text: String): WhenTime? {
-    meridiemTime.findAll(text).lastOrNull()?.let { match ->
-        val hour = match.groupValues[1].toIntOrNull() ?: return@let
-        val minute = match.groupValues[2].ifEmpty { "0" }.toIntOrNull() ?: return@let
-        val meridiem = match.groupValues[3].filter(Char::isLetter).first()
-        if (hour !in 1..12 || minute !in 0..59) return@let
-        val h = hour % 12 + if (meridiem == 'p') 12 else 0
-        return WhenTime(h, minute, match.value)
-    }
-    clockTime.findAll(text).lastOrNull()?.let { match ->
-        val hour = match.groupValues[1].toIntOrNull() ?: return@let
-        val minute = match.groupValues[2].toIntOrNull() ?: return@let
-        if (hour in 0..23 && minute in 0..59) return WhenTime(hour, minute, match.value)
-    }
-    return null
-}
-
-private fun dayIn(text: String, today: LocalDate): LocalDate? {
-    isoDay.find(text)?.let { match ->
-        val year = match.groupValues[1].toIntOrNull()
-        val month = match.groupValues[2].toIntOrNull()
-        val day = match.groupValues[3].toIntOrNull()
-        if (year != null && month != null && day != null) return at(month, day, year)
-    }
-    val words = tokens(text)
-    if (words.isEmpty()) return null
-    if ("today" in words || "tonight" in words) return today
-    if ("tomorrow" in words) return today.plusDays(1)
-    // "jan 15 2027" and "15 jan 2027", where the year matters.
-    for (i in words.indices) {
-        val year = dayNumber(words[i])?.takeIf { words[i].length == 4 } ?: continue
-        val month = words.mapNotNull { months[it] }.firstOrNull() ?: continue
-        val day = words.mapNotNull { dayNumber(it)?.takeIf { n -> n in 1..31 } }.firstOrNull { it != year.toInt() }
-        if (day != null) return at(month, day, year.toInt())
-    }
-    for (word in words) weekdayShort[word]?.let {
-        return today.plusDays(((it - today.dayOfWeek.value + 7) % 7).toLong())
-    }
-    return (0 until words.size).asSequence().mapNotNull { dayAt(words, it, today) }.firstOrNull()
-}
-
-/**
- * The start a "when" row means, or null when it doesn't read as a day and a time.
- * "fri 7pm", "tomorrow 12:30", "jan 15 7:00 pm" and "2027-01-15 19:00" all work.
- */
-internal fun whenAt(text: String, now: Long, zone: ZoneId): Long? {
-    val time = timeIn(text) ?: return null
-    val dayText = text.replaceFirst(time.found, " ").replace(Regex("[,.;:!?]+"), " ").trim()
-    val day = dayIn(dayText, Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) ?: return null
-    return try {
-        day.atTime(time.hour, time.minute).atZone(zone).toInstant().toEpochMilli()
-    } catch (_: java.time.DateTimeException) { null }
+/** The start a picked day and time mean, or null when it has passed or is over a year off. */
+internal fun planAt(day: LocalDate, hour: Int, minute: Int, now: Long, zone: ZoneId): Long? {
+    val at = try {
+        day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+    } catch (_: java.time.DateTimeException) { return null }
+    return at.takeIf { Plan("x", 1, it).changeable(now, zone) }
 }

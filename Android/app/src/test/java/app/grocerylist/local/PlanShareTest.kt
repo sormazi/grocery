@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,8 +11,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.security.KeyPairGenerator
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -34,18 +35,13 @@ class PlanShareTest {
         PlanJobs.device = PlanDraft::deviceKey
     }
 
-    @Test fun theWhenRowReadsBackWhatItShows() {
-        val text = whenText(at, zone)
-        assertEquals("fri jan 15, 7 pm", text)
-        assertEquals(at, whenAt(text, now, zone))
-        listOf("tomorrow 12:30", "fri 7:00 pm", "2027-01-15 19:00", "jan 15 2027 7pm", "today 8:00 am").forEach {
-            assertNotNull("'$it' is a day and a time", whenAt(it, now, zone))
-        }
-        listOf("", "soon", "7pm", "friday", "next week 7pm", "32 jan 7pm").forEach {
-            assertNull("'$it' is not", whenAt(it, now, zone))
-        }
-        // The meridiem time is the one that counts.
-        assertEquals(19, Instant.ofEpochMilli(whenAt("jan 15 7pm", now, zone)!!).atZone(zone).hour)
+    @Test fun theWhenIsPickedAndMustStillBeAhead() {
+        // The day and time come from the pickers, so what is picked is what is kept.
+        assertEquals(at, planAt(LocalDate.of(2027, 1, 15), 19, 0, now, zone))
+        assertEquals("fri jan 15, 7 pm", whenText(planAt(LocalDate.of(2027, 1, 15), 19, 0, now, zone)!!, zone))
+        assertNotNull("later today is fine", planAt(LocalDate.of(2027, 1, 13), 16, 0, now, zone))
+        assertNull("a picked time that has passed is refused", planAt(LocalDate.of(2027, 1, 13), 14, 0, now, zone))
+        assertNull("over a year off is refused", planAt(LocalDate.of(2028, 1, 20), 19, 0, now, zone))
     }
 
     @Test fun theMakingFieldIsOneLineAndShort() {
@@ -139,6 +135,16 @@ class PlanShareTest {
         assertNull(MealDrafts.load(context, "l1"))
     }
 
+    /** The worker only asks the server; the draft is read, compared and saved on the main thread. */
+    private fun untilFinished(mark: Int) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test fun oneRequestAtATimeAndItKeepsWhatWasTyped() {
         val pair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
         PlanJobs.call = DraftCall { _, _, _ -> 200 to """{"items":["limes","Limes","see://x"]}""".toByteArray() }
@@ -149,20 +155,34 @@ class PlanShareTest {
         val before = PlanJobs.finished.value
         assertTrue(PlanJobs.request(context, "l1", "tacos", 5, at))
         assertFalse("a second request while one runs is refused", PlanJobs.request(context, "l1", "tacos", 5, at))
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == before && System.nanoTime() < deadline) Thread.sleep(20)
+        untilFinished(before)
         assertEquals(before + 1, PlanJobs.finished.value)
         val done = MealDrafts.load(context, "l1")!!
         assertFalse(done.writing)
         assertFalse(done.failed)
+        assertTrue("the paper stays open", done.showing)
         assertEquals(listOf(typed, MealThing("limes", false, false)), done.things)
         // A request for other answers doesn't touch this draft.
         MealDrafts.save(context, "l1", MealDraft("tacos", 5, at, emptyList(), writing = true))
         val mark = PlanJobs.finished.value
         PlanJobs.request(context, "l1", "pizza", 4, at + 60_000)
-        val deadline2 = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline2) Thread.sleep(20)
+        untilFinished(mark)
         assertEquals(MealDraft("tacos", 5, at, emptyList(), writing = true), MealDrafts.load(context, "l1"))
+    }
+
+    @Test fun anAnswerThatArrivesAfterTheDraftMovedOnIsDropped() {
+        // The worker asks the server; by the time it answers the person may have folded up and typed.
+        PlanJobs.finish(context, "l1", "tacos", 5, at, listOf("limes"))
+        assertNull("no draft, nothing saved", MealDrafts.load(context, "l1"))
+        MealDrafts.save(context, "l1", MealDraft("tacos", 5, at + 60_000, emptyList(), writing = true))
+        PlanJobs.finish(context, "l1", "tacos", 5, at, listOf("limes"))
+        assertEquals(MealDraft("tacos", 5, at + 60_000, emptyList(), writing = true), MealDrafts.load(context, "l1"))
+        MealDrafts.save(context, "l1", MealDraft("tacos", 5, at, listOf(MealThing("mine", true, true)), writing = true, showing = true))
+        PlanJobs.finish(context, "l1", "tacos", 5, at, listOf("limes"))
+        val done = MealDrafts.load(context, "l1")!!
+        assertFalse(done.writing)
+        assertFalse(done.failed)
+        assertEquals(listOf(MealThing("mine", true, true), MealThing("limes", false, false)), done.things)
     }
 
     @Test fun aFailedDraftSaysSoAndKeepsTheTypedOnes() {
@@ -173,11 +193,58 @@ class PlanShareTest {
         MealDrafts.save(context, "l1", MealDraft("tacos", 5, at, listOf(MealThing("mine", false, true)), writing = true))
         val before = PlanJobs.finished.value
         PlanJobs.request(context, "l1", "tacos", 5, at)
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == before && System.nanoTime() < deadline) Thread.sleep(20)
+        untilFinished(before)
         val done = MealDrafts.load(context, "l1")!!
         assertTrue(done.failed)
         assertFalse(done.writing)
         assertEquals(listOf(MealThing("mine", false, true)), done.things)
+    }
+
+    @Test fun twoPhonesPlanEditsKeepThePlanInEitherOrder() {
+        val plan = Plan("tacos", 5, at)
+        val message = saying("m1", plan.sentence(now, zone), plan = plan)!!
+        val current = ChatMessage("m1", plan.sentence(now, zone), true, "u1", 1, now, plan = plan)
+        val editPlan = editing(current, "pizza for 4", Plan("pizza", 4, at + 60_000))!!
+        val editWords = "pizza for 4, fri 7 pm. who's getting what?"
+        val editText = operation("list").put("rows", JSONArray().put(JSONObject().put("id", "m1")
+            .put("name", normalized(editWords)).put("say", true).put("action", "edit").put("source", "typed")
+            .put("text", editWords)))
+        fun lastPlan(first: JSONObject, second: JSONObject): Plan? {
+            val conv = Conversation("u1")
+            conv.apply(message, "u1", 1, null)
+            conv.apply(first, "u1", 2, null)
+            conv.apply(second, "u1", 3, null)
+            return conv.all.single().plan
+        }
+        val pizza = Plan("pizza", 4, at + 60_000)
+        assertEquals("the plan edit last wins", pizza, lastPlan(editPlan, editText))
+        assertEquals("the plan edit first still wins", pizza, lastPlan(editText, editPlan))
+    }
+
+    @Test fun undoAfterSharingTakesBackTheMessageAndItsThings() {
+        val file = "shared-u1-l1.db"
+        val plan = Plan("tacos", 5, at)
+        val sentence = plan.sentence(now, zone)
+        fun <T> db(use: (android.database.sqlite.SQLiteDatabase) -> T) = Memory(context, file).use { use(it.writableDatabase) }
+        try {
+            val share = saying("m1", sentence, also = listOf(
+                Change(Item("limes", false, "i1"), "add", "chat", from = listOf("m1")),
+                Change(Item("ice", false, "i2"), "add", "chat", from = listOf("m1"))), plan = plan)!!
+            db { it.record(share) }
+            assertEquals(3, db { it.listItems().size })
+            assertEquals(1, db { it.conversation("u1").size })
+            // What app.undo() writes for the share's change: every added row back, the message marked say.
+            val undo = operation("list").put("rows", JSONArray()
+                .put(JSONObject().put("id", "m1").put("name", normalized(sentence)).put("say", true)
+                    .put("action", "undo").put("source", "manual"))
+                .put(JSONObject().put("id", "i1").put("name", "limes").put("action", "undo").put("source", "manual"))
+                .put(JSONObject().put("id", "i2").put("name", "ice").put("action", "undo").put("source", "manual")))
+            db { it.record(undo) }
+            assertTrue("the message is gone", db { it.conversation("u1") }.isEmpty())
+            assertTrue("the things are gone", db { it.listItems().isEmpty() })
+        } finally {
+            Memory.queue.submit {}.get()
+            context.deleteDatabase(file)
+        }
     }
 }

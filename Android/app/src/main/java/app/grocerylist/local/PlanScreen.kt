@@ -1,6 +1,10 @@
 package app.grocerylist.local
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +79,9 @@ import org.json.JSONObject
 // Planning a meal in a conversation, from the offer to sharing: docs/rfcs/006-plan-a-meal.md and the G-411 issue.
 // Everything here is behind plan_meal and CONVERSATION, and only on a list shown as a conversation.
 
-internal fun planMealOn() = Flags.on("plan_meal") && BuildConfig.CONVERSATION && conversations
+// conversations is BuildConfig.CONVERSATION unless a test says otherwise, so the flag needs both it and a
+// list shown as a conversation.
+internal fun planMealOn() = Flags.on("plan_meal") && conversations
 
 /** A thing on the draft paper. [typed] is what the person added; Google never replaces those. */
 internal data class MealThing(val name: String, val done: Boolean, val typed: Boolean)
@@ -166,26 +174,34 @@ internal object PlanJobs {
     internal val finished = mutableStateOf(0)
     private val busy = AtomicBoolean(false)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "plan-draft") }
+    private val main = Handler(Looper.getMainLooper())
 
     internal fun running() = busy.get()
 
     internal fun request(context: Context, list: String, meal: String, people: Int, at: Long): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         worker.execute {
+            // The worker only asks the server. The draft is read, compared and saved on the main thread,
+            // so a fold-up or a typed thing meanwhile is never written over.
             val items = runCatching { PlanDraft.draft(meal, people, address, call, device) }.getOrNull()
-            runCatching {
-                val current = MealDrafts.load(context, list)
-                if (current != null && current.what == meal && current.people == people && current.at == at) {
-                    val next = if (items == null) current.copy(failed = true, writing = false) else current.copy(
-                        things = current.things.filter(MealThing::typed) + items.map { MealThing(it, false, false) },
-                        failed = false, writing = false)
-                    MealDrafts.save(context, list, next)
-                }
-            }
-            busy.set(false)
-            finished.value++
+            main.post { finish(context, list, meal, people, at, items) }
         }
         return true
+    }
+
+    /** The answer lands on the main thread, where the draft is kept. */
+    internal fun finish(context: Context, list: String, meal: String, people: Int, at: Long, items: List<String>?) {
+        runCatching {
+            val current = MealDrafts.load(context, list)
+            if (current != null && current.what == meal && current.people == people && current.at == at) {
+                val next = if (items == null) current.copy(failed = true, writing = false) else current.copy(
+                    things = current.things.filter(MealThing::typed) + items.map { MealThing(it, false, false) },
+                    failed = false, writing = false)
+                MealDrafts.save(context, list, next)
+            }
+        }
+        busy.set(false)
+        finished.value++
     }
 }
 
@@ -471,15 +487,14 @@ internal fun PlanQuestions(
     val firstAt = initial?.at ?: offer?.let { offerAt(it, now, zone) } ?: (now + 86_400_000)
     var what by rememberSaveable { mutableStateOf(firstWhat) }
     var people by rememberSaveable { mutableStateOf(firstPeople) }
-    var whenText by rememberSaveable { mutableStateOf(whenText(firstAt, zone)) }
-    val parsedAt = remember(whenText) { whenAt(whenText, System.currentTimeMillis(), zone) }
+    var at by rememberSaveable { mutableLongStateOf(firstAt) }
+    var whenMissed by rememberSaveable { mutableStateOf(false) }
     val cleanWhat = planWhat(what)
-    val validAt = parsedAt?.takeIf { Plan(cleanWhat ?: "", people, it).changeable(System.currentTimeMillis(), zone) }
-    val ready = cleanWhat != null && validAt != null
+    val ready = cleanWhat != null && Plan(cleanWhat, people, at).changeable(now, zone)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun finish(draftTheList: Boolean) {
         if (draftTheList && !ready) return
-        onFinish(draftTheList, what, people, validAt ?: parsedAt ?: firstAt)
+        onFinish(draftTheList, what, people, at)
     }
     ModalBottomSheet(
         onDismissRequest = { finish(false) },
@@ -514,13 +529,7 @@ internal fun PlanQuestions(
                 }
             }
             PlanQuestionRow("when") {
-                Column {
-                    PlanField(whenText, { whenText = it }, "fri jan 15, 7:00 pm", "when")
-                    if (parsedAt == null || validAt == null) {
-                        Text("use a day and a time that hasn't passed", color = notice, fontFamily = mono,
-                            fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-                    }
-                }
+                PlanWhen(at, zone, whenMissed, { at = it; whenMissed = false }, { whenMissed = true })
             }
             Box(
                 Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp)
@@ -561,6 +570,45 @@ private fun PlanField(value: String, onValue: (String) -> Unit, placeholder: Str
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
         )
+    }
+}
+
+/** The "when" is picked, never typed: the day, then the time, both prefilled. */
+@Composable
+private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -> Unit, onMissed: () -> Unit) {
+    val context = LocalContext.current
+    val now = System.currentTimeMillis()
+    val start = Instant.ofEpochMilli(at).atZone(zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    fun chooseTime(day: LocalDate) {
+        TimePickerDialog(context, { _, hour, minute ->
+            planAt(day, hour, minute, now, zone)?.let(onPicked) ?: onMissed()
+        }, start.hour, start.minute, false).show()
+    }
+    fun chooseDay() {
+        val dialog = DatePickerDialog(context, { _, year, month, day ->
+            chooseTime(LocalDate.of(year, month + 1, day))
+        }, start.year, start.monthValue - 1, start.dayOfMonth)
+        dialog.datePicker.minDate = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        dialog.datePicker.maxDate = Instant.ofEpochMilli(now).atZone(zone).plusYears(1).toInstant().toEpochMilli()
+        dialog.show()
+    }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                .clickable(role = Role.Button, onClick = ::chooseDay)
+                .semantics { contentDescription = "when: ${whenText(at, zone)}" }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = mono, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("pick", color = muted, fontFamily = mono, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (missed) {
+            Text("pick a later time", color = notice, fontFamily = mono, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp))
+        }
     }
 }
 
