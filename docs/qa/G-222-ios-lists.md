@@ -84,9 +84,13 @@ From the Android screens on `main` (order and words copied):
 - **Shared lists** (`ListsView.swift`, rewritten): rows show `[x]`/`[ ]`,
   name, kind and open count; `invite` for the owner with the link once
   turned on; new list form with `temporary · no restock ideas` toggle and
-  sign-in first; list settings fold: rename (owner only, `only the owner
-  can rename this list.`), members with remove, `> copy personal items`
-  preview and copy, `> delete list` / `> leave list` with Android text.
+  sign-in first; list settings fold:   rename (owner only, `only the owner can rename this list.`), members with
+  remove, `> copy personal items` preview and copy, `> delete list` / `> leave
+  list` with Android text. While the owner's group link is on (`inviteLinkOn`
+  from the server's `link`), the owner also sees Android's `> turn off link`;
+  its alert (`turn off link?`, `turn off` / `cancel`) sends `uninvite` and the
+  button goes away. Switching lists, losing the list and signing out clear the
+  link state.
 - **Claims** (`Models.swift`, `Replay.swift`, `GroceryScreen.swift`,
   `Household.swift`, `Grocery.swift`): `Claim` and per-item set of claims,
   one claim per member or guest per item; a new claim replaces an earlier
@@ -123,7 +127,9 @@ From the Android screens on `main` (order and words copied):
   fake local server serves `/auth/v1/otp`, `/auth/v1/verify`,
   `/auth/v1/token`, `/auth/v1/logout`, `/rest/v1/rpc/invite_card` and
   `grocery_v2` (`status`, `sync`, `create`, `rename`, `invite`, `join`,
-  `leave`, `drop_list`, `remove`) with test data only. `shoot.sh` boots an
+  `leave`, `drop_list`, `remove`, `uninvite`) with test data only; `/test/reset`
+  takes `link: true` to start with a group link on, and `/test/state` reports
+  `links`. `shoot.sh` boots an
   available iPhone Simulator, sets appearance and text size, installs the
   Debug build and takes 16 screenshots: sign in, empty list, list with
   claims (`milk · maya`, `eggs · ?`, `bread · leo`, badge `M`), and join,
@@ -140,7 +146,9 @@ From the Android screens on `main` (order and words copied):
   shopping, undo purchase, claim and release, rename, leave, and an
   offline change that goes out once after the server returns. Test-only
   environment hooks (`GROCERY_UI_TEST`, `GROCERY_TEST_RESET`) are inside
-  `#if DEBUG`. `NSAllowsLocalNetworking` is now only in Debug builds:
+  `#if DEBUG`. The owner-control tests on `ef582ce` cover remove a member,
+  turn off the invite link (take back the invitation), delete a list and copy
+  personal items, each with its cancel path. `NSAllowsLocalNetworking` is now only in Debug builds:
   `Info.plist` keeps it under `#if DEBUG` with plist preprocessing on the
   Debug configuration only. Joining from the lists sheet now waits for
   the sheet to close before showing the invite.
@@ -166,15 +174,28 @@ From the Android screens on `main` (order and words copied):
 - **Build**: GitHub `ios` job builds the Simulator app without signing and
   runs the replay; it passed on `6406b88` and earlier commits.
   `InviteView.swift` and all changed screens compile there.
-- **UI tests (Simulator, fake server)**: the `ui` job passed on `6406b88`:
-  all 7 tests passed (`** TEST SUCCEEDED **` in the kept output):
-  `testSignInWithCode`, `testJoinFromPastedLink`,
+- **UI tests (Simulator, fake server)**: the `ui` job passed on `ef582ce`:
+  all 11 tests passed (`** TEST SUCCEEDED **` in the kept output). The 7
+  earlier tests still pass: `testSignInWithCode`, `testJoinFromPastedLink`,
   `testAddCheckDoneAndUndo` (add, undo add, check off, done shopping,
   undo purchase shows the purchased fold again and `0 open`),
   `testClaimAndRelease` (`i'll get this`, then `i can't get this`),
   `testRenameList`, `testLeaveList` (as non-owner), and
   `testOfflineChangeGoesOutOnce` (server down, add bread, offline line,
   server up, offline line clears and exactly one add op arrives).
+  New on `ef582ce`:
+  `testRemoveMemberWithCancel` (cancel keeps maya on the server and the
+  screen; remove deletes her from the server and the row),
+  `testTurnOffInvitationWithCancel` (starts with the fake server's link on;
+  cancel keeps it on; turn off reaches the server and the button goes away),
+  `testDeleteListWithCancel` (cancel keeps the list on the server; delete
+  removes it and the app returns to the personal list), and
+  `testCopyPersonalItemsWithCancel` (adds tea on the personal list; cancel
+  sends no op; copy sends one `import` op and shows `Edit tea` on the shared
+  list).
+- **GitHub checks on `ef582ce`**: `ios`, `ui`, `pictures`, `android`,
+  `server`, `contracts` and `secrets` all **passed**; `Supabase Preview`
+  skipped.
 - **Debug-only local networking**: `cpp -P -DDEBUG=1 iOS/Grocery/Info.plist`
   contains `NSAllowsLocalNetworking` once; `cpp -P iOS/Grocery/Info.plist`
   has none. `INFOPLIST_PREPROCESS = YES` with `DEBUG=1` is only on the
@@ -212,10 +233,10 @@ Decisions and adaptations:
 - **UI tests are automated, on a Simulator, against the fake server.** They
   cover sign in with a code, join from a pasted link, add and undo add,
   check off, done shopping, undo purchase, claim and release, rename, leave,
-  and the offline change. No one tapped them by hand, on a device, or
-  against the real server. Remove member, copy personal items, delete list,
-  and removing a pending member were not in the UI test list; the replay
-  and fake-server tests cover their data rules.
+  remove member, turn off the invite link, delete list, copy personal items
+  (each with cancel), and the offline change. No one tapped them by hand, on
+  a device, or against the real server. The iOS share sheet from `invite` was
+  not driven; the turn-off test starts with the fake server's link on.
 - **No live server, no keys.** Nothing ran against Supabase, the Workers or
   the real email flow. The fake server only proves the request/response
   shapes used by the screens shown.
