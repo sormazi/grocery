@@ -147,11 +147,16 @@ struct OpRow: Codable, Equatable {
     var from: [String]?
     var was: String?
     var text: String?
+    var re: String?
+    var emoji: String?
+    /// The time shown for a restored message, in milliseconds.
+    var at: Int64?
 
-    enum CodingKeys: String, CodingKey { case id, name, done, action, source, say, from, was, text }
+    enum CodingKeys: String, CodingKey { case id, name, done, action, source, say, from, was, text, re, emoji, at }
 
     init(id: String, name: String, done: Bool? = nil, action: String? = nil, source: String? = nil,
-         say: Bool? = nil, from: [String]? = nil, was: String? = nil, text: String? = nil) {
+         say: Bool? = nil, from: [String]? = nil, was: String? = nil, text: String? = nil,
+         re: String? = nil, emoji: String? = nil, at: Int64? = nil) {
         self.id = id
         self.name = name
         self.done = done
@@ -161,6 +166,9 @@ struct OpRow: Codable, Equatable {
         self.from = from
         self.was = was
         self.text = text
+        self.re = re
+        self.emoji = emoji
+        self.at = at
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +182,9 @@ struct OpRow: Codable, Equatable {
         from = try? c.decode([String].self, forKey: .from)
         was = try? c.decode(String.self, forKey: .was)
         text = try? c.decode(String.self, forKey: .text)
+        re = try? c.decode(String.self, forKey: .re)
+        emoji = try? c.decode(String.self, forKey: .emoji)
+        at = try? c.decode(Int64.self, forKey: .at)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -187,6 +198,9 @@ struct OpRow: Codable, Equatable {
         try c.encodeIfPresent(from, forKey: .from)
         try c.encodeIfPresent(was, forKey: .was)
         try c.encodeIfPresent(text, forKey: .text)
+        try c.encodeIfPresent(re, forKey: .re)
+        try c.encodeIfPresent(emoji, forKey: .emoji)
+        try c.encodeIfPresent(at, forKey: .at)
     }
 }
 
@@ -472,21 +486,27 @@ struct JournalEntry: Codable, Equatable {
     var seq: Int64?
     var actor: String?
     var payload: JSONValue
+    /// The server's time for this change, in milliseconds, when it said.
+    var at: Int64?
+    /// Local mark for a delete that can still be undone. Never part of the change.
+    var held: Bool?
 
-    init(seq: Int64?, actor: String?, payload: JSONValue) {
+    init(seq: Int64?, actor: String?, payload: JSONValue, at: Int64? = nil, held: Bool? = nil) {
         self.seq = seq
         self.actor = actor
         self.payload = payload
+        self.at = at
+        self.held = held
     }
 
-    init(seq: Int64?, actor: String?, payload op: GroceryOp) {
+    init(seq: Int64?, actor: String?, payload op: GroceryOp, at: Int64? = nil, held: Bool? = nil) {
         var kept = JSONValue.null
         if let data = try? JSONEncoder().encode(op),
            let any = try? JSONSerialization.jsonObject(with: data),
            let value = JSONValue.from(any) {
             kept = value
         }
-        self.init(seq: seq, actor: actor, payload: kept)
+        self.init(seq: seq, actor: actor, payload: kept, at: at, held: held)
     }
 
     var opId: String? { payload.fields?["id"]?.stringValue }
@@ -519,14 +539,17 @@ enum JournalMerge {
                   let payload = try? JSONDecoder().decode(JSONValue.self, from: payloadData) else { continue }
             let seq = seqNumber.int64Value
             let actor = change["actor"] as? String
+            let at = (change["at"] as? NSNumber)?.int64Value
             if let id = payload.fields?["id"]?.stringValue,
                let index = updated.journal.firstIndex(where: { $0.opId == id }) {
                 updated.journal[index].seq = seq
                 updated.journal[index].actor = actor
                 updated.journal[index].payload = payload
+                updated.journal[index].at = at
+                updated.journal[index].held = nil
             } else {
                 remote = true
-                updated.journal.append(JournalEntry(seq: seq, actor: actor, payload: payload))
+                updated.journal.append(JournalEntry(seq: seq, actor: actor, payload: payload, at: at))
             }
         }
         return (updated, remote)

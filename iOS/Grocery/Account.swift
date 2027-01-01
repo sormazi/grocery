@@ -269,6 +269,15 @@ final class AccountClient {
     var isSignedIn: Bool { uid != nil && refresh != nil }
     var tokenExpiresAt: Int64 { expiresAt }
 
+    /// Says how far this member has seen a list, and asks how far the others have. Nil when the list is gone.
+    func listSeen(house: String, upto: Int64, share: Bool? = nil) async throws -> Seen? {
+        var body: [String: Any] = ["house": house, "upto": upto]
+        if let share { body["share"] = share }
+        let bearer = try await token()
+        let result = try await post("/rest/v1/rpc/list_seen", body: body, bearer: bearer)
+        return Seen(answer: result)
+    }
+
     /// A current token for the live connection, with at least 120 seconds left.
     func liveToken() async -> (token: String, expiresAt: Int64)? {
         guard let value = try? await token(minValidityMs: LiveTokenPolicy.liveMarginMs) else { return nil }
