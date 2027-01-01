@@ -403,7 +403,7 @@ require('node:test')('claims are internal, drop removed members, and end on a ci
  await rpc('sync',house,null,[{id:id(),kind:'list',time:5,rows:[{id:bread,name:'bread',done:true,action:'check',source:'typed'}]}])
  await rpc('sync',house,null,[{id:trip,kind:'buy',time:6,rows:[{id:bread,name:'bread',done:true}]}])
  await as(null,'postgres')
- assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{},'a purchase ends the claim')
+ assert.deepEqual((await db.query('select public.grocery_claims($1) r',[house])).rows[0].r,{},'a bought item is no longer open')
  await as(a)
  await rpc('sync',house,null,[{id:id(),kind:'undo',time:7,trip}])
  await as(null,'postgres')

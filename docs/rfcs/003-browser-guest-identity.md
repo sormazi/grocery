@@ -48,7 +48,7 @@ grocery_guest(link uuid, known bigint default -1, item text default null, checke
 
 **Who holds an item.** New function `grocery_claims(list uuid)`, internal, apart from `grocery_items`, so the open-list contract does not change:
 
-> For each open item, look at `claim` and `unclaim` rows for its id, for the ids in its `from`, and for the ids it had before (`was`). The last one counts. A purchase ends every claim on those ids, and undoing the purchase brings them back. A claim by someone who is no longer a member doesn't count.
+> For each open item, look at `claim` and `unclaim` rows for its id, for the ids in its `from`, and for the ids it had before (`was`). The last one counts. A purchase needs no rule of its own: a bought item is no longer open, and undoing the purchase brings it back with its claim. *(Changed by A1, January 1, 2027)* A claim by someone who is no longer a member doesn't count.
 
 Undoing a delete makes a new id (ADR 003). The new `add` row carries `"was": "<deleted id>"`, so whoever was getting it still is. `was` is followed back through every earlier delete. It changes nothing in the open list, and older apps and `grocery_items` skip it.
 

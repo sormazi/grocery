@@ -5,151 +5,38 @@ begin;
 -- Who holds each open item, as in RFC 003 section 3. Internal: the answer names members and guest ids,
 -- so it is not granted to anon or authenticated.
 create function public.grocery_claims(list uuid) returns jsonb
-language plpgsql stable security definer set search_path='' as $$
-declare
-  guest constant uuid := '00000000-0000-0000-0000-000000000000';
-  adds jsonb := '{}';
-  buys jsonb := '{}';
-  undone jsonb := '{}';
-  states jsonb := '{}';
-  out jsonb := '{}';
-  change record;
-  row record;
-  item record;
-  state jsonb;
-  best jsonb;
-  meta jsonb;
-  holder jsonb;
-  queue text[];
-  seen jsonb;
-  id text;
-  from_id text;
-  state_id text;
-  guest_name text;
-  i int;
-begin
-  -- The first add of an id carries its from and was. Later adds of the same id change nothing.
-  for change in select c.seq,c.payload from public.house_changes c
-    where c.household=grocery_claims.list and c.payload->>'kind' in ('list','import') order by c.seq
-  loop
-    for row in select r.value,r.ordinality n from jsonb_array_elements(coalesce(change.payload->'rows','[]')) with ordinality r loop
-      if coalesce(row.value->>'action','add')='add' and row.value ? 'id' and not adds ? (row.value->>'id') then
-        adds := adds || jsonb_build_object(row.value->>'id', jsonb_build_object(
-          'from', case when jsonb_typeof(row.value->'from')='array' then row.value->'from' else '[]'::jsonb end,
-          'was', case when jsonb_typeof(row.value->'was')='string' then row.value->'was' else null end));
-      end if;
-    end loop;
-  end loop;
-
-  -- A purchase ends claims on those ids, unless the same member undid that purchase.
-  for change in select c.seq,c.actor, c.payload from public.house_changes c
-    where c.household=grocery_claims.list and c.payload->>'kind' in ('buy','undo') order by c.seq
-  loop
-    if change.payload->>'kind'='buy' then
-      if change.payload->>'id' is not null then
-        buys := buys || jsonb_build_object(change.payload->>'id',change.actor::text);
-      end if;
-    elsif change.payload->>'trip' is not null and buys ? (change.payload->>'trip')
-      and buys->>(change.payload->>'trip')=change.actor::text then
-      undone := undone || jsonb_build_object(change.payload->>'trip',true);
-      buys := buys - (change.payload->>'trip');
-    end if;
-  end loop;
-
-  for change in select c.seq,c.actor,c.payload from public.house_changes c
-    where c.household=grocery_claims.list and c.payload->>'kind' in ('list','import','buy') order by c.seq
-  loop
-    if change.payload->>'kind'='buy' then
-      if not (undone ? coalesce(change.payload->>'id','')) then
-        seen := '{}';
-        queue := array[]::text[];
-        for row in select r.value from jsonb_array_elements(coalesce(change.payload->'rows','[]')) r loop
-          if row.value->>'id' is not null then queue := array_append(queue,row.value->>'id'); end if;
-        end loop;
-        i := 1;
-        while i <= coalesce(array_length(queue,1),0) loop
-          id := queue[i];
-          i := i + 1;
-          if seen ? id then continue; end if;
-          seen := seen || jsonb_build_object(id,true);
-          if adds ? id then
-            meta := adds->id;
-            if jsonb_typeof(meta->'was')='string' then queue := array_append(queue,meta->>'was'); end if;
-            if jsonb_typeof(meta->'from')='array' then
-              for from_id in select jsonb_array_elements_text(meta->'from') loop
-                queue := array_append(queue,from_id);
-              end loop;
-            end if;
-          end if;
-        end loop;
-        for row in select jsonb_object_keys(seen) key loop
-          states := states || jsonb_build_object(row.key,jsonb_build_object('seq',change.seq,'n',0));
-        end loop;
-      end if;
-    else
-      for row in select r.value,r.ordinality n from jsonb_array_elements(coalesce(change.payload->'rows','[]')) with ordinality r loop
-        if row.value->>'action' in ('claim','unclaim') and row.value->>'id' is not null then
-          if row.value->>'action'='unclaim' then
-            states := states || jsonb_build_object(row.value->>'id',jsonb_build_object('seq',change.seq,'n',row.n));
-          elsif change.actor=guest then
-            holder := jsonb_build_object('guest',change.payload->'guest'->>'id');
-            guest_name := change.payload->'guest'->>'name';
-            if guest_name is not null then holder := holder || jsonb_build_object('name',guest_name); end if;
-            states := states || jsonb_build_object(row.value->>'id',
-              holder || jsonb_build_object('seq',change.seq,'n',row.n));
-          elsif exists(select from public.house_members m where m.household=grocery_claims.list and m.user_id=change.actor) then
-            states := states || jsonb_build_object(row.value->>'id',
-              jsonb_build_object('member',change.actor::text,'seq',change.seq,'n',row.n));
-          end if;
-        end if;
-      end loop;
-    end if;
-  end loop;
-
-  -- For each open item, follow its id, its from ids and every earlier id in its was chain.
-  for item in select value from jsonb_array_elements(public.grocery_items(grocery_claims.list)) loop
-    if item.value->>'id' is not null then
-      queue := array[item.value->>'id'];
-      seen := '{}';
-      i := 1;
-      while i <= coalesce(array_length(queue,1),0) loop
-        id := queue[i];
-        i := i + 1;
-        if seen ? id then continue; end if;
-        seen := seen || jsonb_build_object(id,true);
-        if adds ? id then
-          meta := adds->id;
-          if jsonb_typeof(meta->'was')='string' then queue := array_append(queue,meta->>'was'); end if;
-          if jsonb_typeof(meta->'from')='array' then
-            for from_id in select jsonb_array_elements_text(meta->'from') loop
-              queue := array_append(queue,from_id);
-            end loop;
-          end if;
-        end if;
-      end loop;
-      best := null;
-      for row in select jsonb_object_keys(seen) key loop
-        state_id := row.key;
-        if states ? state_id then
-          state := states->state_id;
-          if best is null or (state->>'seq')::bigint > (best->>'seq')::bigint
-            or ((state->>'seq')::bigint=(best->>'seq')::bigint and (state->>'n')::int > (best->>'n')::int)
-          then best := state; end if;
-        end if;
-      end loop;
-      if best is not null then
-        if best ? 'member' then
-          out := out || jsonb_build_object(item.value->>'id',jsonb_build_object('member',best->>'member'));
-        elsif best ? 'guest' then
-          holder := jsonb_build_object('guest',best->'guest');
-          if best ? 'name' then holder := holder || jsonb_build_object('name',best->>'name'); end if;
-          out := out || jsonb_build_object(item.value->>'id',holder);
-        end if;
-      end if;
-    end if;
-  end loop;
-  return out;
-end $$;
+language sql stable security definer set search_path='' as $$
+with recursive entries as materialized (
+  select c.seq, r.n, c.actor, c.payload->'guest' as guest, r.value as entry, r.value->>'id' as id,
+    coalesce(r.value->>'action','add') as action
+  from public.house_changes c
+  cross join lateral jsonb_array_elements(coalesce(c.payload->'rows','[]')) with ordinality r(value,n)
+  where c.household=grocery_claims.list and c.payload->>'kind' in ('list','import') and r.value->>'id' is not null
+), adds as materialized (
+  -- Only the first add of an id counts.
+  select distinct on (id) id, entry from entries where action='add' order by id, seq, n
+), links as materialized (
+  select id, entry->>'was' as earlier from adds where jsonb_typeof(entry->'was')='string'
+  union all
+  select id, f.value from adds cross join lateral jsonb_array_elements_text(
+    case when jsonb_typeof(entry->'from')='array' then entry->'from' else '[]'::jsonb end) f(value)
+), reach(item, id) as (
+  select i.value->>'id', i.value->>'id' from jsonb_array_elements(public.grocery_items(grocery_claims.list)) i(value)
+  union -- not "union all", so a circle ends
+  select r.item, l.earlier from reach r join links l on l.id=r.id
+), taps as materialized (
+  select e.id, e.seq, e.n, e.action, case
+      when e.actor='00000000-0000-0000-0000-000000000000' then
+        jsonb_build_object('guest',e.guest->'id') || jsonb_strip_nulls(jsonb_build_object('name',e.guest->'name'))
+      else jsonb_build_object('member',e.actor) end as holder
+  from entries e where e.action='unclaim' or e.action='claim' and (e.actor='00000000-0000-0000-0000-000000000000'
+    or exists(select from public.house_members m where m.household=grocery_claims.list and m.user_id=e.actor))
+), last as (
+  select distinct on (r.item) r.item, t.action, t.holder from reach r join taps t on t.id=r.id
+  order by r.item, t.seq desc, t.n desc
+)
+select coalesce(jsonb_object_agg(item,holder),'{}') from last where action='claim'
+$$;
 
 revoke execute on function public.grocery_claims(uuid) from public,anon,authenticated;
 
