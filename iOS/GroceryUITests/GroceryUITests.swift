@@ -226,8 +226,8 @@ final class GroceryUITests: XCTestCase {
         undoPurchase.tap()
         let purchased = app.buttons["> purchased (1)"]
         XCTAssertTrue(purchased.waitForExistence(timeout: 10), "milk did not come back after undo purchase")
-        purchased.tap()
-        XCTAssertTrue(app.buttons["Uncheck milk"].waitForExistence(timeout: 10), "milk is not in the purchased fold")
+        waitForHeader(app, contains: "0 open", timeout: 10)
+        XCTAssertTrue(waitGone(undoPurchase, timeout: 10), "undo purchase stayed after undo")
     }
 
     func testClaimAndRelease() {
