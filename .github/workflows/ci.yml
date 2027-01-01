@@ -112,6 +112,7 @@ jobs:
             const schemas = [
               'supabase/guest/schema.sql',
               'supabase/group/schema.sql',
+              'supabase/names/schema.sql',
               'supabase/invite/schema.sql',
               'supabase/seen/schema.sql',
               'supabase/backup/schema.sql',
@@ -121,6 +122,7 @@ jobs:
               'supabase/backup/rollback.sql',
               'supabase/seen/rollback.sql',
               'supabase/invite/rollback.sql',
+              'supabase/names/rollback.sql',
               'supabase/group/rollback.sql',
               'supabase/guest/rollback.sql',
               'supabase/rollback/117.sql',

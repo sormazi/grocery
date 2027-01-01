@@ -155,3 +155,57 @@ test('asset links take one fingerprint or a list, and refuse broken settings', a
 test('invite pages stay out of search', async () => {
   assert.equal((await ask('/grocery/join/'+code)).headers.get('X-Robots-Tag'), 'noindex, nofollow')
 })
+
+
+test('guest names and claims are passed only when the Worker flag is on', async () => {
+  const item = '11111111-1111-4111-8111-111111111111', guest = '22222222-2222-4222-8222-222222222222'
+  const on = {...env, GUEST_NAMES:'on'}
+  const send = (body, vars = on) => ask(`/grocery/join/${code}/list`, {method:'POST', body:JSON.stringify(body)}, vars)
+  await send({item, op, person:guest, called:'  leo  ', claiming:true})
+  await send({item, op:'33333333-3333-4333-8333-333333333333', person:guest, called:'leo', claiming:false, known:3})
+  await send({known:4, person:guest, called:'leo'})
+  assert.deepEqual(calls.map(c => c.body), [
+    {link:code, known:-1, item, change:op, claiming:true, person:guest, called:'leo'},
+    {link:code, known:3, item, change:'33333333-3333-4333-8333-333333333333', claiming:false, person:guest, called:'leo'},
+    {link:code, known:4, person:guest, called:'leo'}
+  ])
+  calls.length = 0
+  await post({item, op, done:true, person:guest, called:'leo', claiming:true})
+  await post({known:2, person:guest, called:'leo'})
+  assert.deepEqual(calls.map(c => c.body), [
+    {link:code, known:-1, item, change:op, checked:true},
+    {link:code, known:2}
+  ])
+})
+test('guest names and claims are checked when the flag is on', async () => {
+  const item = '11111111-1111-4111-8111-111111111111', guest = '22222222-2222-4222-8222-222222222222'
+  const on = {...env, GUEST_NAMES:'on'}
+  const send = body => ask(`/grocery/join/${code}/list`, {method:'POST', body:JSON.stringify(body)}, on)
+  for (const bad of [
+    {item, op, claiming:'yes', person:guest},
+    {item, op, claiming:true, person:'not-a-uuid'},
+    {item, op, claiming:true, person:guest, called:''},
+    {item, op, claiming:true, person:guest, called:'   '},
+    {item, op, claiming:true, person:guest, called:'x'.repeat(25)},
+    {item, op, claiming:true, person:guest, called:'a/b'},
+    {item, op, claiming:true, person:guest, called:'a:b'},
+    {item, op, claiming:true, person:guest, called:'a@b'},
+    {item, op, claiming:true, person:guest, called:'a\nb'},
+    {item, op, claiming:true, person:guest, called:'a<b'},
+    {item, op, claiming:true, person:guest, called:'a>b'},
+    {item, op, claiming:true, person:guest, done:true}
+  ]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad))
+  assert.equal(calls.length, 0)
+})
+test('guest names stay text, never HTML', async () => {
+  const item = '11111111-1111-4111-8111-111111111111', guest = '22222222-2222-4222-8222-222222222222'
+  answer = () => Response.json({name:'home', revision:1, items:[{id:item, name:'milk', done:false, by:{name:'leo & "co"'}}]})
+  const res = await ask(`/grocery/join/${code}/list`, {method:'POST',
+    body:JSON.stringify({known:1, person:guest, called:'leo & "co"'})}, {...env, GUEST_NAMES:'on'})
+  assert.match(res.headers.get('Content-Type'), /^application\/json/)
+  const text = await res.text()
+  assert.ok(text.includes('leo & \\"co\\"'))
+  assert.ok(!text.includes('&amp;') && !text.includes('&quot;'))
+  assert.deepEqual(JSON.parse(text).items[0].by, {name:'leo & "co"'})
+  assert.equal(calls[0].body.called, 'leo & "co"')
+})

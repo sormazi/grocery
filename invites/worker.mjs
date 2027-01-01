@@ -65,18 +65,38 @@ async function invite(env, code) {
   } catch { return null }
 }
 
+const guestNames = env => env?.GUEST_NAMES === 'on' || env?.GUEST_NAMES === true
+
 async function list(request, env, code) {
   let body
   try { body = JSON.parse((await request.text()).slice(0,1000)) } catch { return status(400) }
-  const {known=-1, item=null, done=null, op=null, name=null, remove=false} = body ?? {}
+  const {known=-1, item=null, done=null, op=null, name=null, remove=false, person=null, called=null, claiming=null} = body ?? {}
+  const names = guestNames(env)
   const change = item !== null
-  // One change at a time: a check, a new item, or taking back an item.
-  const kinds = [typeof done === 'boolean', typeof name === 'string' && /^[^\p{Cc}]{1,100}$/u.test(name) && uuid.test(item), remove === true]
+  let guestId = null, guestName = null
+  if (names) {
+    if (person !== null && (typeof person !== 'string' || !uuid.test(person))) return status(400)
+    if (called !== null) {
+      if (typeof called !== 'string') return status(400)
+      guestName = called.trim()
+      if (!/^[^\p{Cc}/:@<>]{1,24}$/u.test(guestName)) return status(400)
+    }
+    if (claiming !== null && typeof claiming !== 'boolean') return status(400)
+    guestId = person
+  }
+  // One change at a time: a check, a new item, taking one back, or claiming one through a group link.
+  const kinds = [typeof done === 'boolean', typeof name === 'string' && /^[^\p{Cc}]{1,100}$/u.test(name) && uuid.test(item),
+    remove === true, names && typeof claiming === 'boolean']
   if (!Number.isSafeInteger(known) || change && !(typeof item === 'string' && item.length <= 100 && uuid.test(op)
-    && kinds.filter(Boolean).length === 1 && [done, name, remove || null].filter(value => value !== null).length === 1)) return status(400)
+    && kinds.filter(Boolean).length === 1 && [done, name, remove || null, names ? claiming : null].filter(value => value !== null).length === 1)) return status(400)
   try {
-    const answer = await rpc(env, 'grocery_guest',
-      {link:code, known, ...change && {item, change:op, ...name !== null ? {name} : remove ? {remove} : {checked:done}}}, 10000)
+    const args = {link:code, known, ...change && {item, change:op,
+      ...name !== null ? {name} : remove ? {remove} : names && claiming !== null ? {claiming} : {checked:done}}}
+    if (names) {
+      if (guestId !== null) args.person = guestId
+      if (guestName !== null) args.called = guestName
+    }
+    const answer = await rpc(env, 'grocery_guest', args, 10000)
     const result = await answer.json()
     if (!answer.ok) return status(result?.message === 'too many changes' ? 429 : 502)
     return result ? Response.json(result,{headers}) : status(410)
