@@ -267,5 +267,12 @@ final class AccountClient {
 
     var currentUid: String? { uid }
     var isSignedIn: Bool { uid != nil && refresh != nil }
+    var tokenExpiresAt: Int64 { expiresAt }
+
+    /// A current token for the live connection, refreshed before it runs out.
+    func liveToken() async -> (token: String, expiresAt: Int64)? {
+        guard let value = try? await token() else { return nil }
+        return (value, expiresAt)
+    }
 }
 

@@ -363,9 +363,11 @@ struct ListsView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label).lineLimit(1)
-                            Text([you ? "you" : nil, member.id == active.ownerId ? "owner" : nil].compactMap { $0 }.joined(separator: ", "))
+                            Text([you ? "you" : nil, member.id == active.ownerId ? "owner" : nil,
+                                  (!you && model.present.contains(member.id)) ? "here now" : nil]
+                                .compactMap { $0 }.joined(separator: ", "))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(model.activeListId != nil && model.present.contains(member.id) && !you ? Color.notice : .secondary)
                         }
                         .accessibilityElement(children: .combine)
                         Spacer()

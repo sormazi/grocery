@@ -99,8 +99,7 @@ struct GroceryScreen: View {
                 if uid != nil { showAccount = false }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { model.pause() }
-                if phase == .active { model.resume() }
+                if phase == .active { model.resume() } else { model.pause() }
             }
             .onChange(of: model.items) { _, items in
                 if !items.contains(where: { $0.done }) { purchasedExpanded = false }
@@ -113,25 +112,45 @@ struct GroceryScreen: View {
                 itemFocused = false
                 showLists = true
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.activeList.name)
-                        .font(.title(18))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
-                        .foregroundStyle(Color.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("[lists] · \(listKind) · \(activeItems.count) open")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.activeList.name)
+                            .font(.title(18))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(Color.primary)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("[lists] · \(listKind) · \(activeItems.count) open")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    if model.activeListId != nil && model.members.count > 1 {
+                        HStack(spacing: 4) {
+                            ForEach(headerMembers) { member in
+                                Text(memberInitial(member))
+                                    .font(.system(.footnote, design: .monospaced))
+                                    .frame(width: 32, height: 32)
+                                    .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                        isHere(member) ? Color.notice : Color.secondary.opacity(0.5),
+                                        lineWidth: isHere(member) ? 2 : 1))
+                                    .accessibilityHidden(true)
+                            }
+                            if model.members.count > 3 {
+                                Text("+\(model.members.count - 3)")
+                                    .font(.footnote)
+                            }
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .contentShape(Rectangle())
                 .tourTarget(5)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([displayName, "\(activeItems.count) open", "change or edit lists"].joined(separator: ", "))
+            .accessibilityLabel(headerLabel)
             .accessibilityAddTraits(.isButton)
 
             if !spotlight && !model.invite.isEmpty {
@@ -266,6 +285,34 @@ struct GroceryScreen: View {
     private var listKind: String {
         if model.activeListId == nil { return model.activeList.temporary ? "only you · temporary" : "only you" }
         return model.activeList.temporary ? "temporary" : "shared"
+    }
+
+    private func isHere(_ member: Member) -> Bool {
+        member.id != model.uid && model.present.contains(member.id)
+    }
+
+    private var hereMembers: [Member] {
+        model.members.filter(isHere)
+    }
+
+    private var headerMembers: [Member] {
+        let here = hereMembers
+        let rest = model.members.filter { !here.contains($0) }
+        return Array((here + rest).prefix(3))
+    }
+
+    private func memberInitial(_ member: Member) -> String {
+        let name = member.name.isEmpty ? String(member.id.prefix(1)) : member.name
+        return String(name.prefix(1)).uppercased()
+    }
+
+    private var headerLabel: String {
+        var parts = [displayName, "\(activeItems.count) open", "change or edit lists"]
+        let here = hereMembers
+        if !here.isEmpty {
+            parts.append("\(here.map { $0.name.isEmpty ? String($0.id.prefix(8)) : $0.name }.joined(separator: ", ")) here now")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private var displayName: String {

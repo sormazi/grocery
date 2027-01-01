@@ -36,6 +36,14 @@ final class Grocery: NSObject, ObservableObject {
     @Published var busy = false
     @Published var message = ""
     @Published var offline = false
+    /// Members with this list open now. Filled by the live connection.
+    @Published var present = Set<String>()
+    var live: LiveUpdates?
+    var liveListId: String?
+    var liveGeneration = 0
+    var liveTokenTask: Task<Void, Never>?
+    var networkWatch: NetworkWatch?
+    var networkUp = true
     @Published var shareInvite: ShareItem?
     @Published var outgoingInvite = ""
     var retryCommand = ""

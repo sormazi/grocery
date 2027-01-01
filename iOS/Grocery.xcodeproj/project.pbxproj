@@ -24,6 +24,8 @@
 		E15D48F2177B78CB4D6A77A7 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */; };
 		AA11BB22CC33DD44EE55FF66 /* InviteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF67 /* InviteView.swift */; };
 		E1E2E3E4F5F6A7B8C9D0E1E2 /* GroceryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D2D3D4E5E6F7A8B9C0D1D2 /* GroceryUITests.swift */; };
+		F0F1F2F3A4B5C6D7E8F9A0B2 /* Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */; };
+		F0F1F2F3A4B5C6D7E8F9A0B4 /* Realtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,6 +60,8 @@
 		C1C2C3C4D5D6E7F8A9B0C1C2 /* GroceryUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GroceryUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D1D2D3D4E5E6F7A8B9C0D1D2 /* GroceryUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroceryUITests.swift; sourceTree = "<group>"; };
 		D1D2D3D4E5E6F7A8B9C0D1D3 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Live.swift; sourceTree = "<group>"; };
+		F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Realtime.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -138,6 +142,8 @@
 				B8D5E49AFCA073F46AAB5625 /* GroceryScreen.swift */,
 				C7077ADA08DB5046CA3214E1 /* ListsView.swift */,
 				AA11BB22CC33DD44EE55FF67 /* InviteView.swift */,
+				F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */,
+				F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */,
 				4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */,
 				E9B7A6158920677384D7D520 /* CourierPrime-Bold.ttf */,
 				974D6C85B18A7CFDBC814984 /* OFL.txt */,
@@ -263,6 +269,8 @@
 				6B044F3FC57CA157511CAC29 /* GroceryScreen.swift in Sources */,
 				1D47D3DCB897E37426710225 /* ListsView.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* InviteView.swift in Sources */,
+				F0F1F2F3A4B5C6D7E8F9A0B2 /* Live.swift in Sources */,
+				F0F1F2F3A4B5C6D7E8F9A0B4 /* Realtime.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
