@@ -126,11 +126,17 @@ class PlanTest {
     }
 
     @Test fun theNightTheClocksChange() {
-        // Clocks go forward on March 14, 2027 and back on November 1, 2027 in New York.
+        // Clocks go forward on March 14, 2027 and back on November 7, 2027 in New York.
         val spring = ZonedDateTime.of(2027, 3, 14, 19, 30, 0, 0, zone).toInstant().toEpochMilli()
         assertEquals("tacos for 1, sun mar 14, 7:30 pm. who's getting what?", Plan("tacos", 1, spring).sentence(now, zone))
         val fall = ZonedDateTime.of(2027, 11, 7, 19, 30, 0, 0, zone).toInstant().toEpochMilli()
         assertEquals("tacos for 1, sun nov 7, 7:30 pm. who's getting what?", Plan("tacos", 1, fall).sentence(now, zone))
+        // Saturday night, March 13, 2027, 11:30 pm: the clocks go forward at 2 am.
+        val dstNow = ZonedDateTime.of(2027, 3, 13, 23, 30, 0, 0, zone).toInstant().toEpochMilli()
+        fun dstAt(day: Int) = ZonedDateTime.of(2027, 3, day, 19, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("tacos for 1, sunday 7 pm. who's getting what?", Plan("tacos", 1, dstAt(14)).sentence(dstNow, zone))
+        assertEquals("tacos for 1, friday 7 pm. who's getting what?", Plan("tacos", 1, dstAt(19)).sentence(dstNow, zone))
+        assertEquals("tacos for 1, sat mar 20, 7 pm. who's getting what?", Plan("tacos", 1, dstAt(20)).sentence(dstNow, zone))
     }
 
     @Test fun theCount() {
@@ -173,13 +179,17 @@ class PlanTest {
         assertEquals(PlanOffer("burgers", at(1, 16)), offer("burgers saturday?"))
         assertEquals(PlanOffer("breakfast", at(1, 13)), offer("breakfast wednesday?"))
         assertEquals(PlanOffer("curry", at(1, 14)), offer("can we do curry tomorrow night"))
+        assertEquals(PlanOffer("chili", at(1, 15)), offer("chilies friday"))
+        assertEquals(PlanOffer("soup", at(1, 14)), offer("soup tomorrow"))
         // Quiet.
         listOf(
             "see you friday", "we had tacos friday", "dinner was so good", "pizza?",
             "went to brunch sunday", "get limes tomorrow", "what time is dinner",
             "were you at the bbq saturday", "picnic jan 2", "can you pick up milk today",
             "dinner was great, tacos again friday?", "happy friday",
-            "meet at the pizzeria tomorrow", "barbecue sauce", "potluck monday"
+            "meet at the pizzeria tomorrow", "barbecue sauce", "potluck monday",
+            "can you get chicken today", "wrap the gifts tomorrow", "ham and turkey for monday",
+            "order the birthday cake friday"
         ).forEach { assertNull("'$it' should stay quiet", offer(it)) }
     }
 
