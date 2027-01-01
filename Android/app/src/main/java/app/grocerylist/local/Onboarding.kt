@@ -41,6 +41,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -122,7 +124,7 @@ internal fun SetupScreen(app: GroceryActivity) {
             ) {
                 if (app.joined.isNotEmpty() && step != Setup.Background) StatusNote(app.joined)
                 Text(if (step == Setup.Background) "store alerts" else "permissions", Modifier.semantics { heading() },
-                    fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
+                    fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading))
                 if (step == Setup.Background) {
                     // Google Play asks for this, in these terms, before background location is requested.
                     Text(backgroundLocationExplanation())
@@ -204,8 +206,9 @@ internal fun BoxScope.OnboardingOverlay(
                         Text(
                             (if (update) "new · " else "") + (if (lessons.size > 1) "${step + 1}/${lessons.size} · " else "") + current.title,
                             Modifier.semantics { heading() },
-                            fontFamily = pixel,
-                            fontSize = 10.sp
+                            fontFamily = titleFont,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp
                         )
                         Text(current.body, style = MaterialTheme.typography.bodyMedium)
                         current.demo?.let { demo ->

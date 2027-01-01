@@ -72,7 +72,7 @@ class TalkTest {
         context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java).create()
         app.household.askSync = { _, after, ops -> answer(after, ops) }
-        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
         controller!!.start().resume().visible()
         idle()
     }
@@ -376,6 +376,51 @@ class TalkTest {
         assertEquals("opened again, it was read", 0, talk.unread)
     }
 
+    @Test fun ownMessagesMakeItAConversationAtOnceAndSaveSay() {
+        maya("Movie at 8?")
+        open()
+        talk.send("Yes!"); idle()
+        talk.send("On my way"); idle()
+        assertTrue("1 from Maya + 2 unsent from you should already be a conversation", app.chat.isConversation(app.items))
+        app.add("Second floor"); idle()
+        val row = Memory(context, shared).use { mem ->
+            mem.readableDatabase.rawQuery("SELECT payload FROM journal WHERE payload LIKE '%second floor%'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                JSONObject(c.getString(0)).getJSONArray("rows").getJSONObject(0)
+            }
+        }
+        assertTrue("plain line in conversation must carry say: true", row.optBoolean("say"))
+    }
+
+    @Test fun restoredConversationShowsAsConversationRightAway() {
+        Memory(context, shared).use { mem ->
+            val db = mem.writableDatabase
+            val rows = JSONArray(
+                listOf("m1" to "Movie tonight?", "m2" to "I'm in", "m3" to "Bring chips").map { (id, text) ->
+                    JSONObject().put("id", id).put("name", normalized(text)).put("done", false)
+                        .put("action", "add").put("source", RESTORED).put("say", true).put("text", text)
+                }
+            )
+            db.receive(JSONArray().put(JSONObject().put("seq", 1).put("actor", "u1").put("payload", operation("list").put("rows", rows))))
+        }
+        open()
+        assertTrue("restored conversation with say: true must show as a conversation", app.chat.isConversation(app.items))
+    }
+
+    @Test fun ordinaryListStaysAList() {
+        Memory(context, shared).use { mem ->
+            val db = mem.writableDatabase
+            val rows = JSONArray(
+                listOf("milk", "eggs", "bread").map { name ->
+                    JSONObject().put("id", name).put("name", name).put("done", false).put("action", "add").put("source", "typed")
+                }
+            )
+            db.receive(JSONArray().put(JSONObject().put("seq", 1).put("actor", "u1").put("payload", operation("list").put("rows", rows))))
+        }
+        open()
+        assertFalse("ordinary grocery list must stay a list", app.chat.isConversation(app.items))
+    }
+
     @Test fun deleteSurvivesRotationAndUndoRestoresWithoutSendingDelete() {
         open()
         talk.send("Oops"); idle()
@@ -388,5 +433,29 @@ class TalkTest {
         assertEquals(listOf("Oops"), words())
         pass(60)
         assertTrue("no delete should have been sent", sent("delete").isEmpty())
+    }
+
+    @Test fun typingSignalFlowsThroughListen() {
+        open()
+        var deliverPresent: ((Set<String>) -> Unit)? = null
+        var deliverTyping: ((JSONObject?) -> Unit)? = null
+        controller!!.pause().stop(); idle()
+        app.household.askSeen = { _, _, _ -> JSONObject().put("sharing", true).put("people", org.json.JSONArray()) }
+        app.household.listen = { _, _, present, _, _, _, typing ->
+            deliverPresent = present
+            deliverTyping = typing
+            Quiet
+        }
+        controller!!.start().resume(); idle()
+        app.household.saw(1L); pass(5)
+        deliverPresent?.invoke(setOf("u1", "u2"))
+        idle()
+        assertNotNull("listen should receive the typing callback", deliverTyping)
+        deliverTyping?.invoke(JSONObject("""{"id":"u2","on":true}"""))
+        idle()
+        assertEquals(listOf("u2"), app.household.typingNow)
+        deliverTyping?.invoke(JSONObject("""{"id":"u2","on":false}"""))
+        idle()
+        assertTrue(app.household.typingNow.isEmpty())
     }
 }

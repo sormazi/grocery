@@ -202,7 +202,7 @@ internal fun FloatingPaper(title: String, lines: List<PaperLine>, place: PaperPl
     ) {
         if (slip) Text(left, Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 24.dp, top = 14.dp, bottom = 14.dp), color = paperInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
         else Column(Modifier.width(148.dp).padding(12.dp)) {
-            Text(title, Modifier.fillMaxWidth().perforated().padding(bottom = 6.dp), color = paperInk, fontFamily = pixel, fontSize = 9.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.fillMaxWidth().perforated().padding(bottom = 6.dp), color = paperInk, fontFamily = titleFont, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Column(Modifier.fillMaxWidth().perforated().padding(vertical = 5.dp)) {
                 // What is still to get comes first, so it is never what is left out.
                 val order = lines.sortedBy { it.item.done }
@@ -235,7 +235,7 @@ internal fun OpenPaper(
             Paper(Modifier.weight(1f, fill = false).fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
                 Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 22.dp)) {
                     Row(Modifier.fillMaxWidth().padding(end = 8.dp).perforated(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() }, color = paperInk, fontFamily = pixel, fontSize = 14.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(title, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() }, color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         TextButton(onClose) { Text("fold up", color = paperInk, textDecoration = TextDecoration.Underline) }
                     }
                     val scroll = rememberScrollState()

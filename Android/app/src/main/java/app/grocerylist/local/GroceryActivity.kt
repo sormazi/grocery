@@ -558,14 +558,22 @@ class GroceryActivity : ComponentActivity() {
         val me = household.uid
         val request = revision
         Memory.queue.execute {
-            val (added, said) = runCatching { Memory(applicationContext, file).use { it.readableDatabase.run { (authors() to cursor()) to said(file, me) } } }
-                .getOrNull() ?: return@execute
+            val (added, rest) = runCatching {
+                Memory(applicationContext, file).use {
+                    it.readableDatabase.run {
+                        (authors() to cursor()) to (said(file, me) to if (isSharedFile(file)) chatList(me) else null)
+                    }
+                }
+            }.getOrNull() ?: return@execute
             runOnUiThread {
                 if (isDestroyed || file != listFile || file != Memory.activeFile(this)) return@runOnUiThread
                 authors = added.first
                 latest = added.second
                 // Something said meanwhile isn't in here yet. It is read again once it is saved.
-                if (request == revision) talk.read(said)
+                if (request == revision) {
+                    talk.read(rest.first)
+                    rest.second?.let { chat = it }
+                }
             }
         }
     }
@@ -616,7 +624,7 @@ class GroceryActivity : ComponentActivity() {
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     val copied = db.copied()
-                    heard = if (isSharedFile(file)) db.chatList().let { it to it.picks(db.listItems(), me) } else ChatList() to emptyList()
+                    heard = if (isSharedFile(file)) db.chatList(me).let { it to it.picks(db.listItems(), me) } else ChatList() to emptyList()
                     said = db.said(file, me)
                     heard?.first?.let { chat ->
                         val list = db.listItems()

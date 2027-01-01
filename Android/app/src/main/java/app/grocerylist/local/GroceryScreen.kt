@@ -57,6 +57,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +65,7 @@ import androidx.compose.ui.unit.sp
 internal val charcoal = Color.Black
 internal val ink = Color.White
 internal val mono = FontFamily.Monospace
-internal val pixel = FontFamily(Font(R.font.press_start))
+internal val titleFont = FontFamily(Font(R.font.courier_prime_bold))
 /** The version line in settings. Screenshot tests omit it so a new version does not change the picture. */
 internal var versionLine: String? = "version ${BuildConfig.VERSION_NAME}"
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
@@ -294,6 +295,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             wasConversing[0] = true
             app.currentVoice?.let { if (!it.stopped) it.cancelled = true }
         } else if (wasConversing[0] || tour) {
+            household.setTyping(false)
             wasConversing[0] = false
             menuMessageId = null; replyToId = null; if (editingMessageId != null) finishEdit()
         }
@@ -383,6 +385,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             } else {
                 val reply = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                 if (app.talk.send(draft, reply)) {
+                    household.setTyping(false)
                     draft = ""
                     replyToId = null
                 }
@@ -636,7 +639,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             }
                             else -> null
                         }
-                        Appearing(undoState, Modifier.padding(bottom = 4.dp)) { (msg, act) ->
+                        Appearing(undoState) { (msg, act) ->
                             ConversationUndoBar(msg, act)
                         }
                     } else {
@@ -665,7 +668,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                         MessageBox(
                             value = draft,
-                            onValueChange = { draft = it },
+                            onValueChange = {
+                                draft = it
+                                household.setTyping(it.isNotEmpty())
+                            },
                             onSend = add,
                             modifier = Modifier.teaches(Lesson.Add),
                             replyingTo = replyTo?.text,
@@ -741,6 +747,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 else if (!alreadyListed) namedIn(message.text)
                 else emptyList()
             }
+            val quoted = message.re?.let { ref ->
+                val target = app.talk.messages.firstOrNull { it.id == ref }
+                if (target == null) null to MESSAGE_DELETED
+                else {
+                    val targetMine = target.by != null && target.by == household.uid
+                    (if (targetMine) "you" else target.by?.let { household.adder(it)?.name } ?: "member") to target.text
+                }
+            }
             MessageMenu(
                 message = message,
                 authorName = authorName,
@@ -762,7 +776,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     { app.makeList(names.map { ChatPick(it, listOf(message.id)) }) }
                 },
                 mine = message.by != null && message.by == household.uid,
-                anchorBounds = menuAnchorBounds
+                anchorBounds = menuAnchorBounds,
+                quoted = quoted
             )
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
@@ -852,7 +867,7 @@ internal fun Modifier.pageFrame(): Modifier =
 @Composable
 internal fun PageHeader(title: String, back: () -> Unit) =
     Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 18.sp, lineHeight = 26.sp)
+        Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading))
         TextButton(onClick = back) { Text("back") }
     }
 
@@ -861,7 +876,7 @@ private fun roomKey(room: String) = "room:$room"
 /** A room and what is in it, the same on the list and in home. */
 @Composable
 internal fun RoomHeading(title: String, modifier: Modifier = Modifier, color: Color = ink) =
-    Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = pixel, fontSize = 11.sp)
+    Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
 
 /** Opens and closes what is below it. */
 @Composable
