@@ -70,3 +70,10 @@ jobs:
         run: xcodebuild -version
       - name: Run UI tests with the fake server
         run: bash .github/ios-ui/run.sh 8787
+      - name: Keep UI test output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-ui-output
+          path: out/ui.txt
+          if-no-files-found: ignore

@@ -40,7 +40,7 @@ status=$?
 set -e
 tail -120 out/ui.txt
 if [ "$status" -ne 0 ]; then
-  msg=$(python3 -c "text=open('out/ui.txt').read(); lines=[l for l in text.splitlines() if 'error:' in l or 'failed' in l.lower() or 'XCTAssert' in l] or text.splitlines()[-25:]; print('%0A'.join(lines[-25:]).replace('%','%25'))")
+  msg=$(python3 -c "text=open('out/ui.txt').read(); lines=[l for l in text.splitlines() if 'error:' in l or 'failed' in l.lower() or 'XCTAssert' in l] or text.splitlines()[-40:]; print('%0A'.join(lines[-40:]).replace('%','%25'))")
   echo "::error title=iOS UI tests failed::$msg"
   exit "$status"
 fi
