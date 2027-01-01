@@ -46,8 +46,8 @@ internal class Talk(private val app: GroceryActivity) {
         val line = Item(normalized(clean))
         if (line.name.isEmpty()) return false
         val landing = app.landing(listOf(line), app.items, asMessage = true)
-        val claimRow = app.chat.claimRowFor(line, clean, household.uid, app.items, landing.changes)
-        val rows = if (claimRow != null) landing.changes + claimRow else landing.changes
+        val claimRows = app.chat.claimRowsFor(line, clean, household.uid, app.items, landing.changes)
+        val rows = if (claimRows.isNotEmpty()) landing.changes + claimRows else landing.changes
         val op = saying(line.id, clean, re?.id, rows) ?: return false
         said = line.id
         household.caughtUp()

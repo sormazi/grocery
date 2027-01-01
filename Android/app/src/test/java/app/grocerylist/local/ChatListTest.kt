@@ -186,7 +186,7 @@ class ChatListTest {
         change(ice, "claim", "m")
         change(ice, "delete")
         assertEquals(emptyMap<String, String>(), getting())
-        arrives(listOperation(listOf(Change(Item("ice"), "add", "manual", from = chat.made[ice.id] ?: listOf(items.first { it.name == "ice" }.id)))), "a")
+        arrives(listOperation(listOf(Change(Item("ice"), "add", "manual", from = chat.made[ice.id] ?: listOf(items.first { it.name == "ice" }.id), was = ice.id))), "a")
         assertEquals(mapOf("ice" to "m"), getting())
     }
 

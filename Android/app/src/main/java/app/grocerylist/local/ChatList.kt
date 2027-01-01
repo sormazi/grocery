@@ -40,9 +40,11 @@ internal class ChatList(
     private val keys: Map<String, String> = emptyMap(),
     /** Earlier ids each item links back to via `was` and `from` (first add of each id only). */
     private val links: Map<String, Set<String>> = emptyMap(),
-    /** Every `claim` and `unclaim` row by target item/line id, in journal order. */
+    /** Every `claim` and `unclaim` row by target item/line id, in unified journal order. */
     private val idTaps: Map<String, List<IdTap>> = emptyMap(),
-    /** Monotonic order counter so local taps sort after earlier journal rows. */
+    /** Unified journal order for every `add` row (same clock as [idTaps]). */
+    private val saidOrder: Map<String, Int> = emptyMap(),
+    /** Monotonic order counter so local taps and additions sort after earlier journal rows. */
     private val tapClock: Int = 0,
     /** Lines whose writer sent them as a message, also those deleted since. Older ones have to be told by their words. */
     private val sent: Set<String> = emptySet(),
@@ -67,12 +69,14 @@ internal class ChatList(
             }
             change.item.id to earlier
         }.filterValues { it.isNotEmpty() }
+        var nextOrder = tapClock
+        val newOrder = changes.associate { it.item.id to ++nextOrder }
         return ChatList(
             made + changes.associate { it.item.id to it.from.orEmpty() },
             bought, said, settled,
             taken + changes.flatMap { new -> new.from.orEmpty().map { it to productKey(new.item.name) } },
             keys + changes.associate { it.item.id to productKey(it.item.name) },
-            links + newLinks, idTaps, tapClock, sent, restored, ownClaimLines, guestAuthors
+            links + newLinks, idTaps, saidOrder + newOrder, nextOrder, sent, restored, ownClaimLines, guestAuthors
         )
     }
 
@@ -136,8 +140,11 @@ internal class ChatList(
 
     /**
      * Who is holding each open item (by item id, NOT by product), following `was` and `from` links.
+     * Explicit `claim`/`unclaim` rows and older `readChat` claims/drops share one journal order.
+     * A reading counts only when the line (or a line it is about) is in the item's `from`/`was` chain,
+     * or when the item was already open when the line was said.
      * A claim by someone no longer in [members] (when non-null) does not count.
-     * An explicit `claim`/`unclaim` row wins over a `readChat` reading of the same line.
+     * Answers for every open item (matching SQL `grocery_claims`). Use [getters] for what is shown on the paper.
      */
     fun holders(
         items: List<Item>,
@@ -145,50 +152,72 @@ internal class ChatList(
         reading: Reading = read(items, me),
         members: Set<String>? = null
     ): Map<String, ClaimHolder> {
-        if (reading.claims.isEmpty() && idTaps.isEmpty()) return emptyMap()
-        val order = said.keys.withIndex().associate { it.value to it.index }
+        if (reading.claims.isEmpty() && reading.dropped.isEmpty() && idTaps.isEmpty()) return emptyMap()
         val lines = reading.claims.mapTo(HashSet(), Claim::line)
-        fun at(claim: Claim) = order[claim.line] ?: -1
+        fun orderOf(lineId: String) = saidOrder[lineId] ?: -1
+        fun appliesTo(claim: Claim, item: Item, reachable: Set<String>): Boolean {
+            if (claim.line in reachable) return true
+            val names = setOf(keys[item.id] ?: productKey(item.name), productKey(item.name))
+            val itemOrd = saidOrder[item.id] ?: Int.MAX_VALUE
+            val claimOrd = orderOf(claim.line)
+            return claimOrd > itemOrd && (claim.key in names || item.id in claim.about)
+        }
         return buildMap {
             for (item in items) {
                 if (!exists && item.id in lines) continue
                 val reachable = reach(item.id)
-                val lastTap = reachable.asSequence()
-                    .flatMap { idTaps[it].orEmpty().asSequence() }
-                    .filter { tap ->
-                        if (!tap.on) true
-                        else {
-                            val h = tap.holder ?: return@filter false
-                            h.isGuest || members == null || h.member in members
+                val events = mutableListOf<Triple<Int, Boolean, ClaimHolder?>>()
+                for (id in reachable) {
+                    for (tap in idTaps[id].orEmpty()) {
+                        if (!tap.on) {
+                            events += Triple(tap.order, false, null)
+                        } else {
+                            val h = tap.holder ?: continue
+                            if (h.isGuest || members == null || h.member in members) {
+                                events += Triple(tap.order, true, h)
+                            }
                         }
                     }
-                    .maxByOrNull(IdTap::order)
-                // Explicit rows take priority over older readChat inferences for the same item/line.
-                val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
-                val inferred = reading.claims
-                    .filter { claim ->
-                        (claim.key in names || item.id in claim.about || claim.line in reachable) &&
-                            (members == null || claim.by in members)
+                }
+                for (claim in reading.claims) {
+                    if (members != null && claim.by !in members) continue
+                    if (appliesTo(claim, item, reachable)) {
+                        events += Triple(orderOf(claim.line), true, ClaimHolder(member = claim.by))
                     }
-                    .maxByOrNull(::at)
-                if (lastTap != null) {
-                    if (lastTap.on && lastTap.holder != null) put(item.id, lastTap.holder)
-                    continue
                 }
-                if (inferred != null) {
-                    put(item.id, ClaimHolder(member = inferred.by))
+                if (events.isEmpty()) continue
+                // Replay in unified journal order (explicit taps win ties against readings of the same line).
+                var current: ClaimHolder? = null
+                var currentOrder = Int.MIN_VALUE
+                val ordered = events.sortedBy { it.first }
+                for ((ord, on, holder) in ordered) {
+                    current = if (on) holder else null
+                    currentOrder = ord
                 }
+                val winner = current ?: continue
+                // A later backing-out line from the current holder frees the item.
+                val winnerBy = winner.member
+                val droppedAfter = winnerBy != null && reading.dropped.any { drop ->
+                    if (drop.by != winnerBy) return@any false
+                    val dropOrd = orderOf(drop.line)
+                    if (dropOrd < currentOrder) return@any false
+                    val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
+                    drop.key.isEmpty() || drop.key in names || item.id in drop.about || drop.about.any { it in reachable }
+                }
+                if (!droppedAfter) put(item.id, winner)
             }
         }
     }
 
-    /** String-keyed view of [holders] (member UUID, or `"$GUEST:$guestId"` for browser guests). */
+    /** String-keyed view of [holders] for the shopping list / screen (skips chat lines once a list exists). */
     fun getters(
         items: List<Item>,
         me: String?,
         reading: Reading = read(items, me),
         members: Set<String>? = null
-    ): Map<String, String> = holders(items, me, reading, members).mapValues { it.value.key }
+    ): Map<String, String> = holders(items, me, reading, members)
+        .filterKeys { !exists || it in made }
+        .mapValues { it.value.key }
 
     /** Lines like "i'll get the milk" about something that is on the list. They are said to someone, and not one more thing to buy. */
     fun claimLines(items: List<Item>, reading: Reading): Set<String> {
@@ -205,24 +234,52 @@ internal class ChatList(
         return ChatList(
             made, bought, said, settled, taken, keys, links,
             idTaps + (item.id to (idTaps[item.id].orEmpty() + tap)),
-            next, sent, restored, ownClaimLines, guestAuthors
+            saidOrder, next, sent, restored, ownClaimLines, guestAuthors
         )
     }
 
     /**
-     * If [line] claims something (e.g. "i'll get the wine"), builds the explicit `claim` row
-     * to append to the same change AFTER any `add` row of that item.
-     * Targets: (1) an item being added in [adding], (2) an open item matching the claim,
-     * (3) an earlier chat line matching the claim, or (4) [line] itself when none exists yet.
+     * Explicit `claim` / `unclaim` rows to append to the same change when [me] writes [line].
+     * - Claim ("i'll get the wine"): appends a `claim` row AFTER any `add` row of the item,
+     *   targeting the item in [adding], an open item matching the claim, an earlier line, or [line] itself.
+     * - Backing out ("actually i can't", "i can't get the ice"): appends `unclaim` rows for open items
+     *   that [me] currently holds and that the line is about.
      */
-    fun claimRowFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>): Change? {
-        val claim = readChat(chat(items, me) + Said(line.id, me, text)).claims.firstOrNull { it.line == line.id } ?: return null
-        val target = adding.firstOrNull { productKey(it.item.name) == claim.key }?.item
-            ?: items.firstOrNull { (!exists || it.id in made) && !it.done && (it.id in claim.about || productKey(it.name) == claim.key) }
-            ?: items.firstOrNull { !it.done && productKey(it.name) == claim.key }
-            ?: line
-        return Change(target, "claim", "chat")
+    fun claimRowsFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>): List<Change> {
+        val currentHolders = if (me != null) holders(items, me) else emptyMap()
+        val heldIdeas = if (me != null) items.filter { it.id in made && !it.done && currentHolders[it.id]?.member == me }.map { Said(it.id, me, it.name) } else emptyList()
+        val reading = readChat(chat(items, me) + heldIdeas + Said(line.id, me, text))
+        val out = mutableListOf<Change>()
+        val claim = reading.claims.firstOrNull { it.line == line.id }
+        if (claim != null) {
+            val target = adding.firstOrNull { productKey(it.item.name) == claim.key }?.item
+                ?: items.firstOrNull { (!exists || it.id in made) && !it.done && (it.id in claim.about || productKey(it.name) == claim.key) }
+                ?: items.firstOrNull { !it.done && productKey(it.name) == claim.key }
+                ?: line
+            out += Change(target, "claim", "chat")
+        }
+        val drops = reading.dropped.filter { it.line == line.id && it.by == me }
+        if (drops.isNotEmpty() && me != null) {
+            val released = HashSet<String>()
+            for (drop in drops) {
+                for (item in items) {
+                    if (item.done || item.id in released) continue
+                    if (currentHolders[item.id]?.member != me) continue
+                    val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
+                    val matches = drop.key.isEmpty() || drop.key in names || item.id in drop.about || drop.about.any { it in reach(item.id) }
+                    if (matches) {
+                        released += item.id
+                        out += Change(item, "unclaim", "chat")
+                    }
+                }
+            }
+        }
+        return out
     }
+
+    /** Convenience wrapper for single claim row targeting tests. */
+    fun claimRowFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>): Change? =
+        claimRowsFor(line, text, me, items, adding).firstOrNull { it.action == "claim" }
 
     /** What the chat agreed on that is not on the shopping list yet. */
     fun picks(items: List<Item>, me: String?): List<ChatPick> {
@@ -240,11 +297,15 @@ internal class ChatList(
     }
 
     /** The list with [lines] just said on this phone, before they are saved. [asMessage] is for the ones [Talk] sends. */
-    fun hearing(lines: List<Item>, asMessage: Boolean = false) = ChatList(
-        made, bought, said + lines.associate { it.id to null }, settled, taken,
-        keys + lines.associate { it.id to productKey(it.name) }, links, idTaps, tapClock,
-        if (asMessage) sent + lines.map(Item::id) else sent, restored, ownClaimLines, guestAuthors
-    )
+    fun hearing(lines: List<Item>, asMessage: Boolean = false): ChatList {
+        var nextOrder = tapClock
+        val newOrder = lines.associate { it.id to ++nextOrder }
+        return ChatList(
+            made, bought, said + lines.associate { it.id to null }, settled, taken,
+            keys + lines.associate { it.id to productKey(it.name) }, links, idTaps, saidOrder + newOrder, nextOrder,
+            if (asMessage) sent + lines.map(Item::id) else sent, restored, ownClaimLines, guestAuthors
+        )
+    }
 
     /**
      * What [lines], said just now, put on the shopping list of a conversation, or on one that exists: what they name, and what they agree to.
@@ -285,7 +346,8 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
     val keys = HashMap<String, String>()
     val links = HashMap<String, MutableSet<String>>()
     val idTaps = HashMap<String, MutableList<IdTap>>()
-    var tapOrder = 0
+    val saidOrder = HashMap<String, Int>()
+    var entryOrder = 0
     val sent = HashSet<String>()
     val restored = HashSet<String>()
     val ownClaimLines = HashSet<String>()
@@ -304,6 +366,7 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
                         "add" -> if (id !in said) {
                             val isRestored = row.optString("source") == RESTORED
                             said[id] = actor ?: me.takeIf { rows.isNull(2) && !isRestored }
+                            saidOrder[id] = ++entryOrder
                             names[id] = row.getString("name")
                             if (row.optBoolean("say")) {
                                 sent += id
@@ -326,7 +389,7 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
                             }
                         }
                         "edit" -> names[id] = row.getString("name")
-                        // Claims are recorded by target id in journal order, never by product.
+                        // Claims are recorded by target id in unified journal order, never by product.
                         "claim", "unclaim" -> {
                             val isClaim = row.getString("action") == "claim"
                             val holder = when {
@@ -338,7 +401,7 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
                                 }
                                 else -> ClaimHolder(member = actor ?: me)
                             }
-                            idTaps.getOrPut(id) { ArrayList() }.add(IdTap(++tapOrder, isClaim, holder))
+                            idTaps.getOrPut(id) { ArrayList() }.add(IdTap(++entryOrder, isClaim, holder))
                         }
                         "undo" -> if (made.remove(id) != null) taken -= id
                         "delete" -> if (id in made) settled[productKey(names[id] ?: continue)] = said.size
@@ -361,5 +424,5 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
             }
         }
     }
-    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, links, idTaps, tapOrder, sent, restored, ownClaimLines, guestAuthors)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, links, idTaps, saidOrder, entryOrder, sent, restored, ownClaimLines, guestAuthors)
 }

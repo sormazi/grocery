@@ -638,7 +638,7 @@ class GroceryActivity : ComponentActivity() {
                     heard?.first?.let { chat ->
                         val list = db.listItems()
                         val claims = chat.read(list, me)
-                        holderMap = chat.holders(list, me, claims, activeMembers)
+                        holderMap = chat.holders(list, me, claims, activeMembers).filterKeys { !chat.exists || it in chat.made }
                         taken = holderMap.mapValues { it.value.key } to chat.claimLines(list, claims)
                     }
                     (db.authors() to db.cursor()) to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
@@ -819,6 +819,11 @@ class GroceryActivity : ComponentActivity() {
         val landing = landing(added, list)
         val asked = landing.changes
         changes += asked
+        if (household.house != null) {
+            added.forEach { line ->
+                changes += chat.claimRowsFor(line, line.name, household.uid, list, asked)
+            }
+        }
         // In the order they are saved, or the list on screen and the saved one differ and a purchase is refused.
         val all = added + asked.map(Change::item)
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)

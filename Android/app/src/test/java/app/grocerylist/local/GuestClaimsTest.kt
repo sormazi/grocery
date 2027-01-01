@@ -195,4 +195,74 @@ class GuestClaimsTest {
         val chatter = Item("on my way!", false, "msg4")
         assertNull(ChatList().claimRowFor(chatter, "on my way!", "u1", listOf(existingWine), emptyList()))
     }
+
+    @Test fun tapThenOlderAppWordsGiveLaterPerson() {
+        val a = "10000000-0000-4000-8000-000000000001"
+        val m = "10000000-0000-4000-8000-000000000002"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", a).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", a).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", m).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"l1","name":"no i'll get the wine","done":false,"action":"add","source":"typed"}]}
+            """.trimIndent())))
+        freshDb("tap-then-words.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            assertEquals(m, db.chatList().getters(db.listItems(), me = a)["w1"])
+        }
+    }
+
+    @Test fun backingOutInWordsWritesUnclaimRowsOnlyForOwnItems() {
+        val a = "10000000-0000-4000-8000-000000000001"
+        val m = "10000000-0000-4000-8000-000000000002"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", a).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[
+                    {"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]},
+                    {"id":"i1","name":"ice","done":false,"action":"add","source":"chat","from":["p1"]}
+                ]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", a).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", m).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"i1","name":"ice","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+        freshDb("drop-unclaim.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            val items = db.listItems()
+            val chat = db.chatList(a)
+            val dropOwn = chat.claimRowsFor(Item("i can't get the wine", false, "d1"), "i can't get the wine", a, items, emptyList())
+            assertEquals(listOf("unclaim" to "w1"), dropOwn.map { it.action to it.item.id })
+            val dropOther = chat.claimRowsFor(Item("i can't get the ice", false, "d2"), "i can't get the ice", a, items, emptyList())
+            assertTrue("backing out of someone else's item writes nothing", dropOther.isEmpty())
+        }
+    }
+
+    @Test fun tileCountExcludesChatLinesOnceListExists() {
+        val m = "10000000-0000-4000-8000-000000000002"
+        val ops = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", m).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"line1","name":"wine?","done":false,"action":"add","source":"typed"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", m).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"line1","name":"wine?","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", m).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"item1","name":"wine","done":false,"action":"add","source":"chat","from":["line1"]}]}
+            """.trimIndent())))
+        freshDb("tile-count.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(ops)
+            val items = db.listItems()
+            val getters = db.chatList().getters(items, me = null)
+            // Only the shopping list item counts on the tile, not the chat line it came from.
+            assertEquals(mapOf("item1" to m), getters)
+        }
+    }
 }
