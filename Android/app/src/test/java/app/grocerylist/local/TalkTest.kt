@@ -72,7 +72,7 @@ class TalkTest {
         context.getSharedPreferences("GroceryActivity", 0).edit().putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
         controller = Robolectric.buildActivity(GroceryActivity::class.java).create()
         app.household.askSync = { _, after, ops -> answer(after, ops) }
-        app.household.listen = { _, _, _, _, _, _ -> Quiet }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
         controller!!.start().resume().visible()
         idle()
     }
@@ -433,5 +433,29 @@ class TalkTest {
         assertEquals(listOf("Oops"), words())
         pass(60)
         assertTrue("no delete should have been sent", sent("delete").isEmpty())
+    }
+
+    @Test fun typingSignalFlowsThroughListen() {
+        open()
+        var deliverPresent: ((Set<String>) -> Unit)? = null
+        var deliverTyping: ((JSONObject?) -> Unit)? = null
+        controller!!.pause().stop(); idle()
+        app.household.askSeen = { _, _, _ -> JSONObject().put("sharing", true).put("people", org.json.JSONArray()) }
+        app.household.listen = { _, _, present, _, _, _, typing ->
+            deliverPresent = present
+            deliverTyping = typing
+            Quiet
+        }
+        controller!!.start().resume(); idle()
+        app.household.saw(1L); pass(5)
+        deliverPresent?.invoke(setOf("u1", "u2"))
+        idle()
+        assertNotNull("listen should receive the typing callback", deliverTyping)
+        deliverTyping?.invoke(JSONObject("""{"id":"u2","on":true}"""))
+        idle()
+        assertEquals(listOf("u2"), app.household.typingNow)
+        deliverTyping?.invoke(JSONObject("""{"id":"u2","on":false}"""))
+        idle()
+        assertTrue(app.household.typingNow.isEmpty())
     }
 }

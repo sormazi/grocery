@@ -62,7 +62,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
     /** Replaced in tests, which have no server. */
     internal var askSeen:(String,Long,Boolean?)->JSONObject = api::seen
     internal var askSync:(String,Long,JSONArray)->JSONObject = { list,after,ops -> api.rpc("sync",list,after=after,ops=ops) }
-    internal var listen:(String,String,(Set<String>)->Unit,()->Unit,()->Unit,()->Unit)->WebSocket = api::subscribe
+    internal var listen:(String,String,(Set<String>)->Unit,()->Unit,()->Unit,()->Unit,(JSONObject?)->Unit)->WebSocket = api::subscribe
     private val lookAgain = Runnable { askWhoSaw() }
     internal val typingState = TypingState()
     var typingNow by mutableStateOf<List<String>>(emptyList())
@@ -655,12 +655,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                         val onLooked: () -> Unit = { main.post { if (generation==epoch && awaiting()) lookSoon() } }
                         val onChanged: () -> Unit = { main.post { if (generation==epoch) { sync(); if (!busy) run("status") } } }
                         val onLost: () -> Unit = { main.post { if (generation==epoch) { disconnect(); reconnect() } } }
-                        val ws = if (listen === api::subscribe) {
-                            api.subscribe(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost) { payload ->
-                                main.post { if (generation==epoch) receiveTyping(payload) }
-                            }
-                        } else {
-                            listen(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost)
+                        val ws = listen(current, prefs.getString("uid",null).orEmpty(), onPresent, onLooked, onChanged, onLost) { payload ->
+                            main.post { if (generation==epoch) receiveTyping(payload) }
                         }
                         main.post {
                             if (epoch==generation && active) {
