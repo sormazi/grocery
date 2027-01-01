@@ -360,6 +360,7 @@ class GroceryActivity : ComponentActivity() {
         discoveryLocationRequest?.cancel()
         stopObservingOneTimeStore?.invoke()
         currentVoice?.cancelled=true
+        talk.forget()
         super.onDestroy()
     }
 

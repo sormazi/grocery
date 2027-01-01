@@ -375,4 +375,18 @@ class TalkTest {
         open()
         assertEquals("opened again, it was read", 0, talk.unread)
     }
+
+    @Test fun deleteSurvivesRotationAndUndoRestoresWithoutSendingDelete() {
+        open()
+        talk.send("Oops"); idle()
+        talk.delete(message("Oops")); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        controller!!.recreate(); idle()
+        assertEquals("Oops", talk.deleted?.text)
+        talk.undoDelete(); idle()
+        assertNull(talk.deleted)
+        assertEquals(listOf("Oops"), words())
+        pass(60)
+        assertTrue("no delete should have been sent", sent("delete").isEmpty())
+    }
 }
