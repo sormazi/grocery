@@ -1,9 +1,9 @@
 # G-223: iPhone live updates (ticket 3)
 
 Report for A1 (comment 8273405720 on #112). Branch `a4/G-223-ios-live`
-on `a4/G-222-ios-lists` (`a51634e`). Draft pull request #118, base
-`a4/G-222-ios-lists`. Not for merge. No file under `Android/` was
-changed.
+at `9374551` on `a4/G-222-ios-lists` (`6406b88`). Draft pull request
+#118, base `a4/G-222-ios-lists`. Not for merge. No file under `Android/`
+was changed.
 
 ## 1. What changed
 
@@ -57,16 +57,16 @@ changed.
 ## 2. Checks and results
 
 - **Live tests locally**: built and ran with Swift 6.0.3 on Linux
-  (`Live.swift` + `.github/ios-live/main.swift`): **all passed**.
+  (`Live.swift` + `.github/ios-live/main.swift`): all 36 checks **passed**.
 - **Replay**: `Models.swift`, `Replay.swift` and `journals.json` are not
   changed. Local Linux replay on this branch still passes 33 of 33 with
   all self-checks.
-- **GitHub build**: `ios` job builds the Simulator app on the pushed
-  commit; see the check on the pull request.
-- **UI tests**: the G-222 UI tests are inherited. They run against the
-  fake Python server, which has no WebSocket support, so on this branch
-  the live connection fails and retries quietly while the existing sync
-  flows still work; the run on the pull request shows the result.
+- **GitHub `ios` job on `9374551`**: **passed** — Simulator build without
+  signing, replay of 33 journals, and the 36 live update checks.
+- **GitHub `ui` job on `9374551`**: **passed** — the 7 inherited G-222
+  Simulator UI tests. The fake Python server has no WebSocket support, so
+  on this branch the live connection fails and retries quietly while the
+  existing sync flows still work.
 
 ## 3. What was not checked
 
