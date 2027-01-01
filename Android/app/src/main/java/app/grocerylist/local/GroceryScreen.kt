@@ -389,12 +389,23 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val receiveLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(receiveLifecycle, currentList.id, conversing) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                receiveGate.prime(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME ->
+                    receiveGate.onResume(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE ->
+                    receiveGate.onPause()
+                else -> {}
             }
         }
         receiveLifecycle.lifecycle.addObserver(observer)
         onDispose { receiveLifecycle.lifecycle.removeObserver(observer) }
+    }
+    var wasSyncing by remember(currentList.id) { mutableStateOf(household.busy) }
+    LaunchedEffect(household.busy, household.offline, currentList.id, conversing) {
+        if (conversing && wasSyncing && !household.busy) {
+            receiveGate.onSyncFinished(currentList.id, app.talk.messages.map(ChatMessage::id), succeeded = !household.offline)
+        }
+        wasSyncing = household.busy
     }
     LaunchedEffect(app.talk.messages, conversing, currentList.id, household.uid) {
         if (conversing && receiveGate.shouldPlay(currentList.id, app.talk.messages, household.uid)) {
