@@ -83,6 +83,8 @@ changed.
 - **GitHub checks on `43273c7`**: `ios`, `ui`, `pictures`, `android`,
   `server`, `contracts` and `secrets` all **passed**; `Supabase Preview`
   skipped. (The earlier `android` flake on `2041f5e` did not repeat.)
+  The G-222 code commit `7fb221c` also passed all its checks after the
+  `android` rerun.
 
 ## 3. What was not checked
 
