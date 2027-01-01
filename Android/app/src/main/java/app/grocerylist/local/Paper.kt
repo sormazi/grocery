@@ -450,6 +450,12 @@ internal fun FloatingPaper(
     }
 
     Box(Modifier.offset { IntOffset((place.at.x * free.value.x).roundToInt(), (place.at.y * free.value.y).roundToInt() + with(density) { paperDip.value.dp.roundToPx() }) }) {
+        // Hidden polite live-region node outside the clearAndSetSemantics Paper so TalkBack hears announcements
+        // without replacing the button's description.
+        if (announce != null) {
+            Box(Modifier.size(0.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announce!! })
+        }
+        val spokenLeft = lines.count { !it.item.done }.let { if (it == 0) "all in the cart" else "$it to get" }
         Paper(
             Modifier
                 .onSizeChanged { size = it }
@@ -467,8 +473,7 @@ internal fun FloatingPaper(
                 .pointerInput(onOpen) { detectTapGestures { onOpen() } }
                 .clearAndSetSemantics {
                     role = Role.Button
-                    contentDescription = announce ?: "shopping list, $left, open"
-                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "shopping list, $spokenLeft, open"
                     onClick { onOpen(); true }
                 }
                 .graphicsLayer {

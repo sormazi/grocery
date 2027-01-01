@@ -166,6 +166,18 @@ class ConversationTest {
         folded.assertContentDescriptionContains("4 to get", substring = true)
     }
 
+    @Test fun paperDescriptionKeepsCountAfterSomethingLands() {
+        made()
+        val box = screen.onNode(hasSetTextAction())
+        box.performTextInput("we need ice")
+        screen.onNodeWithContentDescription("send").performClick()
+        until { !app.inventoryBusy && app.items.any { it.name == "ice" } }
+        settle()
+        // Button still names the shopping list and remaining count even after the polite announcement fires.
+        folded.assertContentDescriptionEquals("shopping list, 4 to get, open")
+        screen.onNodeWithContentDescription("ice added").assertExists()
+    }
+
     @Test fun oneThingIsEnoughForThePaper() {
         start("u2" to "where are you?", "u1" to "on my way", "u2" to "lol", "u2" to "chips")
         settle()
