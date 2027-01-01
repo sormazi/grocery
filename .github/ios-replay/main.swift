@@ -191,8 +191,9 @@ do {
     let again = try JSONDecoder().decode(CacheFile.self, from: saved)
     let first = again.journal.first
     let fields = first?.payload.fields
-    let kept = fields?["emoji"]?.stringValue == "\u{1f95b}" && fields?["text"]?.stringValue == "Milk" &&
-        fields?["from"] != nil && fields?["was"]?.stringValue == "old-id" && fields?["future"] != nil
+    let row = fields?["rows"]?.arrayValue?.first?.fields
+    let kept = row?["emoji"]?.stringValue == "\u{1f95b}" && row?["text"]?.stringValue == "Milk" &&
+        row?["from"] != nil && row?["was"]?.stringValue == "old-id" && fields?["future"] != nil
     let unreadable = again.journal.count == 3 && again.journal[1].op == nil && again.journal[1].jsonObject["extra"] != nil
     let names = ListReplay.replay(again).items.map { $0.name }
     print("self-check: history keeps unknown fields = \(kept), keeps undecodable change = \(unreadable), replay = \(names.joined(separator: ", "))")

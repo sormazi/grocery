@@ -432,6 +432,11 @@ enum JSONValue: Codable, Equatable {
         if case .string(let value) = self { return value }
         return nil
     }
+
+    var arrayValue: [JSONValue]? {
+        if case .array(let value) = self { return value }
+        return nil
+    }
 }
 
 struct JournalEntry: Codable, Equatable {
