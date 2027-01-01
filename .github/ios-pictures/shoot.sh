@@ -53,12 +53,11 @@ shoot() {
     if [ "$state" = "list-claims" ]; then
       envs+=("SIMCTL_CHILD_GROCERY_TEST_UID=$MEMBER")
     fi
+    if [ "$state" = "join" ]; then
+      envs+=("SIMCTL_CHILD_GROCERY_TEST_INVITE=grocerylist://join/$JOIN")
+    fi
   fi
   env "${envs[@]}" xcrun simctl launch "$UDID" app.grocerylist.local >/dev/null
-  if [ "$state" = "join" ]; then
-    sleep 1
-    xcrun simctl openurl "$UDID" "grocerylist://join/$JOIN"
-  fi
   sleep 5
   xcrun simctl io "$UDID" screenshot "$file"
   xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true

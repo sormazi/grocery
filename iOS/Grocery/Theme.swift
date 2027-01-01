@@ -9,7 +9,7 @@ extension Color {
 extension Font {
     /// Titles use Courier Prime Bold. Everything else is the system monospace.
     static func title(_ size: CGFloat) -> Font {
-        .custom("CourierPrime-Bold", size: size)
+        .custom("CourierPrime-Bold", size: size, relativeTo: .body)
     }
 }
 
@@ -23,7 +23,7 @@ struct NoticeButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Color.black : Color.secondary)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 10)
-            .background(enabled ? Color.notice.opacity(configuration.isPressed ? 0.75 : 1.0) : Color.notice.opacity(0.35),
+            .background(enabled ? Color.notice.opacity(configuration.isPressed ? 0.75 : 1.0) : Color.primary.opacity(0.08),
                         in: RoundedRectangle(cornerRadius: 8))
     }
 }

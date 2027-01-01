@@ -185,10 +185,10 @@ struct AccountView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let onClose {
-                    HStack {
+                    HStack(alignment: .top) {
                         Text("account").font(.title(18))
-                        Spacer()
-                        Button("done") { onClose() }.tapTarget()
+                        Spacer(minLength: 8)
+                        Button("done") { onClose() }.tapTarget().foregroundStyle(Color.primary)
                     }
                 }
                 if !model.account.configured {

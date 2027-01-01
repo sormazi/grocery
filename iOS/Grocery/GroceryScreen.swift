@@ -66,8 +66,12 @@ struct GroceryScreen: View {
                     walkthroughSeen = true
                     tourStep = -1
                     #if DEBUG
-                    if ProcessInfo.processInfo.environment["GROCERY_PICTURE"] == "sign-in" {
+                    let env = ProcessInfo.processInfo.environment
+                    if env["GROCERY_PICTURE"] == "sign-in" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showAccount = true }
+                    }
+                    if env["GROCERY_PICTURE"] == "join", let link = env["GROCERY_TEST_INVITE"], !link.isEmpty {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.receiveInvite(link) }
                     }
                     #endif
                 } else if !walkthroughSeen && tourStep == -1 {
@@ -104,7 +108,9 @@ struct GroceryScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.activeList.name)
                         .font(.title(18))
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
                         .foregroundStyle(Color.primary)
                         .accessibilityAddTraits(.isHeader)
                     Text("[lists] · \(listKind) · \(activeItems.count) open")
@@ -206,7 +212,7 @@ struct GroceryScreen: View {
                 RestockView(model: model)
             }
 
-            HStack(spacing: 0) {
+            HStack(spacing: 4) {
                 Text(">").padding(.leading, 10)
                 TextField("add an item", text: $draft)
                     .focused($itemFocused)

@@ -29,15 +29,17 @@ struct ListsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center) {
-                    Text("lists")
-                        .font(.title(18))
-                        .accessibilityAddTraits(.isHeader)
-                    if model.account.configured && model.busy {
-                        Text("loading…").foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("lists")
+                            .font(.title(18))
+                            .accessibilityAddTraits(.isHeader)
+                        if model.account.configured && model.busy {
+                            Text("loading…").foregroundStyle(.secondary)
+                        }
                     }
-                    Spacer()
-                    Button("done") { dismiss() }.tapTarget()
+                    Spacer(minLength: 8)
+                    Button("done") { dismiss() }.tapTarget().foregroundStyle(Color.primary)
                 }
                 if model.account.configured && !model.busy {
                     if model.offline && model.uid != nil {
