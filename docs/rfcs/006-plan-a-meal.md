@@ -1,6 +1,6 @@
 # RFC 006: Planning a meal together
 
-**Status:** Accepted January 1, 2027 (reviewed by Agent 5 at ca855cb) | **Author:** A1 | **Built by:** A3 (server), A2 (app), A6 (reminders) | **Avi approval:** flow, words and privacy sentence, December 31, 2026. Publishing the policy and each deploy still need a yes. The drawings are approved separately
+**Status:** Accepted January 1, 2027 (reviewed by Agent 5 at ca855cb) | **Author:** A1 | **Built by:** A3 (server), A7 (app), A5 (reminders) | **Avi approval:** flow, words and privacy sentence, December 31, 2026. Publishing the policy and each deploy still need a yes. Avi approved the drawings on December 31, 2026 too
 **Tickets:** G-410 (drafting on the server), G-411 (plan in the app), G-412 (reminders)
 
 ## 1. Problem and goal
@@ -146,6 +146,7 @@ The table of companies gains "meals you ask us to draft a list for" for Google a
 |---|---|---|
 | Journal case | A3, with G-410 | When Accepted |
 | G-410: `/draft` in `relay/`, with tests | A3, reviewed by A1 | When Accepted |
-| G-411: `Plan.kt`, `PlanScreen.kt`, the message, the offer | A2 | Accepted, drawings approved, chat on `main`, RFC 003 in the app |
-| G-412: `PlanReminders.kt` | A6, reviewed by A5, A1 looks at the sync | `Plan.kt` from G-411 has its functions |
+| G-411, part 1: `Plan.kt`, `PlanDraft.kt`, no screens | A7 | Now |
+| G-411, part 2: `PlanScreen.kt`, the message, the offer | A7 | Part 1 and the chat on `main`, RFC 003 in the app, drawings approved (done December 31, 2026) |
+| G-412: `PlanReminders.kt` | A5, reviewed by A6, A1 looks at the sync | `Plan.kt` from G-411 has its functions |
 | Policy text | A3, Avi publishes | When Accepted |
