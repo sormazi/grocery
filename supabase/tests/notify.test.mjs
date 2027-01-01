@@ -250,12 +250,12 @@ test('adds apns for iPhones and keeps Android fields byte for byte', async () =>
   }
 })
 
-test('a list without a name uses Grocery for the iPhone title', async () => {
+test('a list without a name uses Wingding for the iPhone title', async () => {
   for (const list of [null, undefined, '', '   ']) {
     const w = world({ ...work, list, devices: [{ token:'one', user:'a' }] })
     assert.equal((await w.run()).status, 204)
     const message = JSON.parse(w.sent()[0].body).message
-    assert.equal(message.apns.payload.aps.alert.title, 'Grocery')
+    assert.equal(message.apns.payload.aps.alert.title, 'Wingding')
     assert.equal(message.apns.payload.aps['thread-id'], 'h')
     if (list !== undefined) assert.equal(message.data.list, list)
     else assert.equal(Object.hasOwn(message.data, 'list'), false)

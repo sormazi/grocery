@@ -66,7 +66,7 @@ Never apply these mechanically.
 - End every flow with a clear completion state: what was accomplished and
   what happens next. Never end on an empty or ambiguous screen.
 
-## Grocery: list first
+## Wingding: list first
 - The app opens on the list. Only two things come before it, once: the
   permissions, then the tutorial over the list. No welcome, sign-in or backup
   screen. Test: after those, a new user adds an item within five seconds.
@@ -118,7 +118,7 @@ Never apply these mechanically.
   keeps working without any of them, and says what is missing where it is used.
 - A permission is not consent to backup, purchase sharing or nearby stores.
 
-## Grocery: words
+## Wingding: words
 - Lowercase. Titles and buttons: 1–3 words. Supporting text: one short
   sentence. Don't repeat the title in the body.
 - Errors: the problem, then the fix. Success: one line that goes away.
@@ -131,7 +131,7 @@ Never apply these mechanically.
   saved and who can read it, and easy to switch off. Someone already signed in
   turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
-## Grocery: look
+## Wingding: look
 - Black, white, monospace; Courier Prime Bold for headings only. Coral is for the
   one main action and for what the app noticed.
 - One exception: the paper in a conversation is warm paper with dark ink (`Paper.kt`).

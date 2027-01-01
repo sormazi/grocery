@@ -14,8 +14,8 @@ li+li{border:0;margin-top:8px}dl{margin:0}dt{margin-top:16px}dd{margin:2px 0 0;c
 a{color:#fff;overflow-wrap:anywhere}nav a{display:flex;align-items:center;min-height:48px}
 nav{margin-top:12px}main .go{color:#000;margin-top:16px}
 </style>`
-const page = (title, body) => shell(`${title} · grocery`, `<body><main>${css}<h1>${title}</h1>${body}</main></body>`,
-  {title:`${title} · grocery`, description:'grocery, a shopping list app for android.'})
+const page = (title, body) => shell(`${title} · wingding`, `<body><main>${css}<h1>${title}</h1>${body}</main></body>`,
+  {title:`${title} · wingding`, description:'wingding, a shopping list app for android.'})
 const list = items => `<ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>`
 const pairs = rows => `<dl>${rows.map(([name, text]) => `<dt>${name}</dt><dd>${text}</dd>`).join('')}</dl>`
 
@@ -23,7 +23,7 @@ function privacy(who, email, date) {
   const mail = `<a href="mailto:${email}">${email}</a>`
   return page('privacy policy', `
 <p class="quiet">Effective ${date}</p>
-<p>Grocery is a shopping list app for Android. It is run by ${who} (“we”). This policy explains what the app stores, what leaves your phone, who receives it and how to delete it.</p>
+<p>Wingding is a shopping list app for Android. It was called Grocery before. It is run by ${who} (“we”). This policy explains what the app stores, what leaves your phone, who receives it and how to delete it.</p>
 <nav><a href="/grocery/delete-account">&gt; delete your account</a></nav>
 <h2>In short</h2>${list([
   'You can use your personal list without an account, and it then stays on your phone.',
@@ -49,7 +49,7 @@ function privacy(who, email, date) {
 <p>The owner of a list can invite people with a link. Anyone who has the link can open the list in a web browser without an account. They can see its name and items, check items off, add items and remove items that were added from a browser. These changes are stored without a name. Anyone with the link can also join in the app, up to 50 members, and then sees everything other members see.</p>
 <p>The invite can say who it is from. The app asks the owner for a name, which can be any name, and the owner can leave it out. Everyone with the link can see that name, the list’s name, and how many members and unchecked items the list has. The message preview shows the owner’s chosen name and the list’s name, so chat and email apps that the link is sent through receive them too. If the owner leaves their name out, the preview still shows the list’s name. Turning the link off does not remove previews from messages already sent.</p>
 <p>The link works until the owner turns it off, removes a member or deletes the list, so share it only with people you trust. Links made by older versions of the app work for 24 hours, or until someone joins or a new link is made, and cannot be used to add items in a browser.</p>
-<p>The people who run Grocery can read shared list data. We use it to run and fix the service.</p>
+<p>The people who run Wingding can read shared list data. We use it to run and fix the service.</p>
 <h2>Online backup</h2>
 <p>Daily backup is preselected when you sign in. You can switch it off before you sign in, or later in settings. If you were already signed in before we added it, it stays off until you turn it on. Restoring a backup also turns it on, unless you switch that off first.</p>
 <p>While it is on, the app saves these to our server with your account:</p>${list([
@@ -57,7 +57,7 @@ function privacy(who, email, date) {
   'your saved stores and their locations',
   'a copy of every shared list you are in: its name, items, home items and purchases, including what other members added, but not who the members are'])}
 <p>It does not include voice recordings, reminders or settings. The app saves once a day, even when it is closed, and after you leave it if something changed. The daily backup stops if you do not open the app for 7 days.</p>
-<p>You can add a recovery phrase. Your phone then encrypts each new copy before sending it, and we cannot read it or recover a lost phrase. Without a phrase, copies are not encrypted this way, and the people who run Grocery can read them. We use backups only to restore your data.</p>
+<p>You can add a recovery phrase. Your phone then encrypts each new copy before sending it, and we cannot read it or recover a lost phrase. Without a phrase, copies are not encrypted this way, and the people who run Wingding can read them. We use backups only to restore your data.</p>
 <p>We keep up to three daily copies for each of the last three phones or installs that saved one. Turning backup off or signing out stops new copies but keeps the saved ones. Choose “delete backups” in settings to delete them all. If you erase your history or change your phrase, the older copies are deleted the next time a backup is saved.</p>
 <p>If you leave a shared list or it is deleted, copies of it stay in older backups, yours and other members’, until newer copies replace them or the person deletes them.</p>
 <h2>Notifications</h2>
@@ -72,7 +72,7 @@ function privacy(who, email, date) {
   ['Store reminders', 'Your phone checks whether you have arrived at a store you saved, even when the app is closed. Google Play services on your phone does this. We do not receive your location for this.'],
   ['Finding a store', 'When you tap to find stores, the app sends a location to Photon, a map search service run by komoot. The location is your own or the area you typed, rounded to about 100 meters. Your items are not sent.'],
   ['Looking up an address', 'When you type an address, city or ZIP code, the app sends it to your phone’s address lookup service, usually provided by Google.'],
-  ['Noticing stores automatically', 'This is off unless you turn it on. Grocery then collects your location in the background, even when the app is closed or not in use. It sends your location, rounded to about 100 meters, and the kinds of store you need to our server on Cloudflare. Your items are not sent. Our server does not save or log the location. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse.']])}
+  ['Noticing stores automatically', 'This is off unless you turn it on. Wingding then collects your location in the background, even when the app is closed or not in use. It sends your location, rounded to about 100 meters, and the kinds of store you need to our server on Cloudflare. Your items are not sent. Our server does not save or log the location. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse.']])}
 <p>You can turn off automatic store detection in the app, or remove location access in Android settings, at any time.</p>
 <h2>Who receives information</h2>${pairs([
   ['Members of your shared lists', 'Shared list data and the start of your email address, to share the list.'],
@@ -81,7 +81,7 @@ function privacy(who, email, date) {
   ['Cloudflare', 'Voice recordings, rounded location for automatic store detection, and visits to our web pages, including lists opened from an invite link. It runs our servers.'],
   ['komoot (Photon)', 'Rounded location or area when you look for a store, to find stores.']])}
 <p>Like any internet service, these companies also receive your IP address and basic device information when the app connects to them. Their own privacy policies apply to how they handle it.</p>
-<p>We may also disclose information if the law requires it. If Grocery changes hands, your information may move to the new owner under this policy, and we will tell you first.</p>
+<p>We may also disclose information if the law requires it. If Wingding changes hands, your information may move to the new owner under this policy, and we will tell you first.</p>
 <h2>How long we keep information</h2>${pairs([
   ['Account', 'Until you delete it.'],
   ['Shared lists and their history', 'Until the list is deleted. Copies can stay longer in members’ online backups.'],
@@ -96,9 +96,9 @@ function privacy(who, email, date) {
 <p>You can delete your account in the app or by email. <a href="/grocery/delete-account">See how, and what is deleted</a>. To remove what is on your phone, erase your history in the app or uninstall it.</p>
 <p>You can also email ${mail} to ask for a copy of your information or to correct it.</p>
 <h2>Security</h2>
-<p>Information is encrypted while it travels between the app and our servers. Access to our databases is limited to the people who run Grocery. No system is perfectly secure.</p>
+<p>Information is encrypted while it travels between the app and our servers. Access to our databases is limited to the people who run Wingding. No system is perfectly secure.</p>
 <h2>Children</h2>
-<p>Grocery is meant for people aged 18 and over. We do not knowingly collect information from younger people. If you think we have, email us and we will delete it.</p>
+<p>Wingding is meant for people aged 18 and over. We do not knowingly collect information from younger people. If you think we have, email us and we will delete it.</p>
 <h2>Tracking</h2>
 <p>The app does not track you across other companies’ apps or websites, so it does not respond to “do not track” signals.</p>
 <h2>Changes to this policy</h2>
@@ -108,10 +108,10 @@ function privacy(who, email, date) {
 }
 
 const deletion = (who, email) => page('delete your account', `
-<p>This page is for Grocery, a shopping list app for Android run by ${who}. Deleting your account can't be undone.</p>
+<p>This page is for Wingding, a shopping list app for Android run by ${who}. Deleting your account can't be undone.</p>
 <h2>By email</h2>
 <p>You don't need the app. Write from the address you sign in with, so we know the account is yours. We delete it within 30 days and reply when it's done.</p>
-<a class="go" href="mailto:${email}?subject=${encodeURIComponent('Delete my Grocery account')}&amp;body=${encodeURIComponent('Please delete the Grocery account for this email address.')}">email a deletion request</a>
+<a class="go" href="mailto:${email}?subject=${encodeURIComponent('Delete my Wingding account')}&amp;body=${encodeURIComponent('Please delete the Wingding account for this email address.')}">email a deletion request</a>
 <p class="quiet">or write to ${email}</p>
 <h2>In the app</h2>
 <ol><li>Open settings, then account.</li><li>Tap “delete account”, then “delete”.</li></ol>

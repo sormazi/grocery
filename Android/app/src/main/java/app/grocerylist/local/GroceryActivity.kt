@@ -433,7 +433,7 @@ class GroceryActivity : ComponentActivity() {
                     canUndo = list.any { it.id in addedIds }
                     backup.reloaded()
                     refreshMemory()
-                }.onFailure { status = "couldn't show the restored list. reopen grocery." }
+                }.onFailure { status = "couldn't show the restored list. reopen wingding." }
             }
         }
     }

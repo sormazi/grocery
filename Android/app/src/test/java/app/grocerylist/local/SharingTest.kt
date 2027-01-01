@@ -368,8 +368,8 @@ class SharingScreenTest {
         until { !app.inventoryBusy }
     }
 
-    private val question = "help grocery get better?"
-    private val offer = "help grocery get better? optional."
+    private val question = "help wingding get better?"
+    private val offer = "help wingding get better? optional."
     /** The one line above the list, after a purchase. */
     private fun ask() {
         buy()
@@ -437,7 +437,7 @@ class SharingScreenTest {
     /** From settings, without a purchase first. */
     private fun share() {
         screen.onNodeWithText("settings").performClick()
-        screen.onNodeWithText("> help grocery improve · off").performClick()
+        screen.onNodeWithText("> help wingding improve · off").performClick()
         screen.onNodeWithText(question).assertIsDisplayed()
         screen.onNodeWithText("share", substring = false).performClick()
         until { app.sharing.on }
@@ -494,7 +494,7 @@ class SharingScreenTest {
         start()
         share()
         screen.onNodeWithText("back").performClick()
-        screen.onNodeWithText("> help grocery improve · on").performClick()
+        screen.onNodeWithText("> help wingding improve · on").performClick()
         screen.onNodeWithText("stop and delete").performScrollTo().performClick()
         screen.onNodeWithText("sharing is off").assertIsDisplayed()
         assertFalse(app.sharing.on)
@@ -511,7 +511,7 @@ class SharingScreenTest {
         stopFromSettings()
         screen.onNodeWithText("back").performClick()
         until { !app.sharing.deleting }
-        screen.onNodeWithText("> help grocery improve · off").assertIsDisplayed()
+        screen.onNodeWithText("> help wingding improve · off").assertIsDisplayed()
     }
 
     @Test fun aFailedDeleteCanBeRetried() {
@@ -535,6 +535,6 @@ class SharingScreenTest {
         buy()
         screen.onNodeWithText(question, substring = true).assertDoesNotExist()
         screen.onNodeWithText("settings").performClick()
-        screen.onNodeWithText("help grocery", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("help wingding", substring = true).assertDoesNotExist()
     }
 }

@@ -156,7 +156,7 @@ internal class BackupModel(app: Application) : AndroidViewModel(app) {
         cancel()
         work("reading file…", "couldn't read that file. try another.", {
             val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readAtMost(Archive.FILE_LIMIT) }
-                ?: throw BackupError("file is too large to be a grocery backup")
+                ?: throw BackupError("file is too large to be a wingding backup")
             bytes.also(Archive::check)
         }) { chosen = it }
     }
@@ -263,7 +263,7 @@ private fun moment(time: Long) = if (java.time.Instant.ofEpochMilli(time).atZone
 
 /** What is uploaded, and who can read it. Shown wherever backup can be turned on. */
 internal const val DISCLOSURE = "every day, saves all your lists, home items, history and stores with their locations to our server. " +
-    "grocery's operators can read it unless you add a recovery phrase."
+    "wingding's operators can read it unless you add a recovery phrase."
 
 internal const val RESTORE = "restore"
 internal const val ENCRYPTION = "encryption"
@@ -291,7 +291,7 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
         if (model.askWhere) {
             model.askWhere = false
             val day = java.time.LocalDate.now()
-            runCatching { create.launch("grocery-$day.grocerybackup") }.onFailure { model.write(null) }
+            runCatching { create.launch("wingding-$day.grocerybackup") }.onFailure { model.write(null) }
         }
     }
     // The session is stored before the account status arrives, so wait for that to finish.
@@ -353,7 +353,7 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
                             PhraseField(model.phrase, idle, { model.phrase = it }) { if (ready) start() }
                             NoticeButton("start", ready, Modifier.fillMaxWidth(), ::start)
                             TextButton(enabled = idle, onClick = { cloud.turnOn(null) }) { Text("> go without") }
-                            Note("grocery's operators can read new backups then.", quiet = true)
+                            Note("wingding's operators can read new backups then.", quiet = true)
                         } else if (cloud.starting) {
                             if (idle) OutlineButton("try again", onClick = cloud::enable)
                         } else if (!cloud.on) Note(DISCLOSURE)
@@ -393,7 +393,7 @@ internal fun BackupScreen(app: GroceryActivity, part: String, onPart: (String) -
     if (confirm.isNotEmpty()) {
         val (title, text, action) = when (confirm) {
             "delete" -> Triple("delete backups?", "every online backup is deleted and backup turns off. this can't be undone. this phone keeps its data.", "delete")
-            "decrypt" -> Triple("remove encryption?", "online backups are replaced with one that grocery's operators can read.", "remove")
+            "decrypt" -> Triple("remove encryption?", "online backups are replaced with one that wingding's operators can read.", "remove")
             else -> Triple("replace backups?", "online backups are replaced with one that only this phrase opens. we can't recover a lost phrase.", "replace")
         }
         AppDialog(
@@ -480,7 +480,7 @@ private fun Encryption(app: GroceryActivity, idle: Boolean, confirm: (String) ->
     val model = app.backup
     val locked = app.cloud.locked
     val ready = idle && Archive.clean(model.phrase).length >= Archive.MIN_PHRASE
-    Note(if (locked) "on. only your recovery phrase opens your backups." else "off. grocery's operators can read your backups.")
+    Note(if (locked) "on. only your recovery phrase opens your backups." else "off. wingding's operators can read your backups.")
     PhraseField(model.phrase, idle, { model.phrase = it }) { if (ready) confirm("encrypt") }
     Note("write it down. you need it on a new phone, and we can't recover it.", quiet = true)
     TextButton(enabled = idle, onClick = { model.phrase = Archive.suggestPhrase() }) { Text("> generate") }
