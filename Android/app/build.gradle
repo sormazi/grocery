@@ -96,6 +96,7 @@ android {
 def robolectricJarDir = layout.buildDirectory.dir('robolectric-jars')
 def fetchRobolectricJars = tasks.register('fetchRobolectricJars') {
     outputs.dir(robolectricJarDir)
+    outputs.upToDateWhen { false }
     doLast {
         def dest = robolectricJarDir.get().asFile
         dest.mkdirs()
