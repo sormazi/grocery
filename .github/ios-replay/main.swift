@@ -355,3 +355,28 @@ do {
     print("claims filter self-check error: \(error)")
     exit(1)
 }
+
+// A claim or unclaim not sent yet counts for the signed-in member before the server returns it.
+do {
+    let ackedText = """
+    [{"seq":1,"actor":"me","payload":{"kind":"list","id":"p1","time":1,"rows":[{"id":"m1","name":"milk","done":false,"action":"add"}]}}]
+    """
+    let acked = try JSONSerialization.jsonObject(with: Data(ackedText.utf8)) as? [[String: Any]] ?? []
+    let (base, _) = JournalMerge.applyChanges(acked, to: CacheFile())
+    var claimed = base
+    claimed.journal.append(JournalEntry(seq: nil, actor: nil, payload: GroceryOp(kind: "list", rows: [OpRow(id: "m1", name: "milk", done: false, action: "claim", source: "manual")])))
+    let before = ListReplay.replay(claimed, members: Set(["me"]), pendingActor: "me")
+    let anonymous = ListReplay.replay(claimed, members: Set(["me"]))
+    var released = claimed
+    released.journal.append(JournalEntry(seq: nil, actor: nil, payload: GroceryOp(kind: "list", rows: [OpRow(id: "m1", name: "milk", done: false, action: "unclaim", source: "manual")])))
+    let after = ListReplay.replay(released, members: Set(["me"]), pendingActor: "me")
+    let ok = before.claims["m1"] == Claim(member: "me") && anonymous.claims.isEmpty && after.claims["m1"] == nil
+    print("self-check: pending claim = \(before.claims["m1"]?.member ?? "none"), without actor = \(anonymous.claims.count), after pending unclaim = \(after.claims.count)")
+    guard ok else {
+        print("pending claim self-check failed")
+        exit(1)
+    }
+} catch {
+    print("pending claim self-check error: \(error)")
+    exit(1)
+}

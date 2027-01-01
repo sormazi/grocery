@@ -142,7 +142,15 @@ From the Android screens on `main` (order and words copied):
   `.github/ios-replay/main.swift`): **33 of 33** cases pass, `claims
   compared: 12 in 10 cases`, unknown actions skipped `react` 8,
   `teleport` 1, unknown kinds none. Claims filter self-check: claims 2,
-  after member left 1, authors 2.
+  after member left 1, authors 2. Pending claim self-check: a claim before
+  sync shows the signed-in member, a pending unclaim clears it, and a
+  pending claim without an actor is not counted.
+- **A5 review fix (comment 8272073040)**: a claim tapped offline now shows
+  at once. `Grocery.commit` stamps pending shared changes with the signed-in
+  member as `actor` (the server payload still sends only the change), and
+  `ListReplay.replay` takes `pendingActor` for pending entries saved without
+  one; `Grocery.rebuildActive` passes the signed-in `uid`. Self-check:
+  `pending claim = me, without actor = 0, after pending unclaim = 0`.
 - **Build**: GitHub `ios` job builds the Simulator app without signing and
   runs the replay; it passed on `97b8eac` and on `7d5c63e` and earlier
   commits. `InviteView.swift` and all changed screens compile there.

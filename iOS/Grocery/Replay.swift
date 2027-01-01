@@ -271,14 +271,17 @@ struct ReplayEngine {
 }
 
 enum ListReplay {
-    static func replay(_ cache: CacheFile, members: Set<String>? = nil) -> ReplayResult {
+    /// Replays the journal. Changes not sent yet carry no actor, so a pending claim counts as
+    /// [pendingActor] (the signed-in member) and shows on the list before the server returns it.
+    static func replay(_ cache: CacheFile, members: Set<String>? = nil, pendingActor: String? = nil) -> ReplayResult {
         let acked = cache.journal.filter { $0.seq != nil }
             .sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
         let pending = cache.journal.filter { $0.seq == nil }
         var engine = ReplayEngine()
         for entry in acked + pending {
             guard let op = entry.op else { continue }
-            engine.apply(op, actor: entry.actor)
+            let actor = entry.seq == nil ? (pendingActor ?? entry.actor) : entry.actor
+            engine.apply(op, actor: actor)
         }
         return engine.result(members: members)
     }

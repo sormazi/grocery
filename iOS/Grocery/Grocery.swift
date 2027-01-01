@@ -154,7 +154,8 @@ final class Grocery: NSObject, ObservableObject {
 
     func rebuildActive() {
         let memberIds: Set<String>? = members.isEmpty ? nil : Set(members.map { $0.id })
-        let result = ListReplay.replay(activeCache, members: activeListId == nil ? nil : memberIds)
+        let result = ListReplay.replay(activeCache, members: activeListId == nil ? nil : memberIds,
+                                       pendingActor: activeListId == nil ? nil : uid)
         items = result.items
         claims = activeListId == nil ? [:] : result.claims
         authors = activeListId == nil ? [:] : ListReplay.authors(activeCache)
@@ -174,7 +175,7 @@ final class Grocery: NSObject, ObservableObject {
         var cache = activeCache
         let shared = isSharedActive
         let seq: Int64? = shared ? nil : (cache.journal.compactMap { $0.seq }.max() ?? 0) + 1
-        cache.journal.append(JournalEntry(seq: seq, actor: nil, payload: op))
+        cache.journal.append(JournalEntry(seq: seq, actor: shared ? uid : nil, payload: op))
         if op.kind == "list" {
             for row in op.rows ?? [] {
                 if let action = row.action, ["undo", "accept"].contains(action) {
