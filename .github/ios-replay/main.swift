@@ -152,17 +152,17 @@ do {
 
 // A stock row reads `place` first; a stock item writes both `room` and `place`.
 do {
-    let rowText = "{\"id\":\"b0000000-0000-4000-8000-000000000001\",\"name\":\"soap\",\"room\":\"bathroom\",\"place\":\"medicine\",\"level\":\"have\"}"
+    let rowText = "{\"id\":\"b0000000-0000-4000-8000-000000000001\",\"name\":\"soap\",\"room\":\"bathroom\",\"place\":\"kitchen\",\"level\":\"have\"}"
     let row = try JSONDecoder().decode(OpStock.self, from: Data(rowText.utf8))
     let oldText = "{\"id\":\"b0000000-0000-4000-8000-000000000002\",\"name\":\"soap\",\"room\":\"kitchen\",\"level\":\"have\"}"
     let old = try JSONDecoder().decode(OpStock.self, from: Data(oldText.utf8))
     let encoded = try JSONEncoder().encode(OpStock(id: "b0000000-0000-4000-8000-000000000003",
                                                   name: "soap", room: "self-care", level: "have"))
     let encodedText = String(data: encoded, encoding: .utf8) ?? ""
-    print("self-check: stock row with room bathroom and place medicine reads \(row.room)")
+    print("self-check: stock row with room bathroom and place kitchen reads \(row.room)")
     print("self-check: stock row with only room reads \(old.room)")
     print("self-check: stock row written = \(encodedText)")
-    guard row.room == "medicine", old.room == "kitchen",
+    guard row.room == "kitchen", old.room == "kitchen",
           encodedText.contains("\"room\":\"bathroom\""), encodedText.contains("\"place\":\"self-care\"") else {
         print("stock self-check failed")
         exit(1)
