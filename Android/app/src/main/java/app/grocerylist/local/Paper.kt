@@ -6,9 +6,6 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,10 +68,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -210,6 +209,10 @@ internal fun leftToGet(lines: List<PaperLine>): String =
 internal fun printedChars(length: Int, progress: Float): Int =
     (length * progress.coerceIn(0f, 1f)).roundToInt().coerceIn(0, length)
 
+/** Text shown for a paper row. Checking an item immediately shows its full word (never half-printed). */
+internal fun printedText(name: String, printing: Boolean, done: Boolean, progress: Float): String =
+    if (printing && !done) name.take(printedChars(name.length, progress)) else name
+
 /** Polite TalkBack announcement for paper changes: added, checked, or everything checked off. */
 internal fun paperAnnouncement(lines: List<PaperLine>, previousIds: Set<String>, previousDoneIds: Set<String>): String? {
     val added = lines.firstOrNull { it.item.id !in previousIds }
@@ -248,18 +251,19 @@ private fun ScribbledText(
     overflow: TextOverflow = TextOverflow.Ellipsis
 ) {
     val progress = remember { Animatable(if (checked) 1f else 0f) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     LaunchedEffect(checked, motionOn) {
         val target = if (checked) 1f else 0f
         if (!motionOn) {
             progress.snapTo(target)
         } else {
-            val dur = if (checked) 300 else 80
-            progress.animateTo(target, tween(dur, easing = FastOutSlowInEasing))
+            val spec = if (checked) scribbleDrawSpec() else scribbleEraseSpec()
+            progress.animateTo(target, spec)
         }
     }
     val p = progress.value
     val shakeDp = if (motionOn && p in 0.01f..0.99f) (sin(p * PI * 4.0) * 2.0).toFloat().dp else 0.dp
-    val loops = (text.length / 2).coerceAtLeast(2)
+    val totalChars = text.length.coerceAtLeast(1)
 
     Box(modifier.offset(x = shakeDp)) {
         Text(
@@ -268,32 +272,51 @@ private fun ScribbledText(
             fontSize = fontSize,
             lineHeight = lineHeight,
             maxLines = maxLines,
-            overflow = overflow
+            overflow = overflow,
+            onTextLayout = { textLayout = it }
         )
         if (p > 0.01f) {
             Canvas(Modifier.matchParentSize().clearAndSetSemantics {}) {
                 val strokePx = 1.4.dp.toPx()
-                val yMid = size.height / 2f
-                val amp = (size.height * 0.22f).coerceIn(2.dp.toPx(), 6.dp.toPx())
-                val endX = size.width * p
-                val path = Path().apply {
-                    moveTo(0f, yMid)
-                    val segW = size.width / loops
-                    for (i in 0 until loops) {
-                        val x0 = i * segW
-                        if (x0 >= endX) break
-                        val x1 = ((i + 0.5f) * segW).coerceAtMost(endX)
-                        val x2 = ((i + 1f) * segW).coerceAtMost(endX)
-                        val dir = if (i % 2 == 0) -1f else 1f
-                        quadraticTo(x1, yMid + dir * amp, x2, yMid - dir * amp * 0.35f)
+                val layout = textLayout
+                val lineCount = layout?.lineCount?.coerceAtLeast(1) ?: 1
+                var tip: Offset? = null
+                // Distribute progress evenly across every wrapped line so multi-line names get scribbled through all lines.
+                for (line in 0 until lineCount) {
+                    val lineStart = line.toFloat() / lineCount
+                    val lineEnd = (line + 1f) / lineCount
+                    if (p <= lineStart) break
+                    val lp = ((p - lineStart) / (lineEnd - lineStart)).coerceIn(0f, 1f)
+                    val left = layout?.getLineLeft(line) ?: 0f
+                    val right = layout?.getLineRight(line)?.coerceAtLeast(left + 1f) ?: size.width
+                    val top = layout?.getLineTop(line) ?: 0f
+                    val bottom = layout?.getLineBottom(line) ?: size.height
+                    val lineH = (bottom - top).coerceAtLeast(1f)
+                    val yMid = (top + bottom) / 2f
+                    val amp = (lineH * 0.22f).coerceIn(2.dp.toPx(), 6.dp.toPx())
+                    val width = (right - left).coerceAtLeast(1f)
+                    val endX = left + width * lp
+                    val charsOnLine = if (layout != null) (layout.getLineEnd(line) - layout.getLineStart(line)).coerceAtLeast(1) else totalChars
+                    val loops = (charsOnLine / 2).coerceAtLeast(2)
+                    val segW = width / loops
+                    val path = Path().apply {
+                        moveTo(left, yMid)
+                        for (i in 0 until loops) {
+                            val x0 = left + i * segW
+                            if (x0 >= endX) break
+                            val x1 = (left + (i + 0.5f) * segW).coerceAtMost(endX)
+                            val x2 = (left + (i + 1f) * segW).coerceAtMost(endX)
+                            val dir = if (i % 2 == 0) -1f else 1f
+                            quadraticTo(x1, yMid + dir * amp, x2, yMid - dir * amp * 0.35f)
+                        }
                     }
+                    drawPath(path, paperInk, style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    tip = Offset(endX, yMid)
                 }
-                drawPath(path, paperInk, style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                // 16 dp coral pencil following the tip while actively scribbling; lifts off at completion.
-                if (motionOn && p in 0.02f..0.98f) {
+                // 16 dp coral pencil following the active line tip while actively scribbling; lifts off at completion.
+                if (motionOn && p in 0.02f..0.98f && tip != null) {
                     val pencilLen = 16.dp.toPx()
-                    val tip = Offset(endX, yMid)
-                    val tail = Offset(endX + pencilLen * 0.65f, yMid - pencilLen * 0.75f)
+                    val tail = Offset(tip.x + pencilLen * 0.65f, tip.y - pencilLen * 0.75f)
                     drawLine(notice, tip, tail, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
                     drawCircle(paperInk, radius = 1.2.dp.toPx(), center = tip)
                 }
@@ -304,7 +327,7 @@ private fun ScribbledText(
 
 /** Rubber stamp "got it all" shown after the last item is scribbled off. Decorative; announced by the paper live region. */
 @Composable
-private fun GotItAllStamp(scale: Float, modifier: Modifier = Modifier) {
+private fun GotItAllStamp(scale: Float, modifier: Modifier = Modifier, compact: Boolean = false) {
     Box(
         modifier
             .graphicsLayer {
@@ -314,40 +337,55 @@ private fun GotItAllStamp(scale: Float, modifier: Modifier = Modifier) {
             }
             .border(2.dp, stampRed, RoundedCornerShape(8.dp))
             .background(Color(0xDDFDF7EB), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 3.dp)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center
     ) {
-        Text("got it all", color = stampRed, fontFamily = titleFont, fontSize = 18.sp, maxLines = 1)
+        Text("got it all", color = stampRed, fontFamily = titleFont, fontSize = if (compact) 14.sp else 18.sp, maxLines = 1)
     }
 }
 
 internal const val SWING_WINDOW_MS = 20_000L
 internal const val SWING_COOLDOWN_MS = 600_000L
-internal const val SWING_DURATION_MS = 1_700
 
 /**
  * Decides when the small floating paper swings:
- * 4+ messages from 2+ people within 20 s, at most once in 10 minutes, never while dragged or open,
- * and never with animations off.
+ * 4+ messages from 2+ people within 20 s, at most once in 10 minutes, never while a finger is down
+ * or the paper is open, and never with animations off. Lives above FloatingPaper (one per list)
+ * so the 10-minute cooldown survives opening and closing the paper.
  */
 internal class PaperSwingGate {
     private var lastSwingAt = Long.MIN_VALUE / 2
+    private val handledIds = HashSet<String>()
+
+    /** Marks messages that arrived while the paper was open (or before reopening) as handled. */
+    fun markHandled(messages: List<ChatMessage>) {
+        messages.forEach { handledIds.add(it.id) }
+    }
 
     fun shouldSwing(
         messages: List<ChatMessage>,
         now: Long,
-        dragging: Boolean,
+        touching: Boolean,
         paperOpen: Boolean,
         animationsOn: Boolean
     ): Boolean {
-        if (!animationsOn || dragging || paperOpen) return false
-        if (now - lastSwingAt < SWING_COOLDOWN_MS) return false
+        val fresh = messages.any { it.id !in handledIds }
+        if (!fresh) return false
+        if (!animationsOn || touching || paperOpen) {
+            markHandled(messages)
+            return false
+        }
+        if (now - lastSwingAt < SWING_COOLDOWN_MS) {
+            markHandled(messages)
+            return false
+        }
         val recent = messages.filter { msg ->
             val t = msg.shownTime(now) ?: return@filter false
             now - t in 0L..SWING_WINDOW_MS
         }
         val senders = recent.mapNotNull { it.by }.toSet()
+        markHandled(messages)
         if (recent.size >= 4 && senders.size >= 2) {
             lastSwingAt = now
             return true
@@ -368,6 +406,7 @@ internal fun FloatingPaper(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     messages: List<ChatMessage> = emptyList(),
+    swingGate: PaperSwingGate = remember { PaperSwingGate() },
     clock: () -> Long = System::currentTimeMillis
 ) = BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
@@ -394,10 +433,20 @@ internal fun FloatingPaper(
         seenIds = currentIds.toHashSet()
         seenDoneIds = currentDoneIds.toHashSet()
         if (fresh.isNotEmpty() && motionOn && !slip) {
-            printingIds = fresh
-            printProgress.snapTo(0f)
-            printProgress.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
-            printingIds = emptySet()
+            printingIds = fresh.filter { id -> lines.none { it.item.id == id && it.item.done } }.toSet()
+            if (printingIds.isNotEmpty()) {
+                printProgress.snapTo(0f)
+                printProgress.animateTo(1f, printingSpec())
+                printingIds = emptySet()
+            }
+        }
+    }
+    // Checking an item while printing immediately reveals its full word.
+    LaunchedEffect(currentDoneIds) {
+        if (printingIds.isNotEmpty()) {
+            val doneNow = currentDoneIds.toSet()
+            val remaining = printingIds - doneNow
+            if (remaining.size != printingIds.size) printingIds = remaining
         }
     }
 
@@ -406,25 +455,25 @@ internal fun FloatingPaper(
     val paperDip = remember { Animatable(0f) }
     var stamped by remember { mutableStateOf(allDone) }
     // Swing from near top-right: -2, 6.5, 1, 4, 3 degrees in 1.7 s (at most once in 10 minutes).
-    var dragging by remember { mutableStateOf(false) }
-    val swingGate = remember { PaperSwingGate() }
+    // Any finger down stops the swing at once and returns it to 3 degrees.
+    var fingersDown by remember { mutableStateOf(0) }
     val swingAngle = remember { Animatable(3f) }
     val latestMsgId = messages.lastOrNull()?.id
-    LaunchedEffect(latestMsgId, dragging, motionOn) {
-        if (swingGate.shouldSwing(messages, clock(), dragging = dragging, paperOpen = false, animationsOn = motionOn)) {
-            swingAngle.animateTo(
-                3f,
-                keyframes {
-                    durationMillis = SWING_DURATION_MS
-                    -2f at 300
-                    6.5f at 680
-                    1f at 1050
-                    4f at 1380
-                    3f at SWING_DURATION_MS
-                }
-            )
-        } else if (!motionOn) {
+    // Coming back to the small paper is never a reason to swing.
+    LaunchedEffect(swingGate) {
+        swingGate.markHandled(messages)
+    }
+    LaunchedEffect(fingersDown, motionOn) {
+        if (fingersDown > 0) {
+            if (motionOn && swingAngle.value != 3f) swingAngle.animateTo(3f, paperSwingRestSpec())
+            else swingAngle.snapTo(3f)
+        }
+    }
+    LaunchedEffect(latestMsgId, fingersDown, motionOn) {
+        if (!motionOn) {
             swingAngle.snapTo(3f)
+        } else if (fingersDown == 0 && swingGate.shouldSwing(messages, clock(), touching = false, paperOpen = false, animationsOn = motionOn)) {
+            swingAngle.animateTo(3f, paperSwingSpec())
         }
     }
     LaunchedEffect(allDone, motionOn, slip) {
@@ -440,8 +489,8 @@ internal fun FloatingPaper(
                 val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
                 view.performHapticFeedback(h)
                 paperDip.snapTo(3f)
-                stampScale.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-                paperDip.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                stampScale.animateTo(1f, stampLandSpec())
+                paperDip.animateTo(0f, paperDipReturnSpec())
             } else {
                 stamped = true
                 stampScale.snapTo(1f)
@@ -459,11 +508,18 @@ internal fun FloatingPaper(
         Paper(
             Modifier
                 .onSizeChanged { size = it }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            fingersDown = event.changes.count { it.pressed }
+                        }
+                    }
+                }
                 .pointerInput(place) {
                     detectDragGestures(
-                        onDragStart = { dragging = true },
-                        onDragEnd = { dragging = false; place.keep() },
-                        onDragCancel = { dragging = false; place.keep() }
+                        onDragEnd = place::keep,
+                        onDragCancel = place::keep
                     ) { change, by ->
                         change.consume()
                         val to = place.at + Offset(by.x / free.value.x, by.y / free.value.y)
@@ -498,8 +554,7 @@ internal fun FloatingPaper(
                         val order = lines.sortedBy { it.item.done }
                         val shown = if (order.size > SHOWN) order.take(SHOWN - 1) else order
                         shown.forEach { line ->
-                            val isPrinting = line.item.id in printingIds
-                            val displayName = if (isPrinting) line.item.name.take(printedChars(line.item.name.length, printProgress.value)) else line.item.name
+                            val displayName = printedText(line.item.name, line.item.id in printingIds, line.item.done, printProgress.value)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ScribbledText(
                                     text = displayName,
@@ -549,14 +604,15 @@ internal fun OpenPaper(
                 val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
                 view.performHapticFeedback(h)
                 paperDip.snapTo(3f)
-                stampScale.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-                paperDip.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                stampScale.animateTo(1f, stampLandSpec())
+                paperDip.animateTo(0f, paperDipReturnSpec())
             } else {
                 stamped = true
                 stampScale.snapTo(1f)
             }
         }
     }
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     // Beside the paper is the conversation, so a tap there goes back to it. Fold up says the same to a screen reader.
     Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = .9f)).pointerInput(onClose) { detectTapGestures { onClose() } }, contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 420.dp).unfolding().pointerInput(Unit) { detectTapGestures {} }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -570,9 +626,13 @@ internal fun OpenPaper(
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             lines.forEach { line -> OpenLine(line, { onCheck(line.item) }, { onEdit(line.item) }) }
                         }
+                        // On small screens with 2x text, place the stamp below the list so it never covers an item name.
+                        if (largeText && allDone && stamped && stampScale.value > 0f) {
+                            GotItAllStamp(stampScale.value, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), compact = true)
+                        }
                     }
                 }
-                if (allDone && stamped && stampScale.value > 0f) {
+                if (!largeText && allDone && stamped && stampScale.value > 0f) {
                     GotItAllStamp(stampScale.value, Modifier.align(Alignment.Center))
                 }
             }

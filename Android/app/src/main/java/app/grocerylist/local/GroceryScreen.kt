@@ -571,7 +571,11 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             showInlineUndo = false,
                             modifier = Modifier.graphicsLayer { alpha = listShown }
                         ) { id -> remember { if (fresh.remove(id)) ALONE else null } }
-                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true }, messages = app.talk.messages)
+                        val swingGate = remember(currentList.id) { PaperSwingGate() }
+                        LaunchedEffect(unfolded, app.talk.messages) {
+                            if (unfolded) swingGate.markHandled(app.talk.messages)
+                        }
+                        if (paper.isNotEmpty() && next == null && !unfolded && !cramped) FloatingPaper(currentList.name, paper, paperPlace, { focus.clearFocus(); paperOpen = true }, messages = app.talk.messages, swingGate = swingGate)
                     } else LazyColumn(Modifier.fillMaxSize().teaches(Lesson.Restock).graphicsLayer { alpha = listShown }, state = listState) {
                         if (tour && lessons.getOrNull(tourStep) == Lesson.Check && active.isEmpty()) item(key = "tour-demo") {
                             Row(
