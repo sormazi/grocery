@@ -9,6 +9,70 @@ const keep=()=>{ try { Object.keys(unsaved).length?localStorage.setItem(key,JSON
 const uuid=()=>{ const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=b[6]&15|64; b[8]=b[8]&63|128
  return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('') }
 const say=(id,text)=>{ if ($(id).textContent!==text) $(id).textContent=text }
+// Named guests are enabled only by an explicit answer from the Worker.
+const guestKey='guest-'+code
+let namesOn=false,guest=null,claims=[],question=null,conflicts={}
+try {
+ const saved=JSON.parse(localStorage.getItem(guestKey))
+ if (saved && typeof saved.id==='string' && (saved.name===undefined || typeof saved.name==='string')) guest=saved
+} catch {}
+const otherName=by=>typeof by?.name==='string'&&by.name&&by.name.trim().toLowerCase()!=='you'?by.name:''
+const who=by=>by?.you===true?'you':otherName(by)||'taken'
+const describe=by=>' · '+who(by)
+const conflictText=by=>otherName(by)?otherName(by)+' just took this':'someone just took this'
+function askName(done) {
+ if (guest) { done(); return }
+ if (question) return
+ const opener=document.activeElement
+ const dialog=document.createElement('dialog'),form=document.createElement('form'),label=document.createElement('label')
+ const input=document.createElement('input'),note=document.createElement('p'),error=document.createElement('p')
+ const actions=document.createElement('div'),skip=document.createElement('button'),ok=document.createElement('button')
+ dialog.id='guest-question'; dialog.setAttribute('aria-labelledby','guest-label'); dialog.setAttribute('aria-describedby','guest-note')
+ label.id='guest-label'; label.htmlFor='guest-name'; label.textContent='your name'
+ input.id='guest-name'; input.type='text'; input.autocomplete='given-name'; input.enterKeyHint='done'; input.setAttribute('aria-describedby','guest-note')
+ note.id='guest-note'; note.className='quiet'; note.textContent='people on this list will see it'
+ error.id='guest-error'; error.setAttribute('role','alert'); error.hidden=true
+ actions.className='guest-actions'; skip.type='button'; skip.textContent='skip'; ok.type='submit'; ok.textContent='ok'; ok.className='guest-ok'
+ actions.append(skip,ok); form.append(label,input,note,error,actions); dialog.append(form); root.append(dialog)
+ question={dialog,done}
+ const finish=name=>{
+  if (!question || ended) return
+  guest=name?{id:uuid(),name}:{id:uuid()}
+  try { localStorage.setItem(guestKey,JSON.stringify(guest)) } catch {}
+  question=null; dialog.close(); dialog.remove()
+  if (opener?.isConnected) opener.focus()
+  done()
+ }
+ form.onsubmit=event=>{
+  event.preventDefault()
+  const name=input.value.trim()
+  if (name && (!/^[^\p{Cc}/:@<>]+$/u.test(name) || [...name].length>24)) {
+   error.textContent='use up to 24 characters, without / : @ < >'; error.hidden=false
+   input.setAttribute('aria-invalid','true'); input.focus(); return
+  }
+  finish(name)
+ }
+ skip.onclick=()=>finish('')
+ dialog.oncancel=event=>{
+  // Dismissing the question skips the name and completes the tap.
+  event.preventDefault(); finish('')
+ }
+ dialog.showModal(); input.focus()
+}
+function take(id,claiming) {
+ if (!namesOn || full || ended) return
+ askName(()=>{
+  if (!namesOn || full || ended) return
+  const item=items.find(i=>i.id===id)
+  if (!item || (unsaved[id]?.done??item.done)) return
+  delete conflicts[id]
+  if (claiming && item.by && item.by.you!==true) {
+   conflicts[id]=conflictText(item.by); draw(); return
+  }
+  if (claims.some(c=>c.item===id)) return
+  claims.push({item:id,op:uuid(),claiming}); active=Date.now(); draw(); sync()
+ })
+}
 const count=n=>n===1?'1 change':n+' changes'
 const clean=text=>text.replace(/[\p{Cc}\s]+/gu,' ').trim().toLowerCase().slice(0,80).trim()
 const change=(id,what)=>{ unsaved[id]={...what,op:uuid()}; active=Date.now(); keep(); draw(); sync() }
@@ -24,7 +88,8 @@ function row(item) {
  box.onchange=()=>change(item.id,{done:box.checked})
  remove.type='button'; remove.className='remove'; remove.textContent='remove'
  remove.onclick=()=>{
-  const text=name.textContent
+  const current=shown().find(i=>i.id===item.id)
+  const text=current?current.name:item.name
   change(item.id,{gone:true})
   // Back in the box, so a typo is quick to fix and a slip is quick to undo.
   if (!$('new').value) $('new').value=text
@@ -44,12 +109,36 @@ function draw() {
  let left=0
  order.forEach((id,at)=>{
   const item=byId[id],change=unsaved[id],done=change?.done??item.done
-  const li=$('i-'+id)||row(item),[box,mark,name,note]=li.firstChild.children,remove=li.lastChild
+  const li=$('i-'+id)||row(item),[box,mark,name,note]=li.firstChild.children,remove=li.querySelector('.remove')
   if (!first && !li.isConnected) li.className='new'
   if (list.children[at]!==li) list.insertBefore(li,list.children[at]||null)
   box.checked=done; box.disabled=full||!!item.waiting; mark.textContent=done?'[x]':'[ ]'
-  if (name.textContent!==item.name) name.textContent=item.name
+  const held=namesOn&&!done&&!item.waiting?item.by:null
+  const text=item.name+(held?describe(held):'')
+  if (name.textContent!==text) name.textContent=text
   note.textContent=change&&failed?'not saved yet':''
+  li.classList.toggle('named',namesOn)
+  let claim=li.querySelector('.claim'),conflict=li.querySelector('.conflict')
+  if (namesOn&&!claim) {
+   claim=document.createElement('button'); claim.type='button'; claim.className='claim'
+   li.insertBefore(claim,remove)
+   conflict=document.createElement('p'); conflict.className='conflict'; conflict.setAttribute('role','status')
+   li.append(conflict)
+  }
+  if (claim) {
+   const owns=held?.you===true
+   claim.hidden=!namesOn||done||!!(held&&!owns)
+   claim.disabled=full||!!item.waiting
+   claim.setAttribute('aria-disabled',String(claim.disabled||claims.some(c=>c.item===id)))
+   const label=owns?'never mind':"i'll get this"
+   if (claim.textContent!==label) claim.textContent=label
+   claim.ariaLabel=owns?'never mind, '+item.name:"i'll get this, "+item.name
+   claim.classList.toggle('release',owns)
+   claim.onclick=()=>take(id,!owns)
+   const message=namesOn&&!done&&conflicts[id]?conflicts[id]:''
+   if (conflict.textContent!==message) conflict.textContent=message
+   conflict.hidden=!message
+  }
   remove.hidden=!adding||full||item.waiting||!mine.includes(id); remove.ariaLabel='remove '+item.name
   if (!done) left++
  })
@@ -73,31 +162,66 @@ function end() {
  say('name','this link has ended')
  say('status',(lost?count(lost)+' did not save. ':'')+'the link was turned off, ran out or was replaced.')
  $('ended').hidden=false
+ claims=[]; if (question) { question.dialog.close(); question.dialog.remove(); question=null }
  for (const id of ['from','items','loading','shared','problem','join','bar','add']) if ($(id)) $(id).hidden=true
 }
 async function sync() {
  if (busy||ended) return
  busy=true; clearTimeout(timer)
  const [item,change]=Object.entries(unsaved)[0]||[]
- const ask=!change?{known}:{item,op:change.op,...change.name?{name:change.name}:change.gone?{remove:true}:{done:change.done}}
+ const claim=!change&&namesOn?claims[0]:null
+ const ask=claim?{item:claim.item,op:claim.op,claiming:claim.claiming}
+  :!change?{known}:{item,op:change.op,...change.name?{name:change.name}:change.gone?{remove:true}:{done:change.done}}
+ if (namesOn&&guest) {
+  ask.person=guest.id
+  if (guest.name && (claim || change?.name)) ask.called=guest.name
+ }
  let more=false
  try {
   const answer=await fetch('/grocery/join/'+code+'/list',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify(ask),signal:AbortSignal.timeout(12000)})
   if (answer.status===410) return end()
-  if (answer.status===429) { full=true; unsaved={}; keep(); draw(); return }
+  if (answer.status===429) { full=true; unsaved={}; claims=[]; keep(); draw(); return }
+  if (claim && answer.status===400) {
+   claims=claims.filter(c=>c!==claim); conflicts[claim.item]="couldn't save that. try again."
+   known=-1; draw(); more=true; return
+  }
   if (!answer.ok) throw 0
   const list=await answer.json()
   failed=false
   if (change && unsaved[item]?.op===change.op) { delete unsaved[item]; keep() }
   if (list.revision!==known) active=Date.now()
+  // The first answer did not know who this browser is. Ask again before drawing its own claims.
+  if (!namesOn && !!list.add && list.guest_names===true && guest) {
+   namesOn=true; known=-1; more=true; return
+  }
+  const enabled=!!list.add && list.guest_names===true
+  if (!enabled) {
+   claims=[]
+   conflicts={}
+   if (question) { question.dialog.close(); question.dialog.remove(); question=null }
+  }
+  namesOn=enabled
   known=list.revision; adding=!!list.add
   if (list.items) items=list.items
+  if (claim) {
+   claims=claims.filter(c=>c!==claim)
+   const now=items.find(i=>i.id===claim.item)
+   if (enabled && claim.claiming && now?.by && now.by.you!==true) conflicts[claim.item]=conflictText(now.by)
+   if (enabled && now && !now.done && (claim.claiming ? !now.by : now.by?.you===true)) conflicts[claim.item]="couldn't save that. try again."
+   const activeElement=document.activeElement
+   const restore=!!activeElement && $('i-'+claim.item)?.contains(activeElement)
+   draw()
+   if (restore) {
+    const li=$('i-'+claim.item),button=li?.querySelector('.claim')
+    if (button&&!button.hidden) button.focus({preventScroll:true}); else li?.querySelector('input')?.focus({preventScroll:true})
+   }
+  }
   for (const id in unsaved) if (!unsaved[id].name && !items.some(i=>i.id===id)) { delete unsaved[id]; keep() }
   document.title=list.name+' · grocery'
   say('name',list.name); $('loading').hidden=true
   draw()
-  more=Object.keys(unsaved).length>0
+  more=Object.keys(unsaved).length>0||claims.length>0
  } catch {
   failed=true
   if (known<0) { $('loading').hidden=true; say('status',''); $('problem').hidden=false; say('why',"can't load the list. check your connection, then try again.") }
@@ -110,7 +234,15 @@ async function sync() {
 }
 $('add').onsubmit=event=>{
  event.preventDefault()
- const names=[...new Set($('new').value.split(',').map(clean).filter(Boolean))].slice(0,20)
+ if (namesOn&&!guest&&$('new').value.split(',').map(clean).some(Boolean)) {
+ const value=$('new').value
+ askName(()=>addItems(value))
+ return
+ }
+ addItems($('new').value)
+}
+const addItems=value=>{
+ const names=[...new Set(value.split(',').map(clean).filter(Boolean))].slice(0,20)
  const there=names.filter(n=>shown().some(i=>i.name===n&&!(unsaved[i.id]?.done??i.done)))
  const fresh=names.filter(n=>!there.includes(n)).map(name=>[uuid(),name])
  for (const [id,name] of fresh) { unsaved[id]={name,op:uuid()}; mine.push(id) }
@@ -169,6 +301,20 @@ button:disabled{color:#b0b0b0;border-color:#6a6a6a}
 .go{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:8px;background:#ff8a66;color:#000;text-decoration:none;text-align:center;padding:8px 16px}
 .go:active{background:#ffa88c}a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:8px}
 #missing{margin-bottom:12px;font-size:14px}
+li.named{flex-wrap:wrap;padding:4px 0}li.named>label{flex:1 1 7rem}
+.claim{min-width:44px;min-height:44px;max-width:100%;margin:4px 0 4px auto;padding:6px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+.claim.release{border-color:transparent;color:#b0b0b0;min-width:44px}
+.claim[aria-disabled=true]{opacity:.7}
+.conflict{flex:0 0 100%;padding:0 4px 8px;color:#ff8a66;font-size:14px;overflow-wrap:anywhere}
+#guest-question{width:calc(100% - 32px);max-width:26rem;max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #8a8a8a;border-radius:12px;background:#161616;color:#fff;font:inherit;overflow-wrap:anywhere}
+#guest-question::backdrop{background:#000b}
+#guest-question label{display:block;padding:0;min-height:0;margin-bottom:8px}
+#guest-name{display:block;width:100%;min-height:52px;padding:8px 12px;margin-bottom:12px;border:1px solid #8a8a8a;border-radius:8px;background:#000;color:#fff;font:inherit}
+#guest-name:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#guest-error{color:#ff8a66;margin-top:12px;font-size:14px}
+.guest-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:20px}
+.guest-actions button{min-width:44px;min-height:44px}
+#guest-question .guest-ok{background:#ff8a66;border-color:#ff8a66;color:#000}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `
 const safe = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
