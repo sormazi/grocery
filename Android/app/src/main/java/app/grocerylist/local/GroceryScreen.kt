@@ -382,33 +382,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (editingMessageId != null) finishEdit()
         }
     }
-    val receiveGate = remember { ReceiveFeelGate() }
-    LaunchedEffect(currentList.id, conversing) {
-        receiveGate.prime(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
-    }
-    val receiveLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(receiveLifecycle, currentList.id, conversing) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME ->
-                    receiveGate.onResume(if (conversing) currentList.id else null, app.talk.messages.map(ChatMessage::id))
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE ->
-                    receiveGate.onPause()
-                else -> {}
-            }
-        }
-        receiveLifecycle.lifecycle.addObserver(observer)
-        onDispose { receiveLifecycle.lifecycle.removeObserver(observer) }
-    }
-    var wasSyncing by remember(currentList.id) { mutableStateOf(household.busy) }
-    LaunchedEffect(household.busy, household.offline, currentList.id, conversing) {
-        if (conversing && wasSyncing && !household.busy) {
-            receiveGate.onSyncFinished(currentList.id, app.talk.messages.map(ChatMessage::id), succeeded = !household.offline)
-        }
-        wasSyncing = household.busy
-    }
-    LaunchedEffect(app.talk.messages, conversing, currentList.id, household.uid) {
-        if (conversing && receiveGate.shouldPlay(currentList.id, app.talk.messages, household.uid)) {
+    val receiveTracker = remember(currentList.id) { ReceiveSoundTracker() }
+    LaunchedEffect(household.liveFrom, app.talk.messages, conversing, household.uid) {
+        if (conversing && receiveTracker.shouldPlay(household.liveFrom, app.talk.messages, household.uid)) {
             Feel.receive(context, feelView)
         }
     }

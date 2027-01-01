@@ -4,9 +4,15 @@ import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
+import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
+import okhttp3.Request
+import okhttp3.WebSocket
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,19 +20,64 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import java.io.IOException
 
-/** Unit tests for G-304 Feel: sounds toggle, silent/vibrate/DND gates, haptics, batch receive gate, and raw resources. */
+/** Unit tests for G-304 Feel: sounds toggle, silent/vibrate/DND gates, haptics, liveFrom receive sound, and raw resources. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FeelTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private var controller: ActivityController<GroceryActivity>? = null
+    private var wasConversations = false
+
+    private object Quiet : WebSocket {
+        override fun cancel() {}
+        override fun close(code: Int, reason: String?) = true
+        override fun queueSize() = 0L
+        override fun request() = Request.Builder().url("https://example.com").build()
+        override fun send(text: String) = true
+        override fun send(bytes: ByteString) = true
+    }
 
     @After fun reset() {
+        conversations = wasConversations
+        controller?.pause()?.stop()?.destroy()
+        controller = null
         Feel.playOverride = null
         Feel.canPlayOverride = null
         Feel.setSounds(context, true)
+    }
+
+    private fun idle() {
+        Memory.queue.submit {}.get()
+        Household.network.submit {}.get()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun openShared(shared: String): GroceryActivity {
+        wasConversations = conversations
+        conversations = true
+        context.deleteDatabase(shared)
+        context.getSharedPreferences("house", 0).edit()
+            .putString("uid", "u1")
+            .putString("names", """{"u1":"avi","u2":"maya"}""")
+            .putString("house", "l1")
+            .putString("file", shared)
+            .putString("lists", """[{"id":"l1","name":"doc night","temporary":false,"owner":"u1"}]""")
+            .commit()
+        context.getSharedPreferences("grocery_ui", 0).edit().onboarded().commit()
+        context.getSharedPreferences("GroceryActivity", 0).edit()
+            .putBoolean("walkthroughSeen", true)
+            .putBoolean("historyNoticeSeen", true)
+            .commit()
+        val built = Robolectric.buildActivity(GroceryActivity::class.java).create()
+        controller = built
+        return built.get()
     }
 
     @Test fun soundGateBlocksSilentVibrateAndDnd() {
@@ -81,61 +132,91 @@ class FeelTest {
         assertTrue(played.isEmpty())
     }
 
-    @Test fun receiveGatePlaysOncePerBatchAndNeverForMissedOrSelf() {
-        val gate = ReceiveFeelGate()
-        val m1 = ChatMessage("m1", "hi", true, "u2", 1L, 1_000L)
-        val m2 = ChatMessage("m2", "hey", true, "u2", 2L, 2_000L)
-        val m3 = ChatMessage("m3", "yo", true, "u3", 3L, 2_100L)
-        val self = ChatMessage("m4", "sup", true, "u1", 4L, 3_000L)
+    @Test fun receiveTrackerUsesServerSeqAndIgnoresUnsentAndSelf() {
+        val tracker = ReceiveSoundTracker()
+        val m1 = ChatMessage("m1", "missed", true, "u2", 5L, 1_000L)
+        val m2 = ChatMessage("m2", "new1", true, "u2", 6L, 2_000L)
+        val m3 = ChatMessage("m3", "new2", true, "u3", 7L, 2_100L)
+        val self = ChatMessage("m4", "mine", true, "u1", 8L, 3_000L)
+        val unsent = ChatMessage("m5", "unsent", true, "u2", null, 3_500L)
 
-        // Priming on resume suppresses messages until first successful sync.
-        gate.onResume("l1", listOf("m1"))
-        gate.onSyncFinished("l1", listOf("m1"), succeeded = true)
-        assertFalse(gate.shouldPlay("l1", listOf(m1), me = "u1"))
-
-        // Several messages from others arriving together sound once.
-        assertTrue(gate.shouldPlay("l1", listOf(m1, m2, m3), me = "u1"))
-        // Same batch re-checked stays silent.
-        assertFalse(gate.shouldPlay("l1", listOf(m1, m2, m3), me = "u1"))
-
-        // Own message stays silent.
-        assertFalse(gate.shouldPlay("l1", listOf(m1, m2, m3, self), me = "u1"))
-
-        // Switching to a different list primes silently.
-        assertFalse(gate.shouldPlay("l2", listOf(m1, m2, m3), me = "u1"))
-        // No list open stays silent.
-        assertFalse(gate.shouldPlay(null, listOf(m1, m2, m3), me = "u1"))
+        // Not caught up yet -> silent.
+        assertFalse(tracker.shouldPlay(null, listOf(m1, m2), me = "u1"))
+        // Caught up at revision 5 -> missed msg (seq 5) stays silent.
+        assertFalse(tracker.shouldPlay(5L, listOf(m1), me = "u1"))
+        // Unsent message (seq null) never counts.
+        assertFalse(tracker.shouldPlay(5L, listOf(m1, unsent), me = "u1"))
+        // Several new messages from others (seq 6, 7 > 5) -> sounds once.
+        assertTrue(tracker.shouldPlay(5L, listOf(m1, m2, m3), me = "u1"))
+        // Re-check same batch -> silent.
+        assertFalse(tracker.shouldPlay(5L, listOf(m1, m2, m3), me = "u1"))
+        // Own message (seq 8 > 7) -> silent and advances highest seq.
+        assertFalse(tracker.shouldPlay(5L, listOf(m1, m2, m3, self), me = "u1"))
+        // Even if liveFrom stays 5, seq 6/7 are below highest seen 8.
+        assertFalse(tracker.shouldPlay(5L, listOf(m1, m2, m3, self), me = "u1"))
     }
 
-    @Test fun receiveGateStaysSilentUntilFirstSyncAfterResumeAndWhenPaused() {
-        val gate = ReceiveFeelGate()
-        val m1 = ChatMessage("m1", "old", true, "u2", 1L, 1_000L)
-        val fromDisk = ChatMessage("m2", "loaded from phone", true, "u2", 2L, 2_000L)
-        val firstSync = ChatMessage("m3", "missed while away", true, "u2", 3L, 3_000L)
-        val afterSync = ChatMessage("m4", "live now", true, "u2", 4L, 4_000L)
-        val whilePaused = ChatMessage("m5", "while paused", true, "u2", 5L, 5_000L)
+    @Test fun householdLiveFromStaysSilentOnMissedTwoRoundSyncFailedSyncAndRotation() {
+        val log = mutableListOf<Pair<String, JSONObject>>()
+        var failSync = true
+        var maxPerRound = 1
+        var ids = 0
+        fun maya(text: String) = "m${++ids}".also { log += "u2" to saying(it, text)!! }
+        var syncCalls = 0
+        fun answer(after: Long): JSONObject {
+            syncCalls++
+            if (failSync) throw IOException("offline")
+            val slice = log.withIndex().filter { it.index + 1 > after }.take(maxPerRound)
+            val changes = slice.map { (at, change) ->
+                JSONObject().put("seq", at + 1).put("actor", change.first).put("payload", JSONObject(change.second.toString()))
+            }
+            return JSONObject().put("house", "l1").put("revision", log.size).put("changes", JSONArray(changes))
+        }
 
-        // Return from background with only m1 loaded.
-        gate.onResume("l1", listOf("m1"))
-        assertFalse(gate.shouldPlay("l1", listOf(m1), me = "u1"))
+        val app = openShared("shared-u1-l1.db")
+        app.household.askSync = { _, after, _ -> answer(after) }
+        app.household.listen = { _, _, _, _, _, _, _ -> Quiet }
+        val tracker = ReceiveSoundTracker()
 
-        // Messages loaded from disk right after returning stay silent.
-        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk), me = "u1"))
+        // 1. Failed first sync -> liveFrom stays null (silent).
+        maya("missed while offline 1")
+        maya("missed while offline 2")
+        controller!!.start().resume().visible()
+        idle()
+        assertNull("failed sync must keep liveFrom null", app.household.liveFrom)
+        assertFalse(tracker.shouldPlay(app.household.liveFrom, app.talk.messages, "u1"))
 
-        // Offline/failed sync keeps gate quiet.
-        gate.onSyncFinished("l1", listOf("m1", "m2", "m3"), succeeded = false)
-        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync), me = "u1"))
+        // 2. Catch-up in TWO rounds (maxPerRound = 1): round 1 has more=true -> liveFrom still null.
+        failSync = false
+        maxPerRound = 1
+        app.household.sync()
+        idle()
+        assertNull("round 1 with more=true must keep liveFrom null", app.household.liveFrom)
+        assertFalse(tracker.shouldPlay(app.household.liveFrom, app.talk.messages, "u1"))
+        // Round 2 finishes catch-up -> liveFrom becomes revision 2.
+        idle()
+        assertEquals(2L, app.household.liveFrom)
+        // Missed messages (seq 1, 2) arrived with catch-up -> silent.
+        assertFalse(tracker.shouldPlay(app.household.liveFrom, app.talk.messages, "u1"))
 
-        // First successful sync absorbs missed messages without sounding.
-        gate.onSyncFinished("l1", listOf("m1", "m2", "m3"), succeeded = true)
-        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync), me = "u1"))
+        // 3. New message arrives while live -> sounds once.
+        maya("live now!")
+        app.household.sync()
+        repeat(3) { idle() }
+        assertTrue(
+            "expected live msg to sound (syncCalls=$syncCalls, log=${log.size}, items=${app.items.size}, liveFrom=${app.household.liveFrom}, msgs=${app.talk.messages.map { "${it.id}:${it.by}:${it.seq}" }})",
+            tracker.shouldPlay(app.household.liveFrom, app.talk.messages, "u1")
+        )
 
-        // A new message arriving after the first sync DOES sound.
-        assertTrue(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync, afterSync), me = "u1"))
-
-        // When paused, nothing sounds.
-        gate.onPause()
-        assertFalse(gate.shouldPlay("l1", listOf(m1, fromDisk, firstSync, afterSync, whilePaused), me = "u1"))
+        // 4. Turning the phone with a message that already sounded -> silent.
+        app.household.pause(turning = true)
+        assertNull("pause must clear liveFrom", app.household.liveFrom)
+        val rotatedTracker = ReceiveSoundTracker()
+        maxPerRound = 10
+        app.household.resume()
+        repeat(2) { idle() }
+        assertEquals(3L, app.household.liveFrom)
+        assertFalse(rotatedTracker.shouldPlay(app.household.liveFrom, app.talk.messages, "u1"))
     }
 
     @Test fun allFiveRawResourcesExistAndAreKept() {
@@ -144,8 +225,6 @@ class FeelTest {
                 assertTrue("expected non-empty wav for ${moment.name}", stream.readBytes().size > 1000)
             }
         }
-        val keepXml = context.resources.assets // verified via source keep.xml existence in build check
-        assertTrue(keepXml != null)
         assertEquals(5, FeelMoment.entries.size)
     }
 }
