@@ -1,6 +1,5 @@
 import Foundation
 import CoreLocation
-import CryptoKit
 
 struct Item: Codable, Identifiable, Equatable {
     var id: String
@@ -144,13 +143,50 @@ struct OpRow: Codable, Equatable {
     var done: Bool?
     var action: String?
     var source: String?
+    var say: Bool?
+    var from: [String]?
+    var was: String?
+    var text: String?
 
-    init(id: String, name: String, done: Bool? = nil, action: String? = nil, source: String? = nil) {
+    enum CodingKeys: String, CodingKey { case id, name, done, action, source, say, from, was, text }
+
+    init(id: String, name: String, done: Bool? = nil, action: String? = nil, source: String? = nil,
+         say: Bool? = nil, from: [String]? = nil, was: String? = nil, text: String? = nil) {
         self.id = id
         self.name = name
         self.done = done
         self.action = action
         self.source = source
+        self.say = say
+        self.from = from
+        self.was = was
+        self.text = text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        done = try? c.decode(Bool.self, forKey: .done)
+        action = try? c.decode(String.self, forKey: .action)
+        source = try? c.decode(String.self, forKey: .source)
+        say = try? c.decode(Bool.self, forKey: .say)
+        from = try? c.decode([String].self, forKey: .from)
+        was = try? c.decode(String.self, forKey: .was)
+        text = try? c.decode(String.self, forKey: .text)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(done, forKey: .done)
+        try c.encodeIfPresent(action, forKey: .action)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(say, forKey: .say)
+        try c.encodeIfPresent(from, forKey: .from)
+        try c.encodeIfPresent(was, forKey: .was)
+        try c.encodeIfPresent(text, forKey: .text)
     }
 }
 
@@ -160,15 +196,18 @@ struct OpStock: Codable, Equatable {
     var room: String
     var level: String
     var copied: Bool?
+    /// True when the row carried `place`, as new rows do. Kept out of the JSON.
+    var hasPlace: Bool
 
     enum CodingKeys: String, CodingKey { case id, name, room, place, level, copied }
 
-    init(id: String, name: String, room: String, level: String, copied: Bool? = nil) {
+    init(id: String, name: String, room: String, level: String, copied: Bool? = nil, hasPlace: Bool = true) {
         self.id = id
         self.name = name
         self.room = room
         self.level = level
         self.copied = copied
+        self.hasPlace = hasPlace
     }
 
     init(from decoder: Decoder) throws {
@@ -176,9 +215,15 @@ struct OpStock: Codable, Equatable {
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         level = try c.decode(String.self, forKey: .level)
+        hasPlace = c.contains(.place)
         room = storedRoom(place: try? c.decode(String.self, forKey: .place),
                           room: try? c.decode(String.self, forKey: .room)) ?? "other"
         copied = try? c.decode(Bool.self, forKey: .copied)
+    }
+
+    static func == (first: OpStock, second: OpStock) -> Bool {
+        first.id == second.id && first.name == second.name && first.room == second.room &&
+            first.level == second.level && first.copied == second.copied && first.hasPlace == second.hasPlace
     }
 
     func encode(to encoder: Encoder) throws {
@@ -197,12 +242,14 @@ struct OpSale: Codable, Equatable {
     var row: String
     var time: Int64
     var trip: String
+    var copied: Bool?
 
-    init(stock: String, row: String, time: Int64, trip: String) {
+    init(stock: String, row: String, time: Int64, trip: String, copied: Bool? = nil) {
         self.stock = stock
         self.row = row
         self.time = time
         self.trip = trip
+        self.copied = copied
     }
 }
 
@@ -210,6 +257,8 @@ struct OpPatch: Codable, Equatable {
     var name: String?
     var room: String?
     var level: String?
+    /// True when the change carried `level`. Kept out of the JSON.
+    var hasLevel: Bool
 
     enum CodingKeys: String, CodingKey { case name, room, place, level }
 
@@ -217,11 +266,13 @@ struct OpPatch: Codable, Equatable {
         self.name = name
         self.room = room
         self.level = level
+        self.hasLevel = level != nil
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
+        hasLevel = c.contains(.level)
         level = try? c.decode(String.self, forKey: .level)
         if c.contains(.place) || c.contains(.room) {
             room = storedRoom(place: try? c.decode(String.self, forKey: .place),
@@ -229,6 +280,11 @@ struct OpPatch: Codable, Equatable {
         } else {
             room = nil
         }
+    }
+
+    static func == (first: OpPatch, second: OpPatch) -> Bool {
+        first.name == second.name && first.room == second.room &&
+            first.level == second.level && first.hasLevel == second.hasLevel
     }
 
     func encode(to encoder: Encoder) throws {
@@ -242,6 +298,11 @@ struct OpPatch: Codable, Equatable {
     }
 }
 
+struct Guest: Codable, Equatable {
+    var id: String
+    var name: String?
+}
+
 struct GroceryOp: Codable, Equatable {
     var kind: String
     var id: String
@@ -252,14 +313,15 @@ struct GroceryOp: Codable, Equatable {
     var patch: OpPatch?
     var trip: String?
     var sales: [OpSale]?
+    var guest: Guest?
 
     enum CodingKeys: String, CodingKey {
-        case kind, id, time, rows, stock, patch, trip, sales
+        case kind, id, time, rows, stock, patch, trip, sales, guest
     }
 
     init(kind: String, id: String = UUID().uuidString.lowercased(), time: Int64 = nowMs(),
          rows: [OpRow]? = nil, stockId: String? = nil, stockRows: [OpStock]? = nil,
-         patch: OpPatch? = nil, trip: String? = nil, sales: [OpSale]? = nil) {
+         patch: OpPatch? = nil, trip: String? = nil, sales: [OpSale]? = nil, guest: Guest? = nil) {
         self.kind = kind
         self.id = id
         self.time = time
@@ -269,6 +331,7 @@ struct GroceryOp: Codable, Equatable {
         self.patch = patch
         self.trip = trip
         self.sales = sales
+        self.guest = guest
     }
 
     init(from decoder: Decoder) throws {
@@ -282,6 +345,7 @@ struct GroceryOp: Codable, Equatable {
         patch = try c.decodeIfPresent(OpPatch.self, forKey: .patch)
         trip = try c.decodeIfPresent(String.self, forKey: .trip)
         sales = try c.decodeIfPresent([OpSale].self, forKey: .sales)
+        guest = try? c.decode(Guest.self, forKey: .guest)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -295,6 +359,7 @@ struct GroceryOp: Codable, Equatable {
         try c.encodeIfPresent(patch, forKey: .patch)
         try c.encodeIfPresent(trip, forKey: .trip)
         try c.encodeIfPresent(sales, forKey: .sales)
+        try c.encodeIfPresent(guest, forKey: .guest)
     }
 
     func jsonObject() -> [String: Any] {
@@ -304,10 +369,134 @@ struct GroceryOp: Codable, Equatable {
     }
 }
 
+/// Any JSON value, kept exactly as it came from the server.
+enum JSONValue: Codable, Equatable {
+    case null
+    case bool(Bool)
+    case integer(Int64)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null; return }
+        if let value = try? c.decode(Bool.self) { self = .bool(value); return }
+        if let value = try? c.decode(Int64.self) { self = .integer(value); return }
+        if let value = try? c.decode(Double.self) { self = .number(value); return }
+        if let value = try? c.decode(String.self) { self = .string(value); return }
+        if let value = try? c.decode([JSONValue].self) { self = .array(value); return }
+        if let value = try? c.decode([String: JSONValue].self) { self = .object(value); return }
+        throw DecodingError.dataCorruptedError(in: c, debugDescription: "unsupported json value")
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let value): try c.encode(value)
+        case .integer(let value): try c.encode(value)
+        case .number(let value): try c.encode(value)
+        case .string(let value): try c.encode(value)
+        case .array(let value): try c.encode(value)
+        case .object(let value): try c.encode(value)
+        }
+    }
+
+    static func from(_ any: Any) -> JSONValue? {
+        guard JSONSerialization.isValidJSONObject(["v": any]),
+              let data = try? JSONSerialization.data(withJSONObject: ["v": any]),
+              let decoded = try? JSONDecoder().decode([String: JSONValue].self, from: data) else { return nil }
+        return decoded["v"]
+    }
+
+    var any: Any {
+        switch self {
+        case .null: return NSNull()
+        case .bool(let value): return value
+        case .integer(let value): return NSNumber(value: value)
+        case .number(let value): return value
+        case .string(let value): return value
+        case .array(let value): return value.map { $0.any }
+        case .object(let value): return value.mapValues { $0.any }
+        }
+    }
+
+    var fields: [String: JSONValue]? {
+        if case .object(let value) = self { return value }
+        return nil
+    }
+
+    var stringValue: String? {
+        if case .string(let value) = self { return value }
+        return nil
+    }
+}
+
 struct JournalEntry: Codable, Equatable {
     var seq: Int64?
     var actor: String?
-    var payload: GroceryOp
+    var payload: JSONValue
+
+    init(seq: Int64?, actor: String?, payload: JSONValue) {
+        self.seq = seq
+        self.actor = actor
+        self.payload = payload
+    }
+
+    init(seq: Int64?, actor: String?, payload op: GroceryOp) {
+        var kept = JSONValue.null
+        if let data = try? JSONEncoder().encode(op),
+           let any = try? JSONSerialization.jsonObject(with: data),
+           let value = JSONValue.from(any) {
+            kept = value
+        }
+        self.init(seq: seq, actor: actor, payload: kept)
+    }
+
+    var opId: String? { payload.fields?["id"]?.stringValue }
+
+    /// The change as this app reads it. Nil when it does not know the shape; the entry stays in the journal.
+    var op: GroceryOp? {
+        guard let fields = payload.fields else { return nil }
+        let object = fields.mapValues { $0.any } as [String: Any]
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return try? JSONDecoder().decode(GroceryOp.self, from: data)
+    }
+
+    /// The change exactly as stored, for sending to the server.
+    var jsonObject: [String: Any] {
+        guard let fields = payload.fields else { return [:] }
+        return fields.mapValues { $0.any }
+    }
+}
+
+/// Applies changes from the server to a journal. Changes this app cannot read stay, so they are not lost.
+enum JournalMerge {
+    static func applyChanges(_ changes: [[String: Any]], to cache: CacheFile) -> (CacheFile, Bool) {
+        var updated = cache
+        var remote = false
+        for change in changes {
+            guard let seqNumber = change["seq"] as? NSNumber,
+                  let payloadObject = change["payload"],
+                  JSONSerialization.isValidJSONObject(payloadObject),
+                  let payloadData = try? JSONSerialization.data(withJSONObject: payloadObject),
+                  let payload = try? JSONDecoder().decode(JSONValue.self, from: payloadData) else { continue }
+            let seq = seqNumber.int64Value
+            let actor = change["actor"] as? String
+            if let id = payload.fields?["id"]?.stringValue,
+               let index = updated.journal.firstIndex(where: { $0.opId == id }) {
+                updated.journal[index].seq = seq
+                updated.journal[index].actor = actor
+                updated.journal[index].payload = payload
+            } else {
+                remote = true
+                updated.journal.append(JournalEntry(seq: seq, actor: actor, payload: payload))
+            }
+        }
+        return (updated, remote)
+    }
 }
 
 struct CacheFile: Codable {
@@ -364,11 +553,52 @@ private let roomRules: [(String, String)] = [
     ("kitchen", "\\b(milk|oats|eggs?|bread|butter|rice|pasta|salt|sugar|flour|fruit|apples?|bananas?|cheese|tea|coffee|beans|biscuits?|yogurt|chicken|oil|juice|tomatoes|onions?|potatoes|garlic|water|cereal|beef|fish|pepper|spinach|carrots?)\\b")
 ]
 
-func roomFor(_ name: String) -> String {
+func productWords(_ name: String) -> [String] {
+    let folded = name.lowercased().decomposedStringWithCanonicalMapping
+    let plain = folded.replacingOccurrences(of: "\\p{M}+", with: "", options: .regularExpression)
+        .replacingOccurrences(of: "['’`]", with: "", options: .regularExpression)
+        .replacingOccurrences(of: "&", with: " and ")
+    return plain.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+}
+
+/// One form for a word however it is written: "cookies" and "cookie" both end as "cooky".
+func stem(_ word: String) -> String {
+    if word.count > 3 && word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+    if word.count > 2 && word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
+    if word.count < 4 { return word }
+    if word.range(of: "(o|ch|sh|ss|x)es$", options: .regularExpression) != nil {
+        return String(word.dropLast(2))
+    }
+    if word.hasSuffix("s") && !word.hasSuffix("ss") && !word.hasSuffix("us") {
+        return String(word.dropLast(1))
+    }
+    return word
+}
+
+private func guessedRoom(_ name: String) -> String {
     for (room, pattern) in roomRules {
         if name.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { return room }
     }
     return "other"
+}
+
+/// Whether [room] is what an earlier release would have guessed, so nobody has to have chosen it.
+func wasGuessed(_ name: String, room: String) -> Bool {
+    room == guessedRoom(name)
+}
+
+/// Where an item is most likely kept. [learned] holds the rooms people chose, by item name, the latest last.
+func roomFor(_ name: String, learned: [(name: String, room: String)] = []) -> String {
+    let stems = productWords(name).map(stem)
+    let choices = learned.reversed().map { (productWords($0.name).map(stem), $0.room) }
+    if let hit = choices.first(where: { $0.0 == stems }) { return hit.1 }
+    let windows = choices.filter { choice in
+        let item = choice.0
+        return item.count > 1 && stems.count >= item.count &&
+            (0...(stems.count - item.count)).contains { Array(stems[$0..<($0 + item.count)]) == item }
+    }
+    if let hit = windows.max(by: { $0.0.count < $1.0.count }) { return hit.1 }
+    return guessedRoom(name)
 }
 
 private let listMarkerPattern = "^(?:[-•*]|[0-9]+[.)])\\s+"

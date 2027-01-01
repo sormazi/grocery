@@ -46,26 +46,7 @@ extension Grocery {
     }
 
     func applyChanges(_ changes: [[String: Any]], to cache: CacheFile) -> (CacheFile, Bool) {
-        var updated = cache
-        var remote = false
-        for change in changes {
-            guard let seqNumber = change["seq"] as? NSNumber,
-                  let payloadObject = change["payload"],
-                  JSONSerialization.isValidJSONObject(payloadObject),
-                  let payloadData = try? JSONSerialization.data(withJSONObject: payloadObject),
-                  let payload = try? JSONDecoder().decode(GroceryOp.self, from: payloadData) else { continue }
-            let seq = seqNumber.int64Value
-            let actor = change["actor"] as? String
-            if let index = updated.journal.firstIndex(where: { $0.payload.id == payload.id }) {
-                updated.journal[index].seq = seq
-                updated.journal[index].actor = actor
-                updated.journal[index].payload = payload
-            } else {
-                remote = true
-                updated.journal.append(JournalEntry(seq: seq, actor: actor, payload: payload))
-            }
-        }
-        return (updated, remote)
+        JournalMerge.applyChanges(changes, to: cache)
     }
 
     func syncActive() async {
@@ -84,7 +65,7 @@ extension Grocery {
             let url = LocalStore.listURL(uid: user, listId: listId)
             let snapshot = LocalStore.load(CacheFile.self, from: url) ?? CacheFile()
             let after = snapshot.journal.compactMap { $0.seq }.max() ?? 0
-            let pending = Array(snapshot.journal.filter { $0.seq == nil }.prefix(50).map { $0.payload.jsonObject() })
+            let pending = Array(snapshot.journal.filter { $0.seq == nil }.prefix(50).map { $0.jsonObject })
             do {
                 let response = try await account.rpc("sync", house: listId, after: after, ops: pending)
                 guard active, uid == user, activeListId == listId else { break }
@@ -429,7 +410,7 @@ extension Grocery {
                 let url = LocalStore.listURL(uid: user, listId: id)
                 let cache = LocalStore.load(CacheFile.self, from: url) ?? CacheFile()
                 let after = cache.journal.compactMap { $0.seq }.max() ?? 0
-                let pending = Array(cache.journal.filter { $0.seq == nil }.prefix(50).map { $0.payload.jsonObject() })
+                let pending = Array(cache.journal.filter { $0.seq == nil }.prefix(50).map { $0.jsonObject })
                 do {
                     let response = try await account.rpc("sync", house: id, after: after, ops: pending)
                     guard uid == user, active else { return }

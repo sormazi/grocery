@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import CryptoKit
 
 struct AccountError: Error {
     let display: String
@@ -239,59 +238,3 @@ final class AccountClient {
     var isSignedIn: Bool { uid != nil && refresh != nil }
 }
 
-final class RelaySigner {
-    private let tag = "app.grocerylist.local.voice".data(using: .utf8)!
-    let voiceURL: URL?
-
-    init() {
-        let info = Bundle.main.infoDictionary
-        let address = (info?["GroceryVoiceURL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if address.range(of: "^https://[A-Za-z0-9.-]+(:[0-9]+)?/infer$", options: .regularExpression) != nil {
-            voiceURL = URL(string: address)
-        } else {
-            voiceURL = nil
-        }
-    }
-
-    private func privateKey() -> SecKey? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassKey,
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrApplicationTag as String: tag,
-            kSecReturnRef as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item {
-            return item as! SecKey
-        }
-        var privateAttrs: [String: Any] = [
-            kSecAttrIsPermanent as String: true,
-            kSecAttrApplicationTag as String: tag
-        ]
-        var attrs: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeySizeInBits as String: 256
-        ]
-        if SecureEnclave.isAvailable {
-            if let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                                                         [.privateKeyUsage], nil) {
-                privateAttrs[kSecAttrAccessControl as String] = acl
-            }
-            attrs[kSecAttrTokenID as String] = kSecAttrTokenIDSecureEnclave
-        } else {
-            privateAttrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        }
-        attrs[kSecPrivateKeyAttrs as String] = privateAttrs
-        return SecKeyCreateRandomKey(attrs as CFDictionary, nil)
-    }
-
-    func signature(timestamp: String, audio: Data) -> String? {
-        guard let key = privateKey(),
-              var message = timestamp.data(using: .utf8) else { return nil }
-        message.append(audio)
-        guard let signatureRef = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256,
-                                                       message as CFData, nil) else { return nil }
-        return (signatureRef as Data).base64EncodedString()
-    }
-}

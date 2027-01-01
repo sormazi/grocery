@@ -4,6 +4,8 @@ struct ReplayResult {
     var items: [Item] = []
     var stock: [String: Stock] = [:]
     var sales: [String: Sale] = [:]
+    var copiedStock: Set<String> = []
+    var copiedSales: Set<String> = []
     var skippedActions: [String: Int] = [:]
     var skippedKinds: [String: Int] = [:]
 }
@@ -12,6 +14,7 @@ private struct Bought {
     let item: Item
     let before: Stock?
     let after: Stock?
+    let beforeToken: UUID?
     let token: UUID
     let actor: String?
     let copied: Bool
@@ -23,11 +26,15 @@ struct ReplayEngine {
     var sales: [String: Sale] = [:]
     private var stockOrder: [String] = []
     private var tokens: [String: UUID] = [:]
-    private var learned: [String: String] = [:]
+    /// Rooms people chose, by item name, the latest last.
+    private var learned: [(name: String, room: String)] = []
+    /// Home items and purchases (trip:item) copied from a personal list.
     private var copied = Set<String>()
     private var copiedSales = Set<String>()
     private var bought: [String: [Bought]] = [:]
     private var seen = Set<String>()
+    /// Messages. An older app can buy one, and it stays out of home and of what was bought.
+    private var said = Set<String>()
     /// Where each item belongs: the newest change first, and within it the order it was written.
     private var places: [String: Int] = [:]
     private var aliases: [String: String] = [:]
@@ -65,9 +72,15 @@ struct ReplayEngine {
             aliases[row.id] = match.id
             return match
         }
-        let created = Stock(id: row.id, name: name, room: row.room, level: row.level)
+        let room = !row.hasPlace && wasGuessed(name, room: row.room) ? roomFor(name, learned: learned) : row.room
+        let created = Stock(id: row.id, name: name, room: room, level: row.level)
         putStock(created, token: UUID())
         return created
+    }
+
+    private mutating func learn(_ name: String, _ room: String) {
+        learned.removeAll { $0.name == name }
+        learned.append((name: name, room: room))
     }
 
     private mutating func skipAction(_ action: String) {
@@ -84,6 +97,7 @@ struct ReplayEngine {
                 let name = normalized(row.name)
                 let index = list.firstIndex(where: { $0.id == key })
                 let action = row.action ?? "add"
+                if action == "add" && row.say == true && !seen.contains(key) { said.insert(key) }
                 switch action {
                 case "add":
                     let fresh = seen.insert(key).inserted
@@ -118,7 +132,7 @@ struct ReplayEngine {
                 let saleKey = "\(row.trip):\(item.id)"
                 if sales[saleKey] == nil {
                     sales[saleKey] = sale
-                    if imported { copiedSales.insert(saleKey) }
+                    if imported || row.copied == true { copiedSales.insert(saleKey) }
                 }
             }
         case "buy":
@@ -126,10 +140,16 @@ struct ReplayEngine {
             for row in rows {
                 guard let index = list.firstIndex(where: { $0.id == row.id && $0.done }) else { continue }
                 let item = list.remove(at: index)
+                if said.contains(item.id) {
+                    batch.append(Bought(item: item, before: nil, after: nil, beforeToken: nil, token: UUID(),
+                                        actor: actor, copied: false))
+                    continue
+                }
                 let name = productName(item.name)
                 let prior = stockItem(named: item.name)
+                let beforeToken = prior.flatMap { tokens[$0.id] }
                 let updated = prior.map { Stock(id: $0.id, name: $0.name, room: $0.room, level: "have") }
-                    ?? Stock(id: item.id, name: name, room: roomFor(name), level: "have")
+                    ?? Stock(id: item.id, name: name, room: roomFor(name, learned: learned), level: "have")
                 let token = UUID()
                 putStock(updated, token: token)
                 let first = copied.remove(updated.id) != nil
@@ -137,7 +157,7 @@ struct ReplayEngine {
                 if sales[saleKey] == nil {
                     sales[saleKey] = Sale(row: item.id, name: updated.name, time: op.time, trip: op.id, stock: updated.id)
                 }
-                batch.append(Bought(item: item, before: prior, after: updated, token: token,
+                batch.append(Bought(item: item, before: prior, after: updated, beforeToken: beforeToken, token: token,
                                     actor: actor, copied: first))
             }
             bought[op.id] = batch
@@ -155,7 +175,7 @@ struct ReplayEngine {
                 sales.removeValue(forKey: "\(trip):\(key)")
                 if tokens[key] == change.token {
                     if let before = change.before {
-                        putStock(before, token: UUID())
+                        putStock(before, token: change.beforeToken ?? UUID())
                     } else {
                         removeStock(key)
                     }
@@ -175,9 +195,9 @@ struct ReplayEngine {
             let room = patch.room ?? prior.room
             let updated = Stock(id: prior.id, name: name, room: room, level: patch.level ?? prior.level)
             putStock(updated, token: UUID())
+            if patch.hasLevel { copied.remove(real) }
             if patch.room != nil {
-                learned.removeValue(forKey: updated.name)
-                learned[updated.name] = room
+                learn(updated.name, room)
             }
         default:
             skippedKinds[op.kind, default: 0] += 1
@@ -185,7 +205,7 @@ struct ReplayEngine {
     }
 
     func result() -> ReplayResult {
-        ReplayResult(items: list, stock: stock, sales: sales,
+        ReplayResult(items: list, stock: stock, sales: sales, copiedStock: copied, copiedSales: copiedSales,
                      skippedActions: skippedActions, skippedKinds: skippedKinds)
     }
 }
@@ -197,7 +217,8 @@ enum ListReplay {
         let pending = cache.journal.filter { $0.seq == nil }
         var engine = ReplayEngine()
         for entry in acked + pending {
-            engine.apply(entry.payload, actor: entry.actor)
+            guard let op = entry.op else { continue }
+            engine.apply(op, actor: entry.actor)
         }
         return engine.result()
     }
@@ -251,28 +272,6 @@ func productName(_ name: String) -> String {
     if rest.range(of: amountUnitPattern, options: .regularExpression) != nil { return bare }
     guard let inside = firstMatch(containedPattern, in: rest) else { return rest }
     return String(rest.dropFirst(inside.count))
-}
-
-private func productWords(_ name: String) -> [String] {
-    let folded = name.lowercased().decomposedStringWithCanonicalMapping
-    let plain = folded.replacingOccurrences(of: "\\p{M}+", with: "", options: .regularExpression)
-        .replacingOccurrences(of: "['’`]", with: "", options: .regularExpression)
-        .replacingOccurrences(of: "&", with: " and ")
-    return plain.split { !($0.isLetter || $0.isNumber) }.map(String.init)
-}
-
-/// One form for a word however it is written: "cookies" and "cookie" both end as "cooky".
-private func stem(_ word: String) -> String {
-    if word.count > 3 && word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
-    if word.count > 2 && word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
-    if word.count < 4 { return word }
-    if word.range(of: "(o|ch|sh|ss|x)es$", options: .regularExpression) != nil {
-        return String(word.dropLast(2))
-    }
-    if word.hasSuffix("s") && !word.hasSuffix("ss") && !word.hasSuffix("us") {
-        return String(word.dropLast(1))
-    }
-    return word
 }
 
 /// The same for every way of writing one product: amount, plural and spacing do not count.

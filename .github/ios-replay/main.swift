@@ -171,3 +171,150 @@ do {
     print("stock self-check error: \(error)")
     exit(1)
 }
+
+func opsFromJSON(_ text: String) throws -> [GroceryOp] {
+    try JSONDecoder().decode([GroceryOp].self, from: Data(text.utf8))
+}
+
+// Review 1: history keeps fields and changes this app does not know yet.
+do {
+    let changesText = """
+    [
+     {"seq":1,"actor":"a","payload":{"kind":"list","id":"c0000000-0000-4000-8000-000000000001","time":1,"rows":[{"id":"i1","name":"milk","done":false,"action":"add","say":true,"text":"Milk","from":["line-1"],"was":"old-id","emoji":"🥛"}],"future":{"a":[1,2]}}},
+     {"seq":2,"actor":"a","payload":{"kind":"list","id":"c0000000-0000-4000-8000-000000000002","time":2,"rows":"not-a-list","extra":{"deep":[1,2]}}},
+     {"seq":3,"actor":"b","payload":{"kind":"list","id":"c0000000-0000-4000-8000-000000000003","time":3,"rows":[{"id":"i2","name":"eggs","done":false,"action":"add"}]}}
+    ]
+    """
+    let changes = try JSONSerialization.jsonObject(with: Data(changesText.utf8)) as? [[String: Any]] ?? []
+    let (merged, remote) = JournalMerge.applyChanges(changes, to: CacheFile())
+    let saved = try JSONEncoder().encode(merged)
+    let again = try JSONDecoder().decode(CacheFile.self, from: saved)
+    let first = again.journal.first
+    let fields = first?.payload.fields
+    let kept = fields?["emoji"]?.stringValue == "\u{1f95b}" && fields?["text"]?.stringValue == "Milk" &&
+        fields?["from"] != nil && fields?["was"]?.stringValue == "old-id" && fields?["future"] != nil
+    let unreadable = again.journal.count == 3 && again.journal[1].op == nil && again.journal[1].jsonObject["extra"] != nil
+    let names = ListReplay.replay(again).items.map { $0.name }
+    print("self-check: history keeps unknown fields = \(kept), keeps undecodable change = \(unreadable), replay = \(names.joined(separator: ", "))")
+    guard remote, kept, unreadable, names == ["eggs", "milk"] else {
+        print("history self-check failed")
+        exit(1)
+    }
+} catch {
+    print("history self-check error: \(error)")
+    exit(1)
+}
+
+// Review 2: a bought message stays out of home and sales, and undo brings the item back.
+do {
+    let ops = try opsFromJSON("""
+    [
+     {"kind":"list","id":"op-b1","time":1,"rows":[{"id":"h1","name":"hello there","done":true,"action":"add","say":true},{"id":"m1","name":"milk","done":true,"action":"add"}]},
+     {"kind":"buy","id":"trip-b1","time":2,"rows":[{"id":"h1","name":"hello there","done":true},{"id":"m1","name":"milk","done":true}]},
+     {"kind":"undo","id":"op-b3","time":3,"trip":"trip-b1"}
+    ]
+    """)
+    var engine = ReplayEngine()
+    engine.apply(ops[0], actor: "a")
+    engine.apply(ops[1], actor: "a")
+    let afterBuy = engine.result()
+    let stockNames = afterBuy.stock.values.map { $0.name }.sorted()
+    let messageOut = afterBuy.items.isEmpty && stockNames == ["milk"] && afterBuy.sales.count == 1
+    engine.apply(ops[2], actor: "a")
+    let afterUndo = engine.result()
+    let back = afterUndo.items.map { $0.name }.sorted()
+    print("self-check: bought message out of home = \(messageOut), stock = \(stockNames.joined(separator: ", ")), undo items = \(back.joined(separator: ", "))")
+    guard messageOut, afterUndo.stock.isEmpty, afterUndo.sales.isEmpty, back == ["hello there", "milk"] else {
+        print("message buy self-check failed")
+        exit(1)
+    }
+} catch {
+    print("message buy self-check error: \(error)")
+    exit(1)
+}
+
+// Review 3: undoing two purchases of the same thing keeps the earlier token.
+do {
+    let ops = try opsFromJSON("""
+    [
+     {"kind":"list","id":"op-c1","time":1,"rows":[{"id":"m1","name":"milk","done":true,"action":"add"}]},
+     {"kind":"buy","id":"t1","time":2,"rows":[{"id":"m1","name":"milk","done":true}]},
+     {"kind":"list","id":"op-c3","time":3,"rows":[{"id":"m2","name":"milk","done":true,"action":"add"}]},
+     {"kind":"buy","id":"t2","time":4,"rows":[{"id":"m2","name":"milk","done":true}]},
+     {"kind":"undo","id":"op-c5","time":5,"trip":"t2"},
+     {"kind":"undo","id":"op-c6","time":6,"trip":"t1"}
+    ]
+    """)
+    var engine = ReplayEngine()
+    for op in ops[0...3] { engine.apply(op, actor: "a") }
+    let bought = engine.result()
+    engine.apply(ops[4], actor: "a")
+    let oneUndone = engine.result()
+    let keptAfterSecondUndo = oneUndone.stock.count == 1 && oneUndone.stock.values.first?.name == "milk"
+    engine.apply(ops[5], actor: "a")
+    let bothUndone = engine.result()
+    print("self-check: two purchases undone leave stock \(bothUndone.stock.count), after second undo stock \(oneUndone.stock.count), sales \(bothUndone.sales.count)")
+    guard bought.stock.count == 1, keptAfterSecondUndo, bothUndone.stock.isEmpty,
+          bothUndone.sales.isEmpty, bothUndone.items.count == 2 else {
+        print("double purchase undo self-check failed")
+        exit(1)
+    }
+} catch {
+    print("double purchase undo self-check error: \(error)")
+    exit(1)
+}
+
+// Review 4: `copied` ends on a level change, and a copied sale counts outside an import.
+do {
+    let ops = try opsFromJSON("""
+    [
+     {"kind":"import","id":"op-d1","time":1,"rows":[],"stock":[{"id":"s1","name":"soap","room":"bathroom","place":"bathroom","level":"have"},{"id":"s2","name":"brush","room":"bathroom","place":"bathroom","level":"have"}],"sales":[]},
+     {"kind":"list","id":"op-d2","time":2,"rows":[],"sales":[{"stock":"s1","row":"r1","time":10,"trip":"t1"}]},
+     {"kind":"list","id":"op-d3","time":3,"rows":[],"stock":[{"id":"s3","name":"razor","room":"bathroom","place":"bathroom","level":"have","copied":true}],"sales":[{"stock":"s1","row":"r2","time":11,"trip":"t2","copied":true}]},
+     {"kind":"stock","id":"op-d4","time":4,"stock":"s1","patch":{"level":"low"}}
+    ]
+    """)
+    var engine = ReplayEngine()
+    for op in ops { engine.apply(op, actor: "a") }
+    let result = engine.result()
+    let saleRow = try JSONDecoder().decode(OpSale.self, from: Data("{\"stock\":\"s1\",\"row\":\"r\",\"time\":1,\"trip\":\"t\",\"copied\":true}".utf8))
+    let stockText = result.copiedStock.sorted().joined(separator: ", ")
+    let salesText = result.copiedSales.sorted().joined(separator: ", ")
+    print("self-check: copied stock = \(stockText), copied sales = \(salesText), sale copied field = \(saleRow.copied == true)")
+    guard result.copiedStock == Set(["s2", "s3"]), result.copiedSales == Set(["t2:s1"]), saleRow.copied == true else {
+        print("copied self-check failed")
+        exit(1)
+    }
+} catch {
+    print("copied self-check error: \(error)")
+    exit(1)
+}
+
+// Review 5: buy and a guessed stock room go through `learned`.
+do {
+    let ops = try opsFromJSON("""
+    [
+     {"kind":"list","id":"op-e1","time":1,"rows":[],"stock":[{"id":"g1","name":"gizmo","room":"kitchen","place":"kitchen","level":"have"},{"id":"p1","name":"milk powder","room":"kitchen","place":"kitchen","level":"have"}]},
+     {"kind":"stock","id":"op-e2","time":2,"stock":"g1","patch":{"room":"bathroom"}},
+     {"kind":"stock","id":"op-e3","time":3,"stock":"p1","patch":{"room":"cleaning"}},
+     {"kind":"stock","id":"op-e4","time":4,"stock":"g1"},
+     {"kind":"stock","id":"op-e5","time":5,"stock":"p1"},
+     {"kind":"list","id":"op-e6","time":6,"rows":[{"id":"i1","name":"gizmo","done":true,"action":"add"}]},
+     {"kind":"buy","id":"trip-e1","time":7,"rows":[{"id":"i1","name":"gizmo","done":true}]},
+     {"kind":"list","id":"op-e7","time":8,"rows":[],"stock":[{"id":"p2","name":"milk powder","room":"kitchen","level":"have"}]}
+    ]
+    """)
+    var engine = ReplayEngine()
+    for op in ops { engine.apply(op, actor: "a") }
+    let result = engine.result()
+    let boughtRoom = result.stock["i1"]?.room ?? "none"
+    let guessedRoom = result.stock["p2"]?.room ?? "none"
+    print("self-check: learned room on buy = \(boughtRoom), learned room on guessed stock row = \(guessedRoom)")
+    guard boughtRoom == "bathroom", guessedRoom == "cleaning" else {
+        print("learned self-check failed")
+        exit(1)
+    }
+} catch {
+    print("learned self-check error: \(error)")
+    exit(1)
+}
