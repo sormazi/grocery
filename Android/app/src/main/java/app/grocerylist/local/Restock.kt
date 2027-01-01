@@ -43,7 +43,7 @@ internal fun lowItems(nudges: List<Nudge>, stock: List<Stock>, items: List<Item>
         .map { LowItem(it.name, if (it.level == "out") "out at home." else "low at home.", stock = it) }
     val known = marked.map { it.name }.toSet()
     val predicted = nudges.filter { it.name !in known }.map {
-        LowItem(it.name, (if (it.borrowed) "often bought" else "usually") + " every ${dayCount(it.days)}. it has been ${it.ago}.", nudge = it)
+        LowItem(it.name, (if (it.borrowed) "often lasts about ${dayCount(it.days)}" else "usually every ${dayCount(it.days)}") + ". it has been ${it.ago}.", nudge = it)
     }
     return (predicted + marked).filter { productKey(it.name) !in listed }
 }
