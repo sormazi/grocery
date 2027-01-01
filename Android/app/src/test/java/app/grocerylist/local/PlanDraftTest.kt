@@ -73,6 +73,16 @@ class PlanDraftTest {
         val quiet = mutableListOf<Sent>()
         assertNull(PlanDraft.draft("tacos", 5, null, call(200 to ByteArray(0), quiet), device))
         assertTrue(quiet.isEmpty())
+        // The meal is trimmed before it is checked, signed and sent.
+        val trimmed = mutableListOf<Sent>()
+        PlanDraft.draft("  tacos ", 5, address, call(200 to """{"items":["limes"]}""".toByteArray(), trimmed), device)
+        assertArrayEquals(draftBody("tacos", 5), trimmed.single().body)
+        val longest = mutableListOf<Sent>()
+        PlanDraft.draft(" ${"x".repeat(60)} ", 5, address, call(200 to ByteArray(0), longest), device)
+        assertArrayEquals(draftBody("x".repeat(60), 5), longest.single().body)
+        val blank = mutableListOf<Sent>()
+        assertNull(PlanDraft.draft("   ", 5, address, call(200 to ByteArray(0), blank), device))
+        assertTrue(blank.isEmpty())
         // Input the server would refuse is never sent.
         listOf("" to 5, "x".repeat(61) to 5, "tacos\nsunday" to 5, "tacos" to 0, "tacos" to 51).forEach { (meal, people) ->
             val tries = mutableListOf<Sent>()

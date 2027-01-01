@@ -96,10 +96,11 @@ internal object PlanDraft {
         address: String? = draftUrl(),
         call: DraftCall = HttpDraftCall,
         device: () -> Pair<PrivateKey, String?> = ::deviceKey): List<String>? {
-        if (address == null || meal.isEmpty() || meal.length > 60 || people !in 1..50 ||
-            meal.any { it.isISOControl() || it == '\u2028' || it == '\u2029' }) return null
+        val dish = meal.trim()
+        if (address == null || dish.isEmpty() || dish.length > 60 || people !in 1..50 ||
+            dish.any { it.isISOControl() || it == '\u2028' || it == '\u2029' }) return null
         val (key, attestation) = try { device() } catch (_: Exception) { return null }
-        val body = draftBody(meal, people)
+        val body = draftBody(dish, people)
         val time = System.currentTimeMillis().toString()
         val signature = try {
             Signature.getInstance("SHA256withECDSA").run {
