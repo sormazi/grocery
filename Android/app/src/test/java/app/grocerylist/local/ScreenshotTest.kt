@@ -226,6 +226,7 @@ class ScreenshotTest {
                     launch()
                     until { !app.inventoryBusy && app.items.any { it.name == "6 limes" } && app.talk.messages.any { it.plan != null } }
                     app.runOnUiThread { app.plans.openPaper(app.talk.messages.first { it.plan != null }) }
+                    screen.onNodeWithText("fold up").assertIsDisplayed()
                     screen.waitForIdle()
                 }
                 else -> error("unknown screen $ground")
