@@ -24,6 +24,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Screenshots of the main screens at 320 dp, with normal text and 1.5x text, in every theme the app has.
@@ -47,6 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
+    private val dated = listOf("items", "paper", "plan-questions", "draft")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -142,12 +145,44 @@ class ScreenshotTest {
         configured.setBoolean(api, true)
     }
 
+    private fun enablePlans() {
+        conversations = true
+        Flags.resetForTests()
+        Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
+    }
+
+    private fun launchConversation() {
+        seedSharedList()
+        enablePlans()
+        Memory(context, shared).use { database ->
+            database.writableDatabase.receive(JSONArray()
+                .put(row(6, "u2", saying("chat-1", "where are you?")!!))
+                .put(row(7, "u1", saying("chat-2", "on my way, 12 minutes")!!))
+                .put(row(8, "u2", saying("chat-3", "lol")!!))
+                .put(row(9, "u1", saying("chat-4", "shall we get some bread as well?")!!)))
+        }
+        launch()
+        until { !app.inventoryBusy && app.chat.isConversation(app.items) }
+        app.runOnUiThread {
+            app.household.members = listOf("u1" to "maya", "u2" to "sam", "u3" to "lee", "u4" to "jo")
+        }
+        until { app.talk.messages.any { it.id == "chat-4" } }
+    }
+
+    private fun finishConversation() {
+        app.runOnUiThread { app.plans.closeDraft() }
+        conversations = BuildConfig.CONVERSATION
+        Flags.resetForTests()
+    }
+
     /** Draws one screen at one text size in one theme and captures it. */
     @OptIn(ExperimentalRoborazziApi::class)
     private fun shot(ground: String, text: String, scale: Float) {
         // Screenshots are recorded and compared on GitHub's Linux machine only.
         assumeTrue("Screenshots run in the screenshots workflow on GitHub Actions only",
             System.getenv("GITHUB_ACTIONS") == "true" && System.getenv("GROCERY_SCREENSHOTS") == "1")
+        // Messages show when they came, and a plan its date, so these differ each time. They are for looking at, not comparing.
+        if (ground in dated) assumeTrue("Only drawn when recording", System.getProperty("roborazzi.test.record") == "true")
         RuntimeEnvironment.setFontScale(scale)
         for (theme in themes) {
             when (ground) {
@@ -157,6 +192,52 @@ class ScreenshotTest {
                     until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
                     app.runOnUiThread { app.household.members = listOf("u1" to "maya", "u2" to "sam") }
                     screen.onNodeWithText("milk").assertIsDisplayed()
+                }
+                "items" -> {
+                    launchConversation()
+                }
+                "paper" -> {
+                    launchConversation()
+                    screen.onNode(hasContentDescription("shopping list,", substring = true)).performClick()
+                    screen.onNodeWithText("fold up").assertIsDisplayed()
+                }
+                "lists" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    screen.onNode(hasContentDescription("change or edit lists", substring = true)).performClick()
+                    screen.onNode(isSelected() and hasContentDescription("friday shop", substring = true)).assertIsDisplayed()
+                }
+                "long-names" -> {
+                    seedSharedList()
+                    Memory(context, shared).use { it.writableDatabase.receive(JSONArray()
+                        .put(row(6, "u2", add(Item("extra virgin cold pressed olive oil in the big tin", id = "i-oil"))))
+                        .put(row(7, "u2", add(Item("donaudampfschifffahrtsgesellschaftskuchen", id = "i-cake"))))) }
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.id == "i-cake" } }
+                    screen.onNodeWithText("donaudampfschifffahrtsgesellschaftskuchen").assertExists()
+                }
+                "plan-questions" -> {
+                    launchConversation()
+                    app.runOnUiThread { app.plans.open(PlanOffer("tacos", LocalDate.now().plusDays(7))) }
+                    settle()
+                    // Two of the four members.
+                    screen.onNodeWithContentDescription("one less").performClick()
+                    screen.onNodeWithContentDescription("one less").performClick()
+                    screen.onNodeWithText("2").assertIsDisplayed()
+                    screen.onNodeWithText("draft the list").assertIsDisplayed()
+                }
+                "draft" -> {
+                    launchConversation()
+                    val at = LocalDate.now().plusDays(7).atTime(19, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    MealDrafts.save(context, "l1", MealDraft(
+                        "dinner", 2, at,
+                        listOf(MealThing("rosetta apples", false, false), MealThing("24 oz pasta", true, false)),
+                        writing = false, showing = true
+                    ))
+                    app.runOnUiThread { app.plans.reload() }
+                    until { app.plans.draft?.showing == true && app.plans.shown() }
+                    screen.onNodeWithText("rosetta apples").assertIsDisplayed()
                 }
                 "item-window" -> {
                     seedSharedList()
@@ -194,7 +275,8 @@ class ScreenshotTest {
                 else -> error("unknown screen $ground")
             }
             settle()
-            captureScreenRoboImage("$theme/$ground-320dp-$text.png")
+            captureScreenRoboImage("${if (ground in dated) "dated" else theme}/$ground-320dp-$text.png")
+            if (ground in dated) finishConversation()
             controller?.run { pause().stop().destroy() }
             controller = null
             Memory.queue.submit {}.get()
@@ -211,6 +293,18 @@ class ScreenshotTest {
 
     @Test fun listNormal() = shot("list", "normal", 1f)
     @Test fun listLarge() = shot("list", "1.5x", 1.5f)
+    @Test fun itemsNormal() = shot("items", "normal", 1f)
+    @Test fun itemsLarge() = shot("items", "1.5x", 1.5f)
+    @Test fun paperNormal() = shot("paper", "normal", 1f)
+    @Test fun paperLarge() = shot("paper", "1.5x", 1.5f)
+    @Test fun listsNormal() = shot("lists", "normal", 1f)
+    @Test fun listsLarge() = shot("lists", "1.5x", 1.5f)
+    @Test fun longNamesNormal() = shot("long-names", "normal", 1f)
+    @Test fun longNamesLarge() = shot("long-names", "1.5x", 1.5f)
+    @Test fun planQuestionsNormal() = shot("plan-questions", "normal", 1f)
+    @Test fun planQuestionsLarge() = shot("plan-questions", "1.5x", 1.5f)
+    @Test fun draftNormal() = shot("draft", "normal", 1f)
+    @Test fun draftLarge() = shot("draft", "1.5x", 1.5f)
     @Test fun itemWindowNormal() = shot("item-window", "normal", 1f)
     @Test fun itemWindowLarge() = shot("item-window", "1.5x", 1.5f)
     @Test fun shareNormal() = shot("share", "normal", 1f)

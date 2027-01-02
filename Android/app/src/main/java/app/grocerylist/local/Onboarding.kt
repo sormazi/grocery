@@ -63,7 +63,7 @@ internal fun tourBack(step: Int): Int = if (step <= 0) TOUR_CLOSED else step - 1
 internal enum class Lesson(val title: String, val body: String, val demo: String?, val sign: String?) {
     Add("add items", "type one, tap a suggestion, or paste a list.", "> milk", "add an item"),
     Speak("speak", "tap mic and say a few. audio goes to google gemini.", "“milk and eggs”", "mic"),
-    Check("check off", "tap [ ] in the store, then done shopping.", "[x] milk", "[ ]"),
+    Check("check off", "tap the box in the store, then done shopping.", "milk", null),
     Lists("lists", "tap the name to switch, share or join. letters show who added what.", "[lists] · shared · 2 open", "lists"),
     // The offer only appears once a chat has a few things in it, so this points at the list it will be about.
     Chat("chat lists", if (BuildConfig.CONVERSATION) "agreed things land on a paper. tap a word to add it, hold to reply."
@@ -212,7 +212,10 @@ internal fun BoxScope.OnboardingOverlay(
                         )
                         Text(current.body, style = MaterialTheme.typography.bodyMedium)
                         current.demo?.let { demo ->
-                            Text(demo, color = muted, style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (current == Lesson.Check) DrawnBox(true, Modifier.padding(end = 10.dp))
+                                Text(demo, color = muted, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
