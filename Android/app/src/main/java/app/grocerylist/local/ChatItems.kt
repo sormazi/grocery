@@ -234,7 +234,7 @@ internal fun readChat(chat: List<Said>): Reading {
                     drop(line, null)
                     return true
                 }
-                if (recent.isNotEmpty() && recent.none { it.taker == line.by }) return false
+                if (recent.any { it.call && it.by != line.by && it.taker == null }) return false
                 val last = held.maxByOrNull { idea -> chat.indexOfFirst { it.id == idea.takenIn } }?.takenIn
                 held.filter { it.takenIn == last }.forEach { drop(line, it) }
                 return held.isNotEmpty()
@@ -244,9 +244,9 @@ internal fun readChat(chat: List<Said>): Reading {
             val what = rest.substring(verb?.value?.length ?: 0).trim()
             // It is still needed. Someone else can get it.
             if (itself.matches(what.replace(Regex(" (?:anymore|any more|after all|now|today|tonight|sorry)$"), ""))) {
-                val target = if (recent.isNotEmpty()) recent.filter { it.taker == line.by } else held.takeLast(1)
-                target.forEach { drop(line, it) }
-                return target.isNotEmpty()
+                if (recent.any { it.call && it.by != line.by && it.taker == null }) return false
+                recent.filter { it.taker == line.by }.ifEmpty { held.takeLast(1) }.ifEmpty { recent }.forEach { drop(line, it) }
+                return true
             }
             val named = (fetched(what, false).mapNotNull { it.second } + mentioned(what)).distinct()
             named.forEach { drop(line, it) }
