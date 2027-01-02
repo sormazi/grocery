@@ -433,6 +433,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
             val page = if (inviting) Page.Invite else if (setup && app.seekingInvite) Page.Blank else if (setup) Page.Setup else if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
+            app.plans.noteFx("page=$page setup=$setup inviting=$inviting home=$home kitchen=$kitchen stores=$showStores seeking=${app.seekingInvite}")
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
             if (shownPage == Page.Blank) Box(Modifier.fillMaxSize())
             else if (shownPage == Page.Invite) Box {
@@ -887,7 +888,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         // The list loads after the phone was turned; the paper comes back once it is a conversation again.
         // restorePaper says nothing while the plan cannot be shown, so the effect runs again when what it waits on arrives.
         LaunchedEffect(planPaperSaved, conversing, app.household.house, app.items) {
-            app.plans.fxLog += "fx saved=$planPaperSaved conv=$conversing house=${app.household.house} items=${app.items.size} shown=${app.plans.shown()} paper=${app.plans.paperId}"
+            app.plans.noteFx("fx saved=$planPaperSaved conv=$conversing house=${app.household.house} items=${app.items.size} shown=${app.plans.shown()} paper=${app.plans.paperId}")
             if (app.plans.paperId == null && planPaperSaved != null && app.plans.shown())
                 app.plans.restorePaper(planPaperSaved!!, planKeptSaved.split(",").filter { it.isNotEmpty() })
         }

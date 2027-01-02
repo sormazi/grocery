@@ -49,7 +49,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -496,10 +495,11 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     /** Temporary CI diagnostic: what the restore effect last saw. */
-    var fxLog = mutableStateListOf<String>()
+    val fxLog = java.util.concurrent.CopyOnWriteArrayList<String>()
+    fun noteFx(s: String) { fxLog.add(s); while (fxLog.size > 100) fxLog.removeAt(0) }
 
     fun restorePaper(id: String, kept: List<String>) {
-        fxLog += "restore id=$id active=${active()}"
+        noteFx("restore id=$id active=${active()}")
         if (!active()) return
         paperId = id
         keptOpen = kept
