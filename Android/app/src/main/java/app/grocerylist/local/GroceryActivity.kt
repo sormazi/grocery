@@ -301,6 +301,7 @@ class GroceryActivity : ComponentActivity() {
                 setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
                 drawable = true
                 refreshMemory()
+                plans.restoreSavedPaper()
             }
         }
     }
@@ -683,6 +684,7 @@ class GroceryActivity : ComponentActivity() {
                         heard?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimHolders = holderMap; claimLines = taken.second }
                     }
                 }
+                plans.restoreSavedPaper()
             }
         }
     }

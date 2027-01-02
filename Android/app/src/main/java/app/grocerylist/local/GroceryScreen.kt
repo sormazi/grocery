@@ -185,8 +185,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
         app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id])) }
     }
     var paperOpen by rememberSaveable { mutableStateOf(false) }
-    var planPaperSaved by rememberSaveable { mutableStateOf<String?>(null) }
-    var planKeptSaved by rememberSaveable { mutableStateOf("") }
     val unfolded = conversing && paperOpen && paper.isNotEmpty()
     // The items load after the phone was turned, and the paper stays open then.
     val hadPaper = remember { booleanArrayOf(false) }
@@ -433,7 +431,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
     MaterialTheme(colorScheme = colors, typography = typography) {
         Surface(Modifier.fillMaxSize()) {
             val page = if (inviting) Page.Invite else if (setup && app.seekingInvite) Page.Blank else if (setup) Page.Setup else if (home) Page.Settings else if (kitchen) Page.Kitchen else if (showStores) Page.Stores else Page.List
-            app.plans.noteFx("page=$page setup=$setup inviting=$inviting home=$home kitchen=$kitchen stores=$showStores seeking=${app.seekingInvite}")
             AnimatedContent(page, transitionSpec = { handOver() }, label = "page") { shownPage ->
             if (shownPage == Page.Blank) Box(Modifier.fillMaxSize())
             else if (shownPage == Page.Invite) Box {
@@ -885,19 +882,6 @@ internal fun GroceryScreen(app: GroceryActivity) {
             onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) },
             saving = app.plans.changingId != null
         )
-        // The list loads after the phone was turned; the paper comes back once it is a conversation again.
-        // restorePaper says nothing while the plan cannot be shown, so the effect runs again when what it waits on arrives.
-        LaunchedEffect(planPaperSaved, conversing, app.household.house, app.items) {
-            app.plans.noteFx("fx saved=$planPaperSaved conv=$conversing house=${app.household.house} items=${app.items.size} shown=${app.plans.shown()} paper=${app.plans.paperId}")
-            if (app.plans.paperId == null && planPaperSaved != null && app.plans.shown())
-                app.plans.restorePaper(planPaperSaved!!, planKeptSaved.split(",").filter { it.isNotEmpty() })
-        }
-        LaunchedEffect(app.plans.paperId, app.plans.keptOpen) {
-            if (app.plans.paperId != null) {
-                planPaperSaved = app.plans.paperId
-                planKeptSaved = app.plans.keptOpen.joinToString(",")
-            }
-        }
         val planPaper = app.plans.paperId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }?.let { app.plans.view(it) }
         if (planPaper != null && conversing) PlanChatPaper(
             planPaper, app.plans.keptOpen,
@@ -905,7 +889,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
             onCheck = { app.toggle(it) },
             onMore = { editId = it.id; editName = it.name },
             onAdd = app.plans::addFromPaper,
-            onClose = { app.plans.closePaper(); planPaperSaved = null; planKeptSaved = "" }
+            onClose = app.plans::closePaper
         )
         app.plans.draft?.takeIf { it.showing && conversing && app.plans.shown() }?.let { planDraft ->
             PlanPaper(app, planDraft, onChange = app.plans::change, onClose = app.plans::closeDraft)

@@ -492,22 +492,33 @@ internal class Plans(private val app: GroceryActivity) {
         val shown = view(message) ?: return
         paperId = message.id
         keptOpen = shown.rows.filterNot { it.taken }.map { it.item.id }
+        paperPrefs().edit().putString(paperKey(), message.id + "|" + keptOpen.joinToString(",")).apply()
     }
 
-    /** Temporary CI diagnostic: what the restore effect last saw. */
-    val fxLog = java.util.concurrent.CopyOnWriteArrayList<String>()
-    fun noteFx(s: String) { fxLog.add(s); while (fxLog.size > 100) fxLog.removeAt(0) }
-
     fun restorePaper(id: String, kept: List<String>) {
-        noteFx("restore id=$id active=${active()}")
         if (!active()) return
         paperId = id
         keptOpen = kept
+        paperPrefs().edit().remove(paperKey()).apply()
     }
 
     fun closePaper() {
         paperId = null
         keptOpen = emptyList()
+        paperPrefs().edit().remove(paperKey()).apply()
+    }
+
+    /** The paper open when the phone turned, kept outside composition so a slow load cannot lose it. */
+    private fun paperPrefs() = context.getSharedPreferences("plan_paper", 0)
+    private fun paperKey() = "paper_" + (list ?: "")
+
+    /** Brings the saved paper back once this list can be a conversation again; called as its data loads. */
+    fun restoreSavedPaper() {
+        if (paperId != null || !active()) return
+        val raw = paperPrefs().getString(paperKey(), null) ?: return
+        val id = raw.substringBefore('|')
+        if (app.talk.messages.none { it.id == id && it.plan != null }) return
+        restorePaper(id, raw.substringAfter('|', "").split(",").filter { it.isNotEmpty() })
     }
 
     fun canChange(message: ChatMessage) = active() && message.plan != null && app.talk.canEdit(message)

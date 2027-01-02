@@ -48,12 +48,14 @@ class PlanFlowTest {
         Flags.resetForTests()
         Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
         MealDrafts.clear(context)
+        context.getSharedPreferences("plan_paper", 0).edit().clear().commit()
     }
     @After fun clean() {
         close()
         conversations = BuildConfig.CONVERSATION
         Flags.resetForTests()
         MealDrafts.clear(context)
+        context.getSharedPreferences("plan_paper", 0).edit().clear().commit()
         context.deleteDatabase(shared)
         context.getSharedPreferences("house", 0).edit().clear().commit()
         context.getSharedPreferences("flags", 0).edit().clear().commit()
@@ -354,7 +356,7 @@ class PlanFlowTest {
         waitConversation()
         idle()
         val after = app.plans
-        assertEquals("the paper is still open " + after.fxLog.joinToString(" | "), plan.id, after.paperId)
+        assertEquals("the paper is still open", plan.id, after.paperId)
         assertEquals(before.rows.map { it.item.id }, after.view(plan)?.rows?.map { it.item.id })
     }
 
@@ -373,7 +375,7 @@ class PlanFlowTest {
         Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
         // The restore runs again when what it waits on changes, not only when the conversation does.
         act { app.toggle(app.items.first { it.name == "limes" }) }
-        assertEquals("the paper comes back once plans are shown " + app.plans.fxLog.joinToString(" | "), plan.id, app.plans.paperId)
+        assertEquals("the paper comes back once plans are shown", plan.id, app.plans.paperId)
     }
 
     @Test fun closingTheQuestionsKeepsOnlyANewTime() {
