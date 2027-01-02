@@ -13,8 +13,25 @@ struct GroceryApp: App {
 
     var body: some Scene {
         WindowGroup {
-            GroceryScreen(model: delegate.grocery)
-                .onOpenURL { url in delegate.grocery.handleIncomingURL(url) }
+            content
         }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GROCERY_PICTURE"] == "chat-pieces" {
+            ChatPiecesPicturePage()
+        } else {
+            mainScreen
+        }
+        #else
+        mainScreen
+        #endif
+    }
+
+    private var mainScreen: some View {
+        GroceryScreen(model: delegate.grocery)
+            .onOpenURL { url in delegate.grocery.handleIncomingURL(url) }
     }
 }

@@ -27,6 +27,11 @@
 		E1E2E3E4F5F6A7B8C9D0E1E2 /* GroceryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D2D3D4E5E6F7A8B9C0D1D2 /* GroceryUITests.swift */; };
 		F0F1F2F3A4B5C6D7E8F9A0B2 /* Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */; };
 		F0F1F2F3A4B5C6D7E8F9A0B4 /* Realtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */; };
+		A4C0FF000000000000000001 /* ChatPieces.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C0FF100000000000000001 /* ChatPieces.swift */; };
+		A4C0FF000000000000000002 /* ChatBubbleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C0FF100000000000000002 /* ChatBubbleViews.swift */; };
+		A4C0FF000000000000000003 /* ChatComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C0FF100000000000000003 /* ChatComposer.swift */; };
+		A4C0FF000000000000000004 /* ChatPaper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C0FF100000000000000004 /* ChatPaper.swift */; };
+		A4C0FF000000000000000005 /* ChatPiecesPicturePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C0FF100000000000000005 /* ChatPiecesPicturePage.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -64,6 +69,11 @@
 		D1D2D3D4E5E6F7A8B9C0D1D3 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Live.swift; sourceTree = "<group>"; };
 		F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Realtime.swift; sourceTree = "<group>"; };
+		A4C0FF100000000000000001 /* ChatPieces.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatPieces.swift; sourceTree = "<group>"; };
+		A4C0FF100000000000000002 /* ChatBubbleViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatBubbleViews.swift; sourceTree = "<group>"; };
+		A4C0FF100000000000000003 /* ChatComposer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatComposer.swift; sourceTree = "<group>"; };
+		A4C0FF100000000000000004 /* ChatPaper.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatPaper.swift; sourceTree = "<group>"; };
+		A4C0FF100000000000000005 /* ChatPiecesPicturePage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatPiecesPicturePage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -147,6 +157,7 @@
 				AA11BB22CC33DD44EE55FF67 /* InviteView.swift */,
 				F0F1F2F3A4B5C6D7E8F9A0B1 /* Live.swift */,
 				F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */,
+				A4C0FF200000000000000001 /* Chat */,
 				4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */,
 				E9B7A6158920677384D7D520 /* CourierPrime-Bold.ttf */,
 				974D6C85B18A7CFDBC814984 /* OFL.txt */,
@@ -155,6 +166,19 @@
 			);
 			name = Grocery;
 			path = Grocery;
+			sourceTree = "<group>";
+		};
+		A4C0FF200000000000000001 /* Chat */ = {
+			isa = PBXGroup;
+			children = (
+				A4C0FF100000000000000001 /* ChatPieces.swift */,
+				A4C0FF100000000000000002 /* ChatBubbleViews.swift */,
+				A4C0FF100000000000000003 /* ChatComposer.swift */,
+				A4C0FF100000000000000004 /* ChatPaper.swift */,
+				A4C0FF100000000000000005 /* ChatPiecesPicturePage.swift */,
+			);
+			name = Chat;
+			path = Chat;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -275,6 +299,11 @@
 				AA11BB22CC33DD44EE55FF66 /* InviteView.swift in Sources */,
 				F0F1F2F3A4B5C6D7E8F9A0B2 /* Live.swift in Sources */,
 				F0F1F2F3A4B5C6D7E8F9A0B4 /* Realtime.swift in Sources */,
+				A4C0FF000000000000000001 /* ChatPieces.swift in Sources */,
+				A4C0FF000000000000000002 /* ChatBubbleViews.swift in Sources */,
+				A4C0FF000000000000000003 /* ChatComposer.swift in Sources */,
+				A4C0FF000000000000000004 /* ChatPaper.swift in Sources */,
+				A4C0FF000000000000000005 /* ChatPiecesPicturePage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
