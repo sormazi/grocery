@@ -712,7 +712,9 @@ func splitItems(_ text: String, spoken: Bool) -> [String] {
     }.filter { !$0.isEmpty }
 }
 
-let inviteBase = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
+let inviteBase = "https://getwingding.com/join/"
+/// Links sent before the app had its own address. They keep working.
+let olderInviteBase = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
 
 /// The message shared when someone invites another person to a shared list.
 func inviteShareText(_ code: String, list: String) -> String {
@@ -723,11 +725,12 @@ func inviteCode(_ value: String) -> String? {
     // People also paste the whole message, not only the link in it.
     let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
     var input = text
-    if let range = text.range(of: inviteBase), range.lowerBound > text.startIndex {
+    if let range = text.range(of: inviteBase) ?? text.range(of: olderInviteBase), range.lowerBound > text.startIndex {
         input = String(text[range.lowerBound...])
     }
     let raw: String
     if input.hasPrefix(inviteBase) { raw = String(input.dropFirst(inviteBase.count)) }
+    else if input.hasPrefix(olderInviteBase) { raw = String(input.dropFirst(olderInviteBase.count)) }
     else if input.hasPrefix("https://sormazi.github.io/grocery/join/") {
         raw = String(input.dropFirst("https://sormazi.github.io/grocery/join/".count))
     } else if input.hasPrefix("grocerylist://join/") {

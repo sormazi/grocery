@@ -78,6 +78,7 @@ class UiLogicTest {
             id,
             "grocerylist://join/$id",
             INVITE_URL + id,
+            "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/$id",
             "https://sormazi.github.io/grocery/join/$id",
             "  ${id.uppercase()}  "
         )) {
@@ -100,6 +101,8 @@ class UiLogicTest {
         assertFalse("a link from an older server can't add", "add" in inviteText(id, "home", false).substringBefore("\n"))
         for (after in listOf("", " see you there", "\nthanks")) assertEquals(id, parseInviteInput(inviteText(id, "home", true) + after))
         assertEquals("pasted into one line", id, parseInviteInput(inviteText(id, "home", true).replace("\n", "")))
+        val old = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
+        assertEquals("a message from an older version", id, parseInviteInput("add to our list \"home\". no app needed:\n$old$id see you"))
         assertNull(parseInviteInput("see ${INVITE_URL}nothing"))
         assertEquals("this list is full. it has 50 members.", friendlyMessage("list full"))
     }

@@ -235,6 +235,9 @@ class GroceryActivity : ComponentActivity() {
         
         (if (Build.VERSION.SDK_INT >= 30) packageManager.backgroundPermissionOptionLabel.toString().lowercase() else "").ifBlank { "allow all the time" }
 
+    /** Android makes this name from the app id and the code's package. Kept the same whatever the id is. */
+    override fun getPreferences(mode: Int): android.content.SharedPreferences = getSharedPreferences("GroceryActivity", mode)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Flags.start(applicationContext)

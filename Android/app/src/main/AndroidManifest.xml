@@ -27,6 +27,13 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="getwingding.com" android:pathPrefix="/join/" />
+            </intent-filter>
+            <!-- Links sent before the app had its own address. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="grocery-invite.grocery-pilot-7c61985.workers.dev" android:pathPrefix="/grocery/join/" />
             </intent-filter>
         </activity>

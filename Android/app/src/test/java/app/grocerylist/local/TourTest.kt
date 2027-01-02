@@ -433,7 +433,7 @@ class TourTest {
         tap("> privacy policy")
         val page = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, page.action)
-        assertEquals("https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/privacy", page.dataString)
+        assertEquals("https://getwingding.com/privacy", page.dataString)
         // Everything under it can still be reached.
         screen.onNodeWithText("version ", substring = true).performScrollTo().assertIsDisplayed()
     }
