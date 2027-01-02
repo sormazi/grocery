@@ -49,7 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
-    private val dated = listOf("items", "paper", "plan-questions", "draft", "plan-paper")
+    private val dated = listOf("items", "paper", "plan-questions", "draft", "draft-long", "plan-paper")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -254,11 +254,11 @@ class ScreenshotTest {
                     screen.onNodeWithText("2").assertIsDisplayed()
                     screen.onNodeWithText("draft the list").assertIsDisplayed()
                 }
-                "draft" -> {
+                "draft", "draft-long" -> {
                     launchConversation()
                     val at = LocalDate.now().plusDays(7).atTime(19, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     MealDrafts.save(context, "l1", MealDraft(
-                        "dinner", 2, at,
+                        if (ground == "draft-long") "grandma's slow cooked lasagne" else "dinner", 2, at,
                         listOf(MealThing("rosetta apples", false, false), MealThing("24 oz pasta", true, false)),
                         writing = false, showing = true
                     ))
@@ -355,6 +355,8 @@ class ScreenshotTest {
     @Test fun planQuestionsLarge() = shot("plan-questions", "1.5x", 1.5f)
     @Test fun draftNormal() = shot("draft", "normal", 1f)
     @Test fun draftLarge() = shot("draft", "1.5x", 1.5f)
+    @Test fun draftLongNormal() = shot("draft-long", "normal", 1f)
+    @Test fun draftLongLarge() = shot("draft-long", "1.5x", 1.5f)
     @Test fun itemWindowNormal() = shot("item-window", "normal", 1f)
     @Test fun itemWindowLarge() = shot("item-window", "1.5x", 1.5f)
     @Test fun shareNormal() = shot("share", "normal", 1f)

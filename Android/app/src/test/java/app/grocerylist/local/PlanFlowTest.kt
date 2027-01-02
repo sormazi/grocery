@@ -423,6 +423,26 @@ class PlanFlowTest {
         assertNull("a fresh start opens no paper", app.plans.paperId)
     }
 
+    @Test fun aPaperStillWaitingForItsListSurvivesAnotherSave() {
+        val plan = sharedPlan()
+        val before = app.plans.view(plan)!!
+        act { app.plans.openPaper(plan) }
+        val saved = android.os.Bundle()
+        act { app.plans.save(saved) }
+        // What a new activity makes while its list is still loading: the paper is only kept.
+        val waiting = Plans(app)
+        waiting.restore(saved)
+        assertNull("the paper waits for the list", waiting.paperId)
+        // Turning again before the data arrives must not forget it.
+        val again = android.os.Bundle()
+        waiting.save(again)
+        assertEquals(plan.id, again.getString("plan.paper.id"))
+        assertEquals("l1", again.getString("plan.paper.list"))
+        assertEquals(before.rows.map { it.item.id }.joinToString(","), again.getString("plan.paper.kept"))
+        waiting.restoreSavedPaper()
+        assertEquals("the kept paper still comes back", plan.id, waiting.paperId)
+    }
+
     @Test fun thePaperIsKeptOnlyForItsOwnList() {
         val plan = sharedPlan()
         act { app.plans.openPaper(plan) }

@@ -507,12 +507,20 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     /** The open paper, kept the way talk.save keeps a pending delete: in the instance state, so a turn or
-     *  the system closing the app in the background brings it back, and a fresh start never does. */
+     *  the system closing the app in the background brings it back, and a fresh start never does. A paper
+     *  still waiting for its list's data is kept the same way, so a second turn before it arrives keeps it. */
     fun save(out: Bundle) {
-        val id = paperId ?: return
-        out.putString("plan.paper.id", id)
-        out.putString("plan.paper.kept", keptOpen.joinToString(","))
-        list?.let { out.putString("plan.paper.list", it) }
+        val open = paperId
+        if (open != null) {
+            out.putString("plan.paper.id", open)
+            out.putString("plan.paper.kept", keptOpen.joinToString(","))
+            list?.let { out.putString("plan.paper.list", it) }
+            return
+        }
+        val kept = keptPaper ?: return
+        out.putString("plan.paper.id", kept.id)
+        out.putString("plan.paper.kept", kept.kept.joinToString(","))
+        kept.list?.let { out.putString("plan.paper.list", it) }
     }
 
     fun restore(saved: Bundle) {
@@ -836,22 +844,7 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                 Paper(Modifier.fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
                     // The same margin on both sides, and the bottom one clears the folded corner (30 dp).
                     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp)) {
-                        Row(Modifier.fillMaxWidth().perforated(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(draft.what, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
-                                color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange).padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = bodyFont,
-                                    fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
-                            }
-                            Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
-                            }
-                        }
+                        PlanDraftHeading(draft.what, draft.writing, onChange, onClose)
                         if (draft.failed) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("couldn't draft this. add things yourself.", Modifier.weight(1f),
@@ -914,6 +907,62 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                 }
             }
         }
+    }
+}
+
+/** The draft's heading: its name with "change" and "fold up" beside it. When the name and both
+ *  actions do not fit on one line (a long meal, or big text), the name takes the whole width —
+ *  two lines at most — and the actions sit in a row under it, still above the dashed line. */
+@Composable
+private fun PlanDraftHeading(what: String, writing: Boolean, onChange: () -> Unit, onClose: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().perforated()) {
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val sideBySide = with(density) {
+            val titleWide = measurer.measure(AnnotatedString(what),
+                TextStyle(fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp)).size.width
+            val action = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
+                fontSize = MaterialTheme.typography.bodyMedium.fontSize)
+            // The actions' text, their 12 dp of padding on both sides, and the 8 dp before "fold up".
+            val actionsWide = 56.dp.toPx() + measurer.measure(AnnotatedString("change"), action).size.width +
+                measurer.measure(AnnotatedString("fold up"), action).size.width
+            titleWide + actionsWide <= maxWidth.toPx()
+        }
+        if (sideBySide) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PlanPaperTitle(what, Modifier.weight(1f))
+                PlanPaperAction("change", if (writing) paperMuted else paperInk, onChange, enabled = !writing)
+                PlanPaperAction("fold up", paperInk, onClose, gap = true)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                PlanPaperTitle(what, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PlanPaperAction("change", if (writing) paperMuted else paperInk, onChange, enabled = !writing)
+                    PlanPaperAction("fold up", paperInk, onClose, gap = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanPaperTitle(what: String, modifier: Modifier) {
+    Text(what, modifier.padding(vertical = 8.dp).semantics { heading() },
+        color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun PlanPaperAction(text: String, color: Color, onClick: () -> Unit, enabled: Boolean = true, gap: Boolean = false) {
+    Box(
+        Modifier.then(if (gap) Modifier.padding(start = 8.dp) else Modifier)
+            .heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = color, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
     }
 }
 
