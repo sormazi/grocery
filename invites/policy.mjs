@@ -43,11 +43,14 @@ function privacy(who, email, date) {
   'the names and members of your shared lists',
   'list items, home inventory and confirmed purchases, including who made each change and when',
   'the history of those changes, including items that were later removed',
+  'messages and reactions on a shared list, including edits and messages that were later deleted',
   'the newest change you have seen on each shared list, unless you switch off “show seen” for that list'])}
 <p>You can sign in with a code we send by email. On some phones you can use a Gmail address instead: Android shows a sheet from Google, and if you agree, Google confirms the address to us. We receive the address, whether Google confirmed it and, for a work or school account, its organization’s domain. We do not receive your password or anything else from your Google account.</p>
 <p>Other members can see all of this list data. They also see the part of your email address before the @, whether you have the list open and when you last changed it. Someone who joins later can see earlier activity.</p>
 <p>“Show seen” is on for each shared list until you switch it off in the list’s settings. While it is on, other members can see which items you have seen, but not when. If you switch it off, we erase how far you had seen the list and keep only that choice. Other members’ apps are told that you do not share this, and you cannot see what they have seen.</p>
+<p>While you write in a shared list, members who have it open can see that you are typing, but not what. This is off when you switch off “Show seen”; the signal goes through our server and is not saved.</p>
 <p>The owner of a list can invite people with a link. Anyone who has the link can open the list in a web browser without an account. They can see its name and items, check items off, add items and remove items that were added from a browser. These changes are stored without a name unless a guest gives one. If you open a list from a link and give a name, the people on that list see it next to what you add or take. We keep it with the list until the list is deleted. You can skip it. The name stays in your browser for that link only, without a cookie, and is not used across links. Removing an item does not remove earlier changes or a name from the list’s history until the list is deleted. Anyone with the link can also join in the app, up to 50 members, and then sees everything other members see.</p>
+<p>Messages and reactions stay in the shared list’s history until the list is deleted, even after a message is edited or deleted. Deleting a message hides it from the list but leaves it in the history. Members of the list can see messages and reactions, including ones sent before they joined, and the people who run Wingding can read them.</p>
 <p>The invite can say who it is from. The app asks the owner for a name, which can be any name, and the owner can leave it out. Everyone with the link can see that name, the list’s name, and how many members and unchecked items the list has. The message preview shows the owner’s chosen name and the list’s name, so chat and email apps that the link is sent through receive them too. If the owner leaves their name out, the preview still shows the list’s name. Turning the link off does not remove previews from messages already sent.</p>
 <p>The link works until the owner turns it off, removes a member or deletes the list, so share it only with people you trust. Links made by older versions of the app work for 24 hours, or until someone joins or a new link is made, and cannot be used to add items in a browser.</p>
 <p>The people who run Wingding can read shared list data. We use it to run and fix the service.</p>
@@ -63,7 +66,8 @@ function privacy(who, email, date) {
 <p>If you leave a shared list or it is deleted, copies of it stay in older backups, yours and other members’, until newer copies replace them or the person deletes them.</p>
 <h2>Notifications</h2>
 <p>Store reminders are created on your phone. If you allow notifications and use a shared list, we also notify you when another member changes it. For this we store an address for your phone, provided by Google’s Firebase Cloud Messaging, with your account.</p>
-<p>Each notification passes through Google. It contains the list name, the item names or the message, and the part of the other member’s email address before the @. You can turn these notifications off for each list or in Android settings. Signing out tells our server to stop sending them to that phone.</p>
+<p>Each notification passes through Google. It contains the list name, the item names or the message, and the part of the other member’s email address before the @. You can turn these notifications off for each list or in your phone's settings. Signing out tells our server to stop sending them to that phone.</p>
+<p>If a shared list has a plan for a meal, your phone can remind you about it, including the evening before and on the day. The reminder is worked out on your phone from the list, uses the list's notification setting, and we do not receive anything extra for it.</p>
 <h2>Voice</h2>
 <p>The app records only while you use the mic button. The recording goes to our server on Cloudflare, which passes it to Google’s Gemini service to pick out the items. Our server does not save the recording or the items. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse, and it logs technical details such as usage and errors.</p>
 <p>Google may use the recording to improve its products, and its human reviewers may process it. Please do not say anything personal or sensitive when you use the mic button.</p>
@@ -77,7 +81,7 @@ function privacy(who, email, date) {
   ['Finding a store', 'When you tap to find stores, the app sends a location to Photon, a map search service run by komoot. The location is your own or the area you typed, rounded to about 100 meters. Your items are not sent.'],
   ['Looking up an address', 'When you type an address, city or ZIP code, the app sends it to your phone’s address lookup service, usually provided by Google.'],
   ['Noticing stores automatically', 'This is off unless you turn it on. Wingding then collects your location in the background, even when the app is closed or not in use. It sends your location, rounded to about 100 meters, and the kinds of store you need to our server on Cloudflare. Your items are not sent. Our server does not save or log the location. It keeps an ID for your phone’s copy of the app and a count of requests to prevent abuse.']])}
-<p>You can turn off automatic store detection in the app, or remove location access in Android settings, at any time.</p>
+<p>You can turn off automatic store detection in the app, or remove location access in your phone's settings, at any time.</p>
 <h2>Who receives information</h2>${pairs([
   ['Members of your shared lists', 'Shared list data and the start of your email address, to share the list.'],
   ['Supabase', 'Account, shared list and online backup data. It runs our databases and sign-in.'],
@@ -85,6 +89,7 @@ function privacy(who, email, date) {
   ['Cloudflare', 'Voice recordings, meals you ask us to draft a list for, rounded location for automatic store detection, and visits to our web pages, including lists opened from an invite link. It runs our servers.'],
   ['komoot (Photon)', 'Rounded location or area when you look for a store, to find stores.']])}
 <p>Like any internet service, these companies also receive your IP address and basic device information when the app connects to them. Their own privacy policies apply to how they handle it.</p>
+<p>The app also asks our server for flags.json, a small file of feature switches, when it starts, unless it already fetched it in the last hour. That request does not include your account, your lists or your install number; our server sees your IP address and basic device information, as it does for other connections.</p>
 <p>We may also disclose information if the law requires it. If Wingding changes hands, your information may move to the new owner under this policy, and we will tell you first.</p>
 <h2>How long we keep information</h2>${pairs([
   ['Account', 'Until you delete it.'],
