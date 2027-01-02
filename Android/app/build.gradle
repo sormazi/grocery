@@ -16,14 +16,15 @@ android {
     namespace 'app.grocerylist.local'
     compileSdk 36
     defaultConfig {
-        applicationId 'app.grocerylist.local'
+        // The id Android and Play know. Permanent after the first Play upload. The code keeps its package, the namespace above.
+        applicationId 'com.getwingding.app'
         minSdk 29
         targetSdk 36
         // 25 was a household pilot that is on some phones. Android refuses anything lower over it.
         versionCode 28
         versionName '1.16'
         // Every build links to the policy, in settings. Served by invites/policy.mjs.
-        def privacyUrl = providers.gradleProperty('GROCERY_PRIVACY_URL').getOrElse('https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/privacy')
+        def privacyUrl = providers.gradleProperty('GROCERY_PRIVACY_URL').getOrElse('https://getwingding.com/privacy')
         if (!privacyUrl.startsWith('https://')) throw new GradleException('Invalid privacy URL')
         buildConfigField 'String', 'PRIVACY_URL', groovy.json.JsonOutput.toJson(privacyUrl)
         // Both or none: purchase sharing must never ship without its own database.

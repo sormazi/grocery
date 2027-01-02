@@ -152,6 +152,26 @@ test('asset links take one fingerprint or a list, and refuse broken settings', a
   assert.deepEqual(certs([old, 'g'.repeat(64)]), [])
   assert.deepEqual(await (await ask('/.well-known/assetlinks.json')).json(), assetLinks(old))
 })
+test('the new address and both app ids', async () => {
+  const at = (path, vars = env, headers = pixel) => worker.fetch(new Request('https://getwingding.com'+path, {headers}), vars)
+  assert.deepEqual(assetLinks().map(link => link.target.package_name), ['app.grocerylist.local', 'com.getwingding.app'])
+  const text = await (await at('/join/'+code)).text()
+  assert.match(text, new RegExp(`property="og:url" content="https://getwingding.com/join/${code}"`))
+  const link = text.match(/class="go" href="([^"]+)"/)[1]
+  assert.match(link, /package=app\.grocerylist\.local;/)
+  assert.ok(decodeURIComponent(link).includes(`https://getwingding.com/join/${code}?app=missing;end`))
+  const go = async id => (await (await at('/join/'+code, {...env, APP_ID:id})).text()).match(/package=([^;]+);/)[1]
+  assert.equal(await go('com.getwingding.app'), 'com.getwingding.app')
+  assert.equal(await go('com.other.app'), 'app.grocerylist.local', 'an id that is not ours is ignored')
+  const posted = await worker.fetch(new Request(`https://getwingding.com/join/${code}/list`, {method:'POST', body:'{}'}), env)
+  assert.equal(posted.status, 200)
+  for (const path of ['/privacy', '/delete-account']) {
+    assert.equal(await (await at(path, policy)).text(), await (await at('/grocery'+path, policy)).text())
+    assert.equal((await at(path)).status, 404, 'unpublished there too')
+  }
+  const apple = await (await at('/.well-known/apple-app-site-association', {...env, APPLE_TEAM_ID:'ABCDE12345'})).json()
+  assert.deepEqual(apple.applinks.details[0].appIDs, ['ABCDE12345.app.grocerylist.local', 'ABCDE12345.com.getwingding.app'])
+})
 test('invite pages stay out of search', async () => {
   assert.equal((await ask('/grocery/join/'+code)).headers.get('X-Robots-Tag'), 'noindex, nofollow')
 })
