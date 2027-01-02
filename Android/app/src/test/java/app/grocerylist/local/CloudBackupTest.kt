@@ -258,7 +258,7 @@ class CloudBackupTest {
     @Test fun aNewPhoneGetsEverythingBackAndLandsOnTheList() {
         val saved = oldPhone()
         open()
-        screen.onNodeWithText("used grocery before?").assertIsDisplayed()
+        screen.onNodeWithText("used wingding before?").assertIsDisplayed()
         restore()
         until { app.backup.preview != null }
         assertEquals("nothing is saved before the choice", 1, cloud.rows.size)
@@ -270,7 +270,7 @@ class CloudBackupTest {
         assertEquals(listOf(market), app.stores)
         screen.onNodeWithText("eggs").assertIsDisplayed()
         screen.onNodeWithText("restored 2 list items", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        screen.onNodeWithText("used wingding before?").assertDoesNotExist()
         until { app.cloud.on && app.cloud.busy.isEmpty() }
         assertEquals(setOf("old", CloudBackup.device(context)), cloud.rows.map { it.device }.toSet())
     }
@@ -485,7 +485,7 @@ class CloudBackupTest {
         signIn()
         open(seen = true)
         tap("settings"); tap("> backup · off")
-        screen.onNodeWithText("grocery's operators can read it", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("wingding's operators can read it", substring = true).assertIsDisplayed()
         tap("backup")
         until { app.cloud.on && app.cloud.busy.isEmpty() }
         assertNull(app.backup.preview)
@@ -582,7 +582,7 @@ class CloudBackupTest {
         screen.onNodeWithContentDescription("Add item").performClick()
         until { app.items.size == 1 }
         screen.onNodeWithText("milk").assertIsDisplayed()
-        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        screen.onNodeWithText("used wingding before?").assertDoesNotExist()
         assertTrue(cloud.calls.isEmpty())
         // Nothing is waiting for the second visit either, apart from one line about backup.
         controller!!.pause().stop().destroy()
@@ -595,10 +595,10 @@ class CloudBackupTest {
 
     @Test fun theRestoreLineStaysDismissed() {
         open()
-        screen.onNodeWithContentDescription("Dismiss used grocery before?").performClick(); idle()
+        screen.onNodeWithContentDescription("Dismiss used wingding before?").performClick(); idle()
         controller!!.pause().stop().destroy()
         open()
-        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        screen.onNodeWithText("used wingding before?").assertDoesNotExist()
     }
 
     @Test fun withoutTheFeatureAFileCanStillBeRestored() {
@@ -639,7 +639,7 @@ class CloudBackupTest {
         until { cloud.rows.size == 1 && app.cloud.busy.isEmpty() }
         tap("settings"); tap("> backup · on")
         tap("> encryption · off")
-        screen.onNodeWithText("off. grocery's operators can read your backups.").assertIsDisplayed()
+        screen.onNodeWithText("off. wingding's operators can read your backups.").assertIsDisplayed()
         tap("back")
         tap("> delete backups")
         assertEquals(1, cloud.rows.size)

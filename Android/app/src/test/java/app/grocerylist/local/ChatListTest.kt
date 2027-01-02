@@ -25,7 +25,7 @@ class ChatListTest {
     private val items get() = db { listItems() }
     private val chat get() = db { chatList() }
     private val offered get() = chat.picks(items, "a").map { it.name }
-    private fun make(by: String = "a") = listOperation(chat.changes(chat.picks(items, "a"), "list")).also { arrives(it, by) }
+    private fun make(by: String = "a") = listOperation(chat.changes(chat.picks(items, "a"), "list", items)).also { arrives(it, by) }
     private fun shopping() = chat.let { c -> items.filter { it.id in c.made }.map { it.name } }
     private fun row(name: String) = chat.let { c -> items.first { it.name == name && it.id in c.made } }
     private fun change(item: Item, action: String, by: String = "a") = arrives(listOperation(listOf(Change(item, action, "manual"))), by)
@@ -69,10 +69,25 @@ class ChatListTest {
 
     @Test fun twoPhonesAtOnceMakeOneList() {
         plan(); say("m", "sure")
-        val other = listOperation(chat.changes(chat.picks(items, "m"), "list"))
+        val other = listOperation(chat.changes(chat.picks(items, "m"), "list", items))
         make()
         arrives(other, "m")
         assertEquals(listOf("chips", "wine", "ice"), shopping())
+    }
+
+    /** One phone took "ice" off or back, the other hasn't heard, and both put "chips" on. */
+    @Test fun whatHappenedToOtherThingsMakesNoDouble() {
+        for (action in listOf("undo", "delete")) {
+            reset(); seq = 0
+            plan(); say("m", "sure")
+            val chips = chat.picks(items, "a").filter { it.name == "chips" }
+            arrives(listOperation(chat.changes(chat.picks(items, "a").filter { it.name == "ice" }, "list", items)), "a")
+            val late = listOperation(chat.changes(chips, "list", items))
+            change(row("ice"), action)
+            arrives(listOperation(chat.changes(chips, "list", items)), "a")
+            arrives(late, "m")
+            assertEquals(action, listOf("chips"), shopping())
+        }
     }
 
     @Test fun undoingItOffersItAgain() {
@@ -171,7 +186,7 @@ class ChatListTest {
         change(ice, "claim", "m")
         change(ice, "delete")
         assertEquals(emptyMap<String, String>(), getting())
-        arrives(listOperation(listOf(Change(Item("ice"), "add", "manual", from = chat.made[ice.id] ?: listOf(items.first { it.name == "ice" }.id)))), "a")
+        arrives(listOperation(listOf(Change(Item("ice"), "add", "manual", from = chat.made[ice.id] ?: listOf(items.first { it.name == "ice" }.id), was = ice.id))), "a")
         assertEquals(mapOf("ice" to "m"), getting())
     }
 

@@ -3,6 +3,7 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
   "vars": { "GUEST_NAMES": "off" },
+  "routes": [{ "pattern": "getwingding.com", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false }

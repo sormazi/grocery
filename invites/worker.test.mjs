@@ -60,7 +60,7 @@ test('the page still opens when the invite cannot be looked up', async () => {
 test('the app is only offered where there is one to get', async () => {
   const play = {...env, STORE_URL:'https://play.google.com/store/apps/details?id=app.grocerylist.local'}
   assert.match(await page(play), /id="pitch" hidden>.*<\/p><a class="go" [^>]+>get the app</)
-  assert.match(await page(), /class="go" [^>]+>open in the grocery app</)
+  assert.match(await page(), /class="go" [^>]+>open in the wingding app</)
   for (const text of [await page(), await page(play, {})]) assert.doesNotMatch(text.split('<script nonce')[0], /id="pitch"/)
 })
 test('the button opens the app, or carries the invite through Play', async () => {
@@ -152,6 +152,26 @@ test('asset links take one fingerprint or a list, and refuse broken settings', a
   assert.deepEqual(certs([old, 'g'.repeat(64)]), [])
   assert.deepEqual(await (await ask('/.well-known/assetlinks.json')).json(), assetLinks(old))
 })
+test('the new address and both app ids', async () => {
+  const at = (path, vars = env, headers = pixel) => worker.fetch(new Request('https://getwingding.com'+path, {headers}), vars)
+  assert.deepEqual(assetLinks().map(link => link.target.package_name), ['app.grocerylist.local', 'com.getwingding.app'])
+  const text = await (await at('/join/'+code)).text()
+  assert.match(text, new RegExp(`property="og:url" content="https://getwingding.com/join/${code}"`))
+  const link = text.match(/class="go" href="([^"]+)"/)[1]
+  assert.match(link, /package=app\.grocerylist\.local;/)
+  assert.ok(decodeURIComponent(link).includes(`https://getwingding.com/join/${code}?app=missing;end`))
+  const go = async id => (await (await at('/join/'+code, {...env, APP_ID:id})).text()).match(/package=([^;]+);/)[1]
+  assert.equal(await go('com.getwingding.app'), 'com.getwingding.app')
+  assert.equal(await go('com.other.app'), 'app.grocerylist.local', 'an id that is not ours is ignored')
+  const posted = await worker.fetch(new Request(`https://getwingding.com/join/${code}/list`, {method:'POST', body:'{}'}), env)
+  assert.equal(posted.status, 200)
+  for (const path of ['/privacy', '/delete-account']) {
+    assert.equal(await (await at(path, policy)).text(), await (await at('/grocery'+path, policy)).text())
+    assert.equal((await at(path)).status, 404, 'unpublished there too')
+  }
+  const apple = await (await at('/.well-known/apple-app-site-association', {...env, APPLE_TEAM_ID:'ABCDE12345'})).json()
+  assert.deepEqual(apple.applinks.details[0].appIDs, ['ABCDE12345.app.grocerylist.local', 'ABCDE12345.com.getwingding.app'])
+})
 test('invite pages stay out of search', async () => {
   assert.equal((await ask('/grocery/join/'+code)).headers.get('X-Robots-Tag'), 'noindex, nofollow')
 })
@@ -208,4 +228,33 @@ test('guest names stay text, never HTML', async () => {
   assert.ok(!text.includes('&amp;') && !text.includes('&quot;'))
   assert.deepEqual(JSON.parse(text).items[0].by, {name:'leo & "co"'})
   assert.equal(calls[0].body.called, 'leo & "co"')
+})
+test('guest_names is on every list answer only when the flag is on', async () => {
+  const item = '11111111-1111-4111-8111-111111111111'
+  const kinds = [
+    {ask:{known:-1},
+      answer:{name:'home', revision:3, add:true, items:[{id:item, name:'milk', done:false, by:{name:'leo'}}]},
+      off:{name:'home', revision:3, add:true, items:[{id:item, name:'milk', done:false}]}},
+    {ask:{known:3}, answer:{name:'home', revision:3, add:true}, off:{name:'home', revision:3, add:true}},
+    {ask:{item, op, done:true},
+      answer:{name:'home', revision:4, add:true, items:[{id:item, name:'milk', done:true, by:{you:true}}]},
+      off:{name:'home', revision:4, add:true, items:[{id:item, name:'milk', done:true}]}}
+  ]
+  const send = (body, vars) => ask(`/grocery/join/${code}/list`, {method:'POST', body:JSON.stringify(body)}, vars)
+  for (const vars of [env, {...env, GUEST_NAMES:'off'}]) {
+    for (const kind of kinds) {
+      answer = () => Response.json(kind.answer)
+      const body = await (await send(kind.ask, vars)).json()
+      assert.deepEqual(body, kind.off, 'off keeps exactly the old fields')
+      assert.ok(!Object.hasOwn(body, 'guest_names'))
+      for (const i of body.items ?? []) assert.ok(!Object.hasOwn(i, 'by'))
+    }
+  }
+  for (const kind of kinds) {
+    answer = () => Response.json(kind.answer)
+    const body = await (await send(kind.ask, {...env, GUEST_NAMES:'on'})).json()
+    assert.deepEqual(body, {...kind.answer, guest_names:true})
+    assert.equal(body.guest_names, true)
+    for (const [i, itemOut] of (body.items ?? []).entries()) assert.deepEqual(itemOut.by, kind.answer.items[i].by)
+  }
 })

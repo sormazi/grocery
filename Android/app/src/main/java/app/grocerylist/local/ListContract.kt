@@ -22,28 +22,29 @@ internal interface ListDirectory {
 
 internal val Household.directory: ListDirectory get() = this
 
-internal const val INVITE_URL = "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/"
+internal const val INVITE_URL = "https://getwingding.com/join/"
+
+/** Every start an invite link can have. Links sent from older versions keep working. */
+internal val inviteStarts = listOf(INVITE_URL, "https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/",
+    "https://sormazi.github.io/grocery/join/", "grocerylist://join/")
 
 /** What is shared with a link. [group] links also let people add items in a browser. */
 internal fun inviteText(code: String, list: String, group: Boolean) =
-    (if (group) "add to our list \"$list\". no app needed:" else "\"$list\" on grocery. see it here, no app needed:") + "\n" + INVITE_URL + code
+    (if (group) "add to our list \"$list\". no app needed:" else "\"$list\" on wingding. see it here, no app needed:") + "\n" + INVITE_URL + code
 
 internal fun inviteCode(value: String): String? {
     // People also paste the whole message, not only the link in it.
-    val input=value.trim().let { text -> text.indexOf(INVITE_URL).let { if (it>0) text.substring(it).split(Regex("\\s"))[0] else text } }
-    val raw=when {
-        input.startsWith(INVITE_URL) -> input.removePrefix(INVITE_URL)
-        input.startsWith("https://sormazi.github.io/grocery/join/") -> input.substringAfter("/join/")
-        input.startsWith("grocerylist://join/") -> input.removePrefix("grocerylist://join/")
-        else -> input
-    }
+    val text=value.trim()
+    val at=inviteStarts.take(2).maxOf { text.indexOf(it) }
+    val input=if (at>0) text.substring(at).split(Regex("\\s"))[0] else text
+    val raw=input.removePrefix(inviteStarts.firstOrNull { input.startsWith(it) } ?: "")
     return runCatching { java.util.UUID.fromString(raw).toString() }.getOrNull()
         ?.takeIf { it.equals(raw, true) }
 }
 
 /** The invite this launch came from. */
 internal fun inviteLink(intent: android.content.Intent): String? = intent.dataString?.takeIf { uri ->
-    uri.startsWith(INVITE_URL) || uri.startsWith("grocerylist://join/") || uri.startsWith("https://sormazi.github.io/grocery/join/")
+    inviteStarts.any { uri.startsWith(it) }
 }?.let(::inviteCode)
 
 /** Which list an invite link opens, kept for links this account sent or joined with. */

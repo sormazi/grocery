@@ -46,8 +46,7 @@ function messageText(row) {
   return clipUtf16(shown.replace(lineBreaks, ' '), 200)
 }
 
-/** What a member did, such as "added milk and eggs, checked off bread", or messages and other changes on their own lines. */
-export function describe(changes, who = '') {
+function compose(changes, who = '') {
   const actor = who || 'someone'
   const sameSyncMessages = new Set()
   for (const { kind, rows } of changes ?? []) {
@@ -107,13 +106,15 @@ export function describe(changes, who = '') {
     const last = shown.pop()
     return `${verb} ${shown.length ? shown.join(', ') + ' and ' : ''}${last}`
   }).concat(new Set(notes).size ? [...new Set(notes)] : []).join(', ')
-  const messageLines = order
+  const messageEntries = order
     .map(id => messages.get(id))
     .filter(Boolean)
     .slice(-3)
-    .map(message => `${actor}: ${message.text}`)
+    .map(message => ({ who: clipUtf16(actor, 40), text: message.text }))
+  const messageLines = messageEntries.map(message => `${actor}: ${message.text}`)
   const summaryLine = summary ? (who ? `${who} ${summary}` : summary) : ''
-  if (!messageLines.length) return clipUtf16(summaryLine, 400)
+  const changesLine = summaryLine ? clipUtf16(summaryLine, 400) : ''
+  if (!messageLines.length) return { text: clipUtf16(summaryLine, 400), messages: [], changes: changesLine }
   let kept = messageLines.slice()
   const fits = lines => lines.join('\n').length <= 400
   while (kept.length > 1 && !fits(summaryLine ? [...kept, summaryLine] : kept)) kept.shift()
@@ -122,7 +123,12 @@ export function describe(changes, who = '') {
     lines = [kept[kept.length - 1]]
     if (lines[0].length > 400) lines[0] = clipUtf16(lines[0], 400)
   }
-  return lines.join('\n')
+  return { text: lines.join('\n'), messages: messageEntries, changes: changesLine }
+}
+
+/** What a member did, such as "added milk and eggs, checked off bread", or messages and other changes on their own lines. */
+export function describe(changes, who = '') {
+  return compose(changes, who).text
 }
 
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -160,6 +166,36 @@ function database(env, send) {
   }
 }
 
+const PUSH_BYTES = 3800
+const utf8Bytes = value => new TextEncoder().encode(value).length
+
+function pushData(base, parts, messageFor) {
+  if (!parts.messages.length) return base
+  const fits = data => utf8Bytes(JSON.stringify({ message: messageFor(data) })) <= PUSH_BYTES
+  const build = list => {
+    const data = { ...base, messages: JSON.stringify(list) }
+    if (parts.changes) data.changes = parts.changes
+    return data
+  }
+  let list = parts.messages.slice()
+  let data = build(list)
+  while (!fits(data)) {
+    if (list.length > 1) {
+      list = list.slice(1)
+      data = build(list)
+      continue
+    }
+    const last = list[0]
+    for (let most = last.text.length - 1; most >= 1; most--) {
+      const shorter = [{ who: last.who, text: clipUtf16(last.text, most) }]
+      const attempt = build(shorter)
+      if (fits(attempt)) return attempt
+    }
+    return base
+  }
+  return data
+}
+
 export async function handle(request, env, send = fetch) {
   if (request.method !== 'POST') return new Response(null, { status: 405 })
   const { id } = await request.json().catch(() => ({})) ?? {}
@@ -169,13 +205,20 @@ export async function handle(request, env, send = fetch) {
     const account = JSON.parse(env.FCM_SERVICE_ACCOUNT)
     const rpc = database(env, send)
     const work = await rpc('push_take', { ticket: id })
-    const what = describe(work?.changes, work?.who || 'someone')
+    const parts = compose(work?.changes, work?.who || 'someone')
+    const what = parts.text
     if (!what || !work.devices.length) return new Response(null, { status: 204 })
     const token = await googleToken(account, send)
     const text = clipUtf16(what, 400)
+    const title = typeof work.list === 'string' && work.list.trim() ? work.list : 'Wingding'
+    const expiration = String(Math.floor(Date.now() / 1000) + 6 * 60 * 60)
+    const android = { priority:'HIGH', ttl:'21600s' }
+    const headers = { 'apns-push-type':'alert', 'apns-priority':'10', 'apns-expiration':expiration }
+    const payload = { aps: { alert: { title, body: text }, sound:'default', 'thread-id':work.house } }
     const results = await Promise.allSettled(work.devices.map(async device => {
-      const message = { token: device.token, android: { priority:'HIGH', ttl:'21600s' },
-        data: { user: device.user, house: work.house, list: work.list, text } }
+      const base = { user: device.user, house: work.house, list: work.list, text }
+      const messageFor = data => ({ token: device.token, android, data, apns: { headers, payload } })
+      const message = messageFor(pushData(base, parts, messageFor))
       const post = () => send(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
         method:'POST', headers: { Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
         body: JSON.stringify({ message }) })
@@ -184,7 +227,8 @@ export async function handle(request, env, send = fetch) {
         await new Promise(resolve => setTimeout(resolve, env.RETRY_MS ?? 2000))
         response = await post()
       }
-      // The app was uninstalled or its token was replaced.
+      // 404 UNREGISTERED includes an iPhone app removed or APNs token invalid. A missing APNs key
+      // answers 401 THIRD_PARTY_AUTH_ERROR, so it is not forgotten and other phones still get theirs.
       if (response.status === 404) await rpc('push_forget', { device: device.token })
       else if (!response.ok) throw new Error(`fcm ${response.status}`)
     }))

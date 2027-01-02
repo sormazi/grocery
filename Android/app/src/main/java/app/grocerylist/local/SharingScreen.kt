@@ -52,19 +52,19 @@ internal fun SharingScreen(app: GroceryActivity, modifier: Modifier = Modifier, 
 }
 
 @Composable private fun Title(text: String) =
-    Text(text, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, fontFamily = pixel, fontSize = 12.sp)
+    Text(text, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
 
 @Composable private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
 
 @Composable private fun Part(title: String, text: String) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(title, Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 9.sp)
+    Text(title, Modifier.semantics { heading() }, fontFamily = titleFont, fontSize = 14.sp, lineHeight = 20.sp)
     Note(text)
 }
 
 @Composable
 private fun SharingQuestion() {
-    Title("help grocery get better?")
-    Note("optional. grocery sends us common items you buy, and words you mark as \"not an item\".")
+    Title("help wingding get better?")
+    Note("optional. wingding sends us common items you buy, and words you mark as \"not an item\".")
     Part("what we get", "the item and week, under a random id. if you mark your own words as \"not an item\", those words, which can come from a chat.")
     Part("what we don't get", "your name, email or location, the rest of a message, or words other people wrote. health items and uncommon items you buy stay on this phone.")
     Part("what we do with it", "improve predictions and suggestions in the app. we never sell it, not even as totals.")
@@ -101,7 +101,7 @@ private fun SharingStopped(sharing: Sharing, undo: () -> Unit, again: () -> Unit
             TextButton(onClick = undo) { Text("undo") }
         }
         sharing.deleteFailed -> {
-            Note("not deleted yet: no connection. grocery tries again each time you open it.")
+            Note("not deleted yet: no connection. wingding tries again each time you open it.")
             TextButton(onClick = { sharing.flush() }) { Text("try again") }
         }
         sharing.deleting -> Note("deleting what you shared…")

@@ -130,7 +130,7 @@ jobs:
           ADB = os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools", "adb")
           if not os.path.exists(ADB):
               ADB = "adb"
-          PKG = "app.grocerylist.local"
+          PKG = "com.getwingding.app"
 
           TRANSIENT = ("device offline", "device not found", "no devices/emulators found", "connection reset", "protocol fault")
 
@@ -233,7 +233,7 @@ jobs:
 
           print("== waiting for app", flush=True)
           adb("wait-for-device")
-          adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
+          adb("shell", "am", "start", "-W", "-n", PKG + "/app.grocerylist.local.GroceryActivity")
           find(lambda n: text_has("· add items")(n) or text_is("add an item")(n), 60, "the tutorial or the list")
           print("== finishing tutorial", flush=True)
 
@@ -298,7 +298,7 @@ jobs:
           time.sleep(1.0)
           if shell("pidof", PKG, check=False).stdout.strip():
               raise AssertionError("the app still runs after force-stop")
-          adb("shell", "am", "start", "-W", "-n", PKG + "/.GroceryActivity")
+          adb("shell", "am", "start", "-W", "-n", PKG + "/app.grocerylist.local.GroceryActivity")
           wait_desc("personal list", 60)
           verify_checked_milk()
           if find_any(text_is("next"), timeout=1) or find_any(text_is("skip"), timeout=1):
@@ -358,14 +358,14 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb install -r -g nightly-artifacts/grocery-release.apk
           for p in RECORD_AUDIO POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
-            adb shell pm grant app.grocerylist.local android.permission.$p 2>/dev/null || true
+            adb shell pm grant com.getwingding.app android.permission.$p 2>/dev/null || true
           done
           set +e
           python3 -u "$RUNNER_TEMP/smoke.py"
           SMOKE=$?
           set -e
           timeout 15 adb logcat -d -b crash -v threadtime > "$OUT/crash-api$API.txt" 2>/dev/null || true
-          if grep -q "app.grocerylist.local" "$OUT/crash-api$API.txt"; then
+          if grep -q "com.getwingding.app" "$OUT/crash-api$API.txt"; then
             echo "The release app crashed."
             cat "$OUT/crash-api$API.txt" || true
             exit 1
@@ -377,7 +377,7 @@ jobs:
           set -euo pipefail
           API="${{ matrix.api }}"
           CRASH="nightly-out/crash-api$API.txt"
-          if [ ! -f "$CRASH" ] || ! grep -q "app.grocerylist.local" "$CRASH"; then
+          if [ ! -f "$CRASH" ] || ! grep -q "com.getwingding.app" "$CRASH"; then
             echo "No app crash found to retrace."
             exit 0
           fi

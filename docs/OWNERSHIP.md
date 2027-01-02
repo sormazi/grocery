@@ -1,6 +1,6 @@
 # Ownership
 
-Six roles. The owner writes the code in their area and answers for it. Everyone else asks.
+Seven roles. The owner writes the code in their area and answers for it. Everyone else asks.
 
 | Role | Who | Owns the outcome |
 |---|---|---|
@@ -9,26 +9,29 @@ Six roles. The owner writes the code in their area and answers for it. Everyone 
 | **A2 Product** | Agent 2 | What people see and do, on Android and in the browser |
 | **A3 Platform** | Agent 3 | CI, environments, servers, releases, Play, cost and abuse limits |
 | **A4 Quality, then iOS** | Agent 4 | Independent proof that it works, old apps included. Later the iPhone app |
-| **A5 Review** | Agent 5 | First review and a full test run of every pull request it did not write |
-| **A6 Builds and screens** | Agent 6 | Test apps, and screen checks against UX.md and approved drawings |
+| **A5 Review** | Agent 5 | First review of what A1 and A2 write, the emulator, the branch for test apps, and `PlanReminders.kt` |
+| **A6 Second review** | Agent 6 | First review of what A3, A4, A5 and A7 write, screen checks, and `tools/`. Repairs to the checks when A3 or A1 lends the files |
+| **A7 Features** | Agent 7 | One planned feature at a time, in new files, from an accepted RFC. Now: planning a meal (RFC 006) |
 
 ## By path
 Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
 
 | Path | Owner | Reviewer |
 |---|---|---|
-| `GroceryScreen.kt`, `GroceryActivity.kt`, `ListUi.kt`, `*Screen.kt`, `Onboarding.kt`, `Motion.kt`, `Restock.kt`, `Rooms.kt` | A2 | A4 |
-| `Chat*.kt` (chat reading, chat lists, claiming) | A2 | A1 when saved rows change, otherwise A4 |
+| `GroceryScreen.kt`, `GroceryActivity.kt`, `ListUi.kt`, `*Screen.kt`, `Onboarding.kt`, `Motion.kt`, `Restock.kt`, `Rooms.kt` | A2 | A5 |
+| `Plan.kt`, `PlanDraft.kt`, `PlanScreen.kt` | A7 | A6, and A1 for the contract |
+| `PlanReminders.kt` | A5 | A6, and A1 for the sync |
+| `Chat*.kt` (chat reading, chat lists, claiming) | A2 | A1 when saved rows change, otherwise A5 |
 | `Reminders.kt`, `Nearby.kt`, `StoreFinder.kt`, `Voice.kt`, `RelayStores.kt` | A2 | A3 |
-| `HouseLog.kt`, `Household.kt`, `HouseApi.kt`, `Memory.kt`, `GroceryData.kt`, `Inventory.kt`, `ListContract.kt` | **A1** | A4 |
-| `Backup.kt`, `Cloud.kt`, `SharedCopies.kt`, `PrivateLists.kt`, `GmailSignIn.kt`, `Seen.kt`, `Push.kt` | **A1** | A4 |
+| `HouseLog.kt`, `Household.kt`, `HouseApi.kt`, `Memory.kt`, `GroceryData.kt`, `Inventory.kt`, `ListContract.kt` | **A1** | A5 |
+| `Backup.kt`, `Cloud.kt`, `SharedCopies.kt`, `PrivateLists.kt`, `GmailSignIn.kt`, `Seen.kt`, `Push.kt` | **A1** | A5 |
 | `Android/**/*.gradle`, `AndroidManifest.xml`, `gradle/` | A3 | A1 for a new permission or dependency |
 | `Android/app/src/test/` | Whoever owns the tested file. Compatibility and screenshot suites: A4 | A1 for `HouseTest`, `BackupTest` |
 | `supabase/**/*.sql` | **A1** | A3 |
 | `supabase/functions/`, `supabase/config.toml`, `supabase/migrations/` | A3 | **A1** |
-| `supabase/tests/journals.json` | **A1** | A4 |
+| `supabase/tests/journals.json` | **A1** | A5 |
 | `supabase/tests/` other | A4 | A1 |
-| `invites/page.mjs`, `card.mjs`, `font.mjs` | A2 | A4 |
+| `invites/page.mjs`, `card.mjs`, `font.mjs` | A2 | A5 |
 | `invites/worker.mjs`, `wrangler.jsonc` | A3 | A1 |
 | `invites/policy.mjs`, `PRIVACY.md` | A3 drafts | **Avi** |
 | `relay/`, `stores/`, `sharing/` | A3 | A1 |
@@ -40,7 +43,7 @@ Android paths are inside `Android/app/src/main/java/app/grocerylist/local/`.
 | `Flags.kt`, `invites/flags.json` | A3 | A1 |
 
 ## Who reviews first
-A5 reviews every pull request first, and A6 reviews A5's. A6 also checks the screens of anything a person sees. Where the table by path says A4 as reviewer, A5 does it now. A1 reviews only what is listed under "A1 must review".
+A5 reviews what A1 and A2 write. A6 reviews everyone else, A5 included. A5 reviews A6's own changes. Either takes over when the other is busy, and never for its own work. A1 reviews only what is listed under "A1 must review".
 
 ## A1 must review
 A1 replies within one working session. No reply means escalate to Avi, never merge anyway.

@@ -1,15 +1,27 @@
 package app.grocerylist.local
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -45,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -120,31 +134,10 @@ internal fun ago(then: Long?, now: Long): String {
     }
 }
 
-@Composable
-internal fun MemberBadge(name: String, here: Boolean) = Initial(name.take(1).uppercase(), here, Modifier.size(32.dp)) {
-    Text(it, style = MaterialTheme.typography.bodyMedium)
-}
-
-/** Beside an item someone else added. Your own items have none. */
-@Composable
-internal fun AdderBadge(adder: Adder) = Initial(
-    adder.initial, false,
-    Modifier.padding(start = 8.dp).size(24.dp).clearAndSetSemantics { contentDescription = "added by ${adder.name}" }
-) { Text(it, fontSize = 12.sp, lineHeight = 14.sp) }
-
 /** On your newest item that everyone on the list has seen. Your older ones were seen too. */
 @Composable
 internal fun SeenMark() = Text("seen", Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = "seen by everyone" },
     color = muted, style = MaterialTheme.typography.bodyMedium)
-
-@Composable
-private fun Initial(letter: String, here: Boolean, modifier: Modifier, text: @Composable (String) -> Unit) {
-    Box(
-        modifier.background(charcoal, RoundedCornerShape(6.dp))
-            .border(if (here) 2.dp else 1.dp, if (here) notice else Color(0xFF8A8A8A), RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center
-    ) { text(letter) }
-}
 
 @Composable
 internal fun ListHeader(
@@ -155,28 +148,151 @@ internal fun ListHeader(
     val list = household.directory.activeList
     val members = if (!list.shared || leaving) emptyList() else household.members
     val here = members.filter { it.first in household.present && it.first != household.uid }
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
-                    (if (household.busy) ", loading" else "") +
-                    if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now"
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
-        Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
-            Text(list.name, fontFamily = pixel, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("[lists] · ${listKind(list)} · $open open", color = muted, style = MaterialTheme.typography.bodyMedium)
-        }
-        AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
-            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // People here now come first, so they are never hidden behind the count.
-                members.sortedByDescending { it in here }.take(3).forEach { (id, name) ->
-                    MemberBadge(name.ifBlank { id }, here.any { it.first == id })
-                }
-                if (members.size > 3) Text("+${members.size - 3}", style = MaterialTheme.typography.bodyMedium)
+    val typingIds = if (list.shared && conversations && household.seen?.sharing == true && !leaving) {
+        household.typingNow.filter { id -> id != household.uid && members.any { it.first == id } && id in household.present }
+    } else emptyList()
+    val typingSet = typingIds.toSet()
+    val growingSet = typingIds.take(2).toSet()
+    val typingSymbols = typingIds.map { household.symbol(it) }
+    val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale >= 1.3f
+    val subtitleText = if (typingIds.isNotEmpty()) typingLine(typingSymbols, compact) else "[lists] · ${listKind(list)} · $open open"
+
+    // TalkBack politely announces each person who starts typing once; nothing when they stop.
+    var announced by remember { mutableStateOf(emptySet<String>()) }
+    var politeText by remember { mutableStateOf("") }
+    LaunchedEffect(typingIds) {
+        val started = typingIds.filter { it !in announced }
+        if (started.isNotEmpty()) {
+            val names = started.mapNotNull { id -> members.firstOrNull { it.first == id }?.second?.ifBlank { null } }
+            politeText = when (names.size) {
+                0 -> ""
+                1 -> "${names[0]} is typing"
+                else -> "${names.joinToString()} are typing"
             }
+        }
+        announced = typingSet
+    }
+
+    val headerMinH = if (list.shared && conversations) 64.dp else 56.dp
+    Box(modifier.fillMaxWidth()) {
+        // Hidden polite live-region node outside the clearAndSetSemantics Row so TalkBack sees it.
+        if (politeText.isNotEmpty()) {
+            Box(Modifier.size(0.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = politeText })
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = headerMinH)
+                .loadingLine(household.busy).clickable(role = Role.Button, onClick = onClick)
+                .clearAndSetSemantics {
+                    contentDescription = "${listDisplayName(list)}, $open open, change or edit lists" +
+                        (if (household.busy) ", loading" else "") +
+                        // The tiles only have two letters. A tap opens the members with their tiles and whole names.
+                        (if (members.size > 1) ", with ${members.filter { it.first != household.uid && it.second.isNotBlank() }.joinToString { it.second }}" else "") +
+                        (if (here.isEmpty()) "" else ", ${here.joinToString { it.second }} here now") +
+                        if (typingIds.isEmpty()) "" else ", ${typingLine(typingSymbols, compact)}"
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val shown by animateFloatAsState(if (leaving) 0f else 1f, if (leaving) going() else coming(), label = "name")
+            Column(Modifier.weight(1f).arrive(place).graphicsLayer { alpha = shown }) {
+                Text(list.name, fontFamily = titleFont, fontSize = 24.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AnimatedContent(
+                    targetState = subtitleText,
+                    transitionSpec = { fadeIn(coming()) togetherWith fadeOut(going()) },
+                    label = "subtitle"
+                ) { text ->
+                    Text(
+                        text,
+                        color = if (typingIds.isNotEmpty()) iconBright else muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            AnimatedVisibility(members.size > 1, enter = fadeIn(coming()), exit = fadeOut(going())) {
+                Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
+                    // Typing members come first (never behind +N), then people here now.
+                    val roomy = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale < 1.3f
+                    // The list's own name needs the room more on a small screen or with large text.
+                    val shownTiles = if (roomy && members.size <= 3) 3 else 2
+                    val ordered = members.sortedWith(
+                        compareByDescending<Pair<String, String>> { it.first in typingSet }
+                            .thenByDescending { it in here }
+                    )
+                    ordered.take(shownTiles).forEach { (id, name) ->
+                        val isTyping = id in growingSet
+                        val isHere = here.any { it.first == id }
+                        if (list.shared && conversations) {
+                            val count = app.getting(id)
+                            val pulse = household.typingState.pulse(id)
+                            TypingHeaderTile(
+                                symbol = household.symbol(id),
+                                typing = isTyping,
+                                here = isHere,
+                                pulse = pulse,
+                                count = count,
+                                memberName = name
+                            )
+                        } else {
+                            ElementTile(household.symbol(id), here = isHere, count = app.getting(id), side = 44.dp)
+                        }
+                    }
+                    if (members.size > shownTiles) Text("+${members.size - shownTiles}", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+/** Fixed-dp header tile (44 -> 60 dp, radius 11 -> 15, letters 17 -> 24 dp) that grows from its top-right corner when typing. */
+@Composable
+private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pulse: Int, count: Int, memberName: String) {
+    val density = LocalDensity.current
+    val side by animateDpAsState(if (typing) 60.dp else 44.dp, coming(), label = "tileSide")
+    val radius by animateDpAsState(if (typing) 15.dp else 11.dp, coming(), label = "tileRadius")
+    val edge by animateColorAsState(if (here) notice else if (typing) iconBright else Color(0xFF8A8A8A), coming(), label = "tileEdge")
+    val fill by animateColorAsState(if (typing) surfaceRaised else Color(0xFF111111), coming(), label = "tileFill")
+    val letterDp = if (typing) 24.dp else 17.dp
+    val bump = remember { Animatable(1f) }
+    LaunchedEffect(pulse) {
+        if (typing && pulse > 0 && motionOn) {
+            bump.snapTo(1f)
+            bump.animateTo(1f, keyframes { durationMillis = 300; 1.04f at 150 })
+        } else {
+            bump.snapTo(1f)
+        }
+    }
+    Box(
+        Modifier.size(side)
+            .graphicsLayer {
+                scaleX = bump.value
+                scaleY = bump.value
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
+            }
+            .background(fill, RoundedCornerShape(radius))
+            .border(if (here) 2.dp else 1.dp, edge, RoundedCornerShape(radius))
+            .clearAndSetSemantics {
+                val gettingText = if (count > 0) ", $count thing${if (count == 1) "" else "s"} to get" else ""
+                contentDescription = "${memberName.ifBlank { symbol }}$gettingText" + if (typing) ", typing" else ""
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            symbol,
+            color = ink,
+            fontFamily = mono,
+            fontSize = with(density) { letterDp.toSp() },
+            maxLines = 1
+        )
+        if (count > 0) {
+            Text(
+                count.toString(),
+                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
+                color = iconBright,
+                fontFamily = mono,
+                fontSize = with(density) { 11.dp.toSp() },
+                maxLines = 1
+            )
         }
     }
 }
@@ -222,6 +338,8 @@ internal fun ListSheet(
     onDismiss: () -> Unit,
     onPick: (ListSummary) -> Unit,
     onReviewInvite: () -> Unit,
+    /** The other pages, where the list itself has no buttons for them. */
+    pages: List<Pair<String, () -> Unit>> = emptyList(),
     onCreate: (name: String, temporary: Boolean, share: Boolean) -> Unit
 ) {
     val household = app.household
@@ -272,7 +390,7 @@ internal fun ListSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("lists", Modifier.weight(1f).semantics { heading() }, fontFamily = pixel, fontSize = 16.sp)
+                Text("lists", Modifier.weight(1f).semantics { heading() }, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp)
                 // Beside the title, so nothing moves when it comes and goes.
                 if (household.configured && household.busy) Text("loading…", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
@@ -309,6 +427,8 @@ internal fun ListSheet(
                     }
                     Text(listOpenCountText(entry, current, activeOpen), style = MaterialTheme.typography.bodyMedium)
                 }
+                // Whose tiles those at the top are. The settings below say more about everyone.
+                if (current && entry.shared && household.members.size > 1 && !settings) People(household)
                 HorizontalDivider(color = ink.copy(alpha = .12f))
             }
 
@@ -358,6 +478,9 @@ internal fun ListSheet(
                     onRemove = { removing = it },
                     onEnd = { confirm = if (ownsActive || !active.shared) "delete" else "leave" }
                 )
+            }
+            if (pages.isNotEmpty() && !showCreate) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                pages.forEach { (name, open) -> TextButton(onClick = { close(open) }) { Text(name) } }
             }
         }
     }
@@ -421,7 +544,20 @@ internal fun ListSheet(
     }
 }
 
-internal const val SERVER_READS = "members and grocery's operators can see its items, home and history."
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun People(household: Household) = FlowRow(
+    Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    household.members.forEach { (id, name) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ElementTile(household.symbol(id), Modifier.clearAndSetSemantics {})
+            Text(name.ifBlank { id.take(8) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+internal const val SERVER_READS = "members and wingding's operators can see its items, home and history."
 
 private fun listKind(list: ListSummary) = when {
     !list.shared -> if (list.temporary) "only you · temporary" else "only you"
@@ -504,7 +640,7 @@ private fun ListSettings(
             val label = email.ifBlank { id.take(8) }
             HorizontalDivider(color = ink.copy(alpha = .12f))
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                MemberBadge(label, here)
+                ElementTile(household.symbol(id), Modifier.clearAndSetSemantics { app.getting(id).let { if (it > 0) contentDescription = "getting $it" } }, here = here, count = app.getting(id), side = 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {}) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

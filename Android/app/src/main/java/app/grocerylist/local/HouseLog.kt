@@ -23,7 +23,10 @@ internal fun JSONObject.roomOf(name: String, learned: Map<String,String> = empty
 internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 internal fun listOperation(changes: List<Change>) = operation("list").put("rows",JSONArray(changes.map {
     it.item.json().put("action",it.action).put("source",it.source)
-        .apply { if (it.from.isNotEmpty()) put("from",JSONArray(it.from)) }
+        .apply {
+            if (it.from != null) put("from",JSONArray(it.from))
+            if (it.was != null) put("was",it.was)
+        }
 }))
 
 internal fun SQLiteDatabase.enqueue(op: JSONObject) {

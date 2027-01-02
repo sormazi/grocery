@@ -170,8 +170,8 @@ class ScreenshotTest {
                     launch()
                     until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
                     screen.onNodeWithText("settings").performClick()
-                    screen.onNodeWithText("> help grocery improve · off").performClick()
-                    screen.onNodeWithText("help grocery get better?").assertIsDisplayed()
+                    screen.onNodeWithText("> help wingding improve · off").performClick()
+                    screen.onNodeWithText("help wingding get better?").assertIsDisplayed()
                 }
                 "invite" -> {
                     seedSharedList()

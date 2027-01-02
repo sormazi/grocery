@@ -1,0 +1,128 @@
+name: ios
+
+on:
+  pull_request:
+    paths:
+      - 'iOS/**'
+      - 'supabase/tests/journals.json'
+      - '.github/ios-fake/**'
+      - '.github/ios-ui/**'
+      - '.github/ios-live/**'
+      - '.github/ios-messages/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: ios
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Build for the simulator without signing
+        run: |
+          mkdir -p out
+          set +e
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > out/build.txt 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" out/build.txt | tail -40 || true
+            msg=$(python3 -c "text=open('out/build.txt').read(); lines=[l for l in text.splitlines() if ': error:' in l] or text.splitlines()[-25:]; print('%0A'.join(lines[-25:]).replace('%','%25'))")
+            echo "::error title=iOS build failed::$msg"
+            exit "$status"
+          fi
+      - name: Build Release for the simulator without signing
+        run: |
+          mkdir -p out
+          set +e
+          xcodebuild -project iOS/Grocery.xcodeproj -scheme Grocery -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO build > out/build-release.txt 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" out/build-release.txt | tail -40 || true
+            msg=$(python3 -c "text=open('out/build-release.txt').read(); lines=[l for l in text.splitlines() if ': error:' in l] or text.splitlines()[-25:]; print('%0A'.join(lines[-25:]).replace('%','%25'))")
+            echo "::error title=iOS Release build failed::$msg"
+            exit "$status"
+          fi
+          plist="build-release/Build/Products/Release-iphonesimulator/Grocery.app/Info.plist"
+          if [ ! -f "$plist" ]; then
+            echo "::error title=iOS Release Info.plist missing::no built Info.plist at $plist"
+            exit 1
+          fi
+          python3 - "$plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              root = plistlib.load(f)
+          def has_key(node, key):
+              if isinstance(node, dict):
+                  return key in node or any(has_key(v, key) for v in node.values())
+              if isinstance(node, list):
+                  return any(has_key(v, key) for v in node)
+              return False
+          if has_key(root, "NSAllowsLocalNetworking"):
+              print("::error title=iOS Release allows local networking::NSAllowsLocalNetworking is in the Release app's Info.plist")
+              sys.exit(1)
+          print("Release Info.plist has no NSAllowsLocalNetworking")
+          PY
+      - name: Replay journals (fails on the first different list or conversation)
+        run: |
+          set -o pipefail
+          mkdir -p out
+          swiftc -O -o out/replay iOS/Grocery/Models.swift iOS/Grocery/Replay.swift iOS/Grocery/Messages.swift .github/ios-replay/main.swift
+          set +e
+          out/replay supabase/tests/journals.json > out/replay.txt 2>&1
+          status=$?
+          set -e
+          cat out/replay.txt
+          cat out/replay.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            msg=$(python3 -c "text=open('out/replay.txt').read(); print('%0A'.join(text.splitlines()[-20:]).replace('%','%25'))")
+            echo "::error title=iOS replay failed::$msg"
+            exit "$status"
+          fi
+      - name: Message reader, writer and held delete tests
+        run: |
+          set -o pipefail
+          mkdir -p out
+          swiftc -O -o out/messages iOS/Grocery/Models.swift iOS/Grocery/Replay.swift iOS/Grocery/Messages.swift .github/ios-messages/main.swift
+          out/messages
+      - name: Live update tests with a fake connection
+        run: |
+          set -o pipefail
+          mkdir -p out
+          swiftc -O -o out/live iOS/Grocery/Live.swift .github/ios-live/main.swift
+          out/live
+
+  ui:
+    name: ui
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Run UI tests with the fake server
+        run: bash .github/ios-ui/run.sh 8787
+      - name: Keep UI test output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-ui-output
+          path: out/ui.txt
+          if-no-files-found: ignore
