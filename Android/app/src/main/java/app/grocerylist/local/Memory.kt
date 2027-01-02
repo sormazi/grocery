@@ -23,6 +23,19 @@ internal class Memory(private val context: Context, private val file:String = ac
         val queue = Executors.newSingleThreadExecutor()
     }
 
+    private var written: SQLiteDatabase? = null
+    override fun getWritableDatabase(): SQLiteDatabase = super.getWritableDatabase().also { written = it }
+
+    /** Every change of a shared list's own copy ends here, whoever made it, so this is where its dinner reminders are set again. */
+    override fun close() {
+        val changed = isSharedFile(file) && planMealOn() && written?.let { db ->
+            runCatching { db.isOpen && android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > 0 }.getOrDefault(false)
+        } == true
+        written = null
+        super.close()
+        if (changed) PlanAlarms.changed(context)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE events (
             id INTEGER PRIMARY KEY, item_id TEXT NOT NULL, name TEXT NOT NULL,

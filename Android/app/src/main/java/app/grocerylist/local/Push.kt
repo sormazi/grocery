@@ -17,7 +17,7 @@ import com.google.firebase.messaging.RemoteMessage
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
-private const val LIST_CHANGES = "shared-list-changes"
+internal const val LIST_CHANGES = "shared-list-changes"
 private const val LIST_LINK = "grocerylist://list/"
 private const val LINES = "groceryLines"
 private const val ALERTED = "groceryAlerted"
@@ -34,6 +34,18 @@ internal fun openSharedList(context: Context, id: String) {
     prefs.edit().putString("house", id).putString("file", "shared-$uid-$id.db").commit()
 }
 
+/** What a tap on a notification about a list does. */
+internal fun opensList(context: Context, list: String): PendingIntent =
+    PendingIntent.getActivity(context, 5, Intent(context, GroceryActivity::class.java)
+        .setAction(Intent.ACTION_VIEW).setData(Uri.parse(LIST_LINK + list))
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+/** Changes nothing when it is there already, also not what the person set. */
+internal fun createListChannel(context: Context) = context.getSystemService(NotificationManager::class.java)
+    .createNotificationChannel(NotificationChannel(LIST_CHANGES, "Shared list changes",
+        NotificationManager.IMPORTANCE_DEFAULT).apply { description = "What other members do on your shared lists" })
+
 /** Notifications about what other members do on shared lists. */
 internal class Push(private val context: Context) {
     companion object { private var tried = 0L }
@@ -48,7 +60,7 @@ internal class Push(private val context: Context) {
     fun mute(list: String, on: Boolean) {
         val now = prefs.getStringSet("muted", null).orEmpty()
         prefs.edit().putStringSet("muted", if (on) now + list else now - list).apply()
-        if (on) clear(list)
+        if (on) clear(list) else PlanAlarms.changed(context)
     }
 
     fun clear(list: String) = manager.cancel(list, 5)
