@@ -4,6 +4,11 @@ import SwiftUI
 final class Grocery: NSObject, ObservableObject {
     // Active list and local state
     @Published var items: [Item] = []
+    /// The open list's conversation, oldest first. Read from the journal, never from the open list.
+    @Published var messages: [ChatMessage] = []
+    /// Deleted just now, and can still come back.
+    @Published var deletedMessage: ChatMessage?
+    var heldDeleteOpId: String?
     /// Who is getting each item, by item id.
     @Published var claims: [String: Claim] = [:]
     /// Who added each item, by item id.
@@ -145,6 +150,11 @@ final class Grocery: NSObject, ObservableObject {
         }
         account.loadSession()
         uid = account.uid
+        // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
+        if let uid {
+            let urls = LocalStore.cachedListIds(uid).map { LocalStore.listURL(uid: uid, listId: $0) }
+            MessageFiles.releaseHeld(at: urls)
+        }
         invite = defaults.string(forKey: Grocery.pendingInviteKey) ?? ""
         historyNotice = !defaults.bool(forKey: Grocery.historyNoticeKey)
         if let uid, let directory = LocalStore.load(DirectoryState.self, from: LocalStore.directoryURL(uid)) {
@@ -175,6 +185,8 @@ final class Grocery: NSObject, ObservableObject {
         }
         addedIds = []
         undoBatchId = nil
+        heldDeleteOpId = nil
+        deletedMessage = nil
         rebuildActive()
     }
 
@@ -190,6 +202,7 @@ final class Grocery: NSObject, ObservableObject {
         let result = ListReplay.replay(activeCache, members: activeListId == nil ? nil : memberIds,
                                        pendingActor: activeListId == nil ? nil : uid)
         items = result.items
+        messages = activeListId == nil ? [] : conversation(activeCache, me: uid)
         claims = activeListId == nil ? [:] : result.claims
         authors = activeListId == nil ? [:] : ListReplay.authors(activeCache)
         inventory = ListReplay.inventory(result, clearedAt: activeCache.historyClearedAt)
@@ -204,11 +217,14 @@ final class Grocery: NSObject, ObservableObject {
     }
 
     @discardableResult
-    func commit(_ op: GroceryOp) -> Bool {
+    func commit(_ op: GroceryOp, held: Bool = false) -> Bool {
         var cache = activeCache
         let shared = isSharedActive
         let seq: Int64? = shared ? nil : (cache.journal.compactMap { $0.seq }.max() ?? 0) + 1
-        cache.journal.append(JournalEntry(seq: seq, actor: shared ? uid : nil, payload: op))
+        // The undo line makes way for this, so what it held back goes out.
+        let released = cache.releaseHeld()
+        cache.journal.append(JournalEntry(seq: seq, actor: shared ? uid : nil, payload: op,
+                                          held: (held && shared) ? true : nil))
         if op.kind == "list" {
             for row in op.rows ?? [] {
                 if let action = row.action, ["undo", "accept"].contains(action) {
@@ -221,9 +237,93 @@ final class Grocery: NSObject, ObservableObject {
             return false
         }
         activeCache = cache
+        if released {
+            heldDeleteOpId = nil
+            deletedMessage = nil
+        }
         rebuildActive()
         if shared { triggerSync() }
         return true
+    }
+
+    // MARK: - Messages
+
+    /// Sends a message, with a reply when [replyTo] is given. Returns false when nothing was typed.
+    @discardableResult
+    func sendMessage(_ text: String, replyTo: ChatMessage? = nil, also: [OpRow] = []) -> Bool {
+        guard isSharedActive, uid != nil, let op = saying(text: text, re: replyTo?.id, also: also) else { return false }
+        return commit(op)
+    }
+
+    /// False when nothing changed or this phone cannot edit the message.
+    @discardableResult
+    func editMessage(_ message: ChatMessage, text: String) -> Bool {
+        guard isSharedActive, let latest = messages.first(where: { $0.id == message.id }),
+              canEditMessage(latest, me: uid), let op = editing(latest, text: text) else { return false }
+        return commit(op)
+    }
+
+    /// Saved at once and hidden here. The row goes out only after the undo line is gone.
+    @discardableResult
+    func deleteMessage(_ message: ChatMessage) -> Bool {
+        guard isSharedActive, let latest = messages.first(where: { $0.id == message.id }),
+              canDeleteMessage(latest, me: uid, ownerId: ownerId) else { return false }
+        let op = deleting(latest)
+        guard commit(op, held: true) else { return false }
+        heldDeleteOpId = op.id
+        deletedMessage = latest
+        return true
+    }
+
+    /// Removes the held row and rebuilds the open list. False when it already went out.
+    @discardableResult
+    func undoDeleteMessage() -> Bool {
+        guard let opId = heldDeleteOpId else { return false }
+        var cache = activeCache
+        guard cache.takeBackHeld(opId: opId) else {
+            heldDeleteOpId = nil
+            deletedMessage = nil
+            message = "too late to undo."
+            return false
+        }
+        guard LocalStore.save(cache, to: activeCacheURL()) else {
+            status = "storage error · check list"
+            return false
+        }
+        activeCache = cache
+        heldDeleteOpId = nil
+        deletedMessage = nil
+        rebuildActive()
+        return true
+    }
+
+    /// An empty [emoji] takes this person's reaction back.
+    @discardableResult
+    func reactMessage(_ message: ChatMessage, emoji: String) -> Bool {
+        guard isSharedActive, let me = uid, let latest = messages.first(where: { $0.id == message.id }),
+              (latest.reactions[me] ?? "") != emoji, let op = reacting(latest, emoji: emoji) else { return false }
+        return commit(op)
+    }
+
+    /// Releases held deletes in the open list. True when one was released.
+    @discardableResult
+    func releaseHeldInActive() -> Bool {
+        var cache = activeCache
+        guard cache.releaseHeld() else { return false }
+        guard LocalStore.save(cache, to: activeCacheURL()) else { return false }
+        activeCache = cache
+        heldDeleteOpId = nil
+        deletedMessage = nil
+        return true
+    }
+
+    /// Releases held deletes in the open list and in every cached list of this person.
+    func releaseHeldChanges() {
+        releaseHeldInActive()
+        guard let uid else { return }
+        for id in LocalStore.cachedListIds(uid) where id != activeListId {
+            MessageFiles.releaseHeld(at: LocalStore.listURL(uid: uid, listId: id))
+        }
     }
 
     func add(_ text: String) {
