@@ -14,7 +14,8 @@ const android = PACKAGES.map(name => ({
             sha256_cert_fingerprints: [fingerprint] }
 }))
 const headers = {
-  'Cache-Control': 'no-store',
+  // no-transform keeps Cloudflare from adding its own scripts to our pages. An invite link opens a list, so only our script runs there.
+  'Cache-Control': 'no-store, no-transform',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex, nofollow'
