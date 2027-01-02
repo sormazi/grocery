@@ -1,11 +1,15 @@
 package app.grocerylist.local
 
+import android.app.Activity
+import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.getValue
@@ -64,17 +68,72 @@ internal class ReceiveSoundTracker {
     }
 }
 
+/** Seam for SoundPool loading; completion must report the result of this particular load. */
+internal interface FeelSoundLoader {
+    fun load(moment: FeelMoment, onComplete: (Boolean) -> Unit)
+    fun play(moment: FeelMoment)
+    fun release()
+}
+
+private class AndroidFeelSoundLoader(context: Context) : FeelSoundLoader {
+    private val app = context.applicationContext
+    private val pool: SoundPool
+    private val soundIds = HashMap<FeelMoment, Int>()
+    private val completions = HashMap<Int, (Boolean) -> Unit>()
+
+    init {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        pool = SoundPool.Builder()
+            .setMaxStreams(4)
+            .setAudioAttributes(attrs)
+            .build()
+        pool.setOnLoadCompleteListener { _, sampleId, status ->
+            completions.remove(sampleId)?.invoke(status == 0)
+        }
+    }
+
+    override fun load(moment: FeelMoment, onComplete: (Boolean) -> Unit) {
+        val sampleId = pool.load(app, moment.resId, 1)
+        if (sampleId == 0) {
+            onComplete(false)
+        } else {
+            soundIds[moment] = sampleId
+            completions[sampleId] = onComplete
+        }
+    }
+
+    override fun play(moment: FeelMoment) {
+        soundIds[moment]?.let { pool.play(it, 1f, 1f, 1, 0, 1f) }
+    }
+
+    override fun release() {
+        completions.clear()
+        soundIds.clear()
+        pool.release()
+    }
+}
+
 /**
- * Single owner of typewriter sounds and haptics. Loads each sound once into a SoundPool
+ * Single owner of typewriter sounds and haptics. Loads the five existing sounds into a SoundPool
  * using USAGE_NOTIFICATION. "sounds" setting turns sounds off without changing haptics.
  */
 internal object Feel {
     private const val PREFS = "grocery_ui"
     private const val KEY_SOUNDS = "sounds"
 
-    private var pool: SoundPool? = null
-    private val soundIds = HashMap<FeelMoment, Int>()
-    private val loaded = HashSet<Int>()
+    private enum class LoadState { Loading, Ready, Failed }
+    private data class PendingSound(val moment: FeelMoment, val context: Context, val askedAt: Long)
+
+    private var loader: FeelSoundLoader? = null
+    private val states = HashMap<FeelMoment, LoadState>()
+    private val attempts = HashMap<FeelMoment, Int>()
+    private var pending: PendingSound? = null
+    private var startedActivities = 0
+    private var appInForeground = true
+    private var lifecycleApp: Context? = null
 
     /** Observable state for the "sounds" toggle in Settings. On by default. */
     var soundsEnabled by mutableStateOf(true)
@@ -85,25 +144,19 @@ internal object Feel {
     /** Test hook: overrides system sound gate check when non-null. */
     internal var canPlayOverride: (() -> Boolean)? = null
 
+    /** Test hook: overrides SoundPool loading when non-null. */
+    internal var loadOverride: ((Context) -> FeelSoundLoader)? = null
+    /** Test hook: uses a controlled monotonic clock when non-null. */
+    internal var nowOverride: (() -> Long)? = null
+
     fun init(context: Context) {
         val app = context.applicationContext
         soundsEnabled = app.getSharedPreferences(PREFS, 0).getBoolean(KEY_SOUNDS, true)
-        if (pool != null) return
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        val sp = SoundPool.Builder()
-            .setMaxStreams(4)
-            .setAudioAttributes(attrs)
-            .build()
-        sp.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) loaded.add(sampleId)
-        }
-        FeelMoment.entries.forEach { moment ->
-            soundIds[moment] = sp.load(app, moment.resId, 1)
-        }
-        pool = sp
+        if (loader != null) return
+        watchLifecycle(app)
+        val newLoader = loadOverride?.invoke(app) ?: AndroidFeelSoundLoader(app)
+        loader = newLoader
+        FeelMoment.entries.forEach { startLoad(newLoader, it) }
     }
 
     fun setSounds(context: Context, on: Boolean) {
@@ -119,23 +172,87 @@ internal object Feel {
         return canPlayFeelSound(audio.ringerMode, filter)
     }
 
+    private fun now(): Long = nowOverride?.invoke() ?: SystemClock.elapsedRealtime()
+
+    private fun startLoad(source: FeelSoundLoader, moment: FeelMoment) {
+        if (loader !== source || states[moment] == LoadState.Loading || states[moment] == LoadState.Ready) return
+        val attempt = attempts[moment] ?: 0
+        if (attempt >= 3) return
+        attempts[moment] = attempt + 1
+        states[moment] = LoadState.Loading
+        source.load(moment) { loaded -> onLoaded(source, moment, loaded) }
+    }
+
+    private fun onLoaded(source: FeelSoundLoader, moment: FeelMoment, success: Boolean) {
+        if (loader !== source) return // A late callback from a released pool must not play.
+        states[moment] = if (success) LoadState.Ready else LoadState.Failed
+        val requested = pending ?: return
+        if (requested.moment != moment) return
+        pending = null
+        if (success && now() - requested.askedAt <= 300) playSound(source, moment, requested.context)
+    }
+
+    private fun playSound(source: FeelSoundLoader, moment: FeelMoment, context: Context) {
+        if (loader !== source || !appInForeground || !soundsEnabled || !canPlay(context)) return
+        source.play(moment)
+    }
+
+    private fun watchLifecycle(app: Context) {
+        if (lifecycleApp === app) return
+        val application = app as? Application ?: return
+        lifecycleApp = app
+        application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                startedActivities++
+                appInForeground = true
+            }
+            override fun onActivityStopped(activity: Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                appInForeground = startedActivities > 0
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
+    internal fun setAppForeground(inForeground: Boolean) {
+        appInForeground = inForeground
+    }
+
+    internal fun release() {
+        pending = null
+        states.clear()
+        attempts.clear()
+        val oldLoader = loader
+        loader = null
+        oldLoader?.release()
+    }
+
     internal fun trigger(moment: FeelMoment, context: Context, view: View?) {
         // Haptics always obey the phone's own touch feedback setting, independent of "sounds".
         val haptic = hapticFor(moment)
         if (haptic != null && view != null) {
             view.performHapticFeedback(haptic)
         }
+        pending = null // Even an immediately playable or blocked request supersedes an older wait.
         if (!soundsEnabled || !canPlay(context)) return
         val override = playOverride
         if (override != null) {
             override(moment)
             return
         }
-        val sp = pool ?: return
-        val sid = soundIds[moment] ?: return
-        if (sid in loaded) {
-            sp.play(sid, 1f, 1f, 1, 0, 1f)
+        val source = loader ?: return
+        if (states[moment] == LoadState.Ready) {
+            playSound(source, moment, context)
+            return
         }
+        val attempt = attempts[moment] ?: 0
+        if (attempt >= 3) return // This file stays quiet until a fresh pool after an app restart.
+        pending = PendingSound(moment, context.applicationContext, now())
+        if (states[moment] != LoadState.Loading) startLoad(source, moment)
     }
 
     fun send(context: Context, view: View?) = trigger(FeelMoment.Send, context, view)
