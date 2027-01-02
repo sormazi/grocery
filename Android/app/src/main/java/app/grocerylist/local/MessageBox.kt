@@ -150,7 +150,7 @@ internal fun MessageBox(
                     Text(
                         if (editing) "edit message" else "message",
                         color = iconMuted,
-                        fontFamily = mono,
+                        fontFamily = bodyFont,
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -162,7 +162,7 @@ internal fun MessageBox(
                     modifier = Modifier.fillMaxWidth()
                         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                         .onFocusChanged { onFocusChange(it.isFocused) },
-                    textStyle = TextStyle(fontFamily = mono, fontSize = 16.sp, color = ink, lineHeight = 22.sp),
+                    textStyle = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, color = ink, lineHeight = 22.sp),
                     cursorBrush = SolidColor(notice),
                     minLines = 1,
                     maxLines = 5,

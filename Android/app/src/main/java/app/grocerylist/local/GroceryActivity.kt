@@ -242,6 +242,8 @@ class GroceryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The legacy starting window also sets the activity background, even on recreation.
+        if (savedInstanceState != null || ListHandoff.arriving) window.setBackgroundDrawableResource(android.R.color.black)
         Flags.start(applicationContext)
         Feel.init(this)
         // The app is black whatever the phone's theme is, so the clock and Android's own buttons are always light.
