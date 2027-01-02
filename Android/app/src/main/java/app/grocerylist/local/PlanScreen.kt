@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,9 +196,14 @@ internal object PlanJobs {
         runCatching {
             val current = MealDrafts.load(context, list)
             if (current != null && current.what == meal && current.people == people && current.at == at) {
-                val next = if (items == null) current.copy(failed = true, writing = false) else current.copy(
-                    things = current.things.filter(MealThing::typed) + items.map { MealThing(it, false, false) },
-                    failed = false, writing = false)
+                val next = if (items == null) current.copy(failed = true, writing = false) else {
+                    // At most 80 things. What was typed stays; the server's things are cut.
+                    val typed = current.things.filter(MealThing::typed)
+                    val room = (80 - typed.size).coerceAtLeast(0)
+                    current.copy(
+                        things = typed + items.map { MealThing(it, false, false) }.take(room),
+                        failed = false, writing = false)
+                }
                 MealDrafts.save(context, list, next)
             }
         }
@@ -255,6 +261,12 @@ internal class Plans(private val app: GroceryActivity) {
         }
     }
 
+    /** Every change starts from what is saved, so a stale copy in memory is never written back. */
+    private fun saved(): MealDraft? {
+        reload()
+        return draft
+    }
+
     /** What goes above the message box: the open draft first, then the offer for a message just sent. */
     fun line(): PlanLine? {
         if (!active()) return null
@@ -295,7 +307,7 @@ internal class Plans(private val app: GroceryActivity) {
     fun planIt(line: PlanLine.Offer) = open(line.offer, line.message.id)
 
     fun change() {
-        val current = draft ?: return
+        val current = saved() ?: return
         if (current.writing) return
         questions = true
         changing = true
@@ -314,6 +326,7 @@ internal class Plans(private val app: GroceryActivity) {
         val clean = planWhat(what) ?: return
         if (people !in 1..50 || !Plan(clean, people, at).changeable(System.currentTimeMillis(), zone)) return
         val id = list ?: return
+        reload()
         // An open draft is the base, so a retry keeps what was typed on it. A change (changing) is
         // never writing; a fresh sheet has no draft yet.
         val base = (draft?.takeIf { !it.writing } ?: MealDraft(clean, people, at, emptyList())).let {
@@ -332,13 +345,12 @@ internal class Plans(private val app: GroceryActivity) {
         }
     }
 
-    /** The sheet closing without drafting: only a time or the answers of an open draft are kept. */
+    /** The sheet closing without drafting: only a new time is kept. A new meal or number of people counts only with draft the list. */
     fun saveQuestions(what: String, people: Int, at: Long) {
-        val current = draft ?: return
+        val current = saved() ?: return
         if (!changing || current.writing) return
-        val clean = planWhat(what) ?: return
-        if (people !in 1..50 || !Plan(clean, people, at).changeable(System.currentTimeMillis(), zone)) return
-        val next = current.copy(what = clean, people = people, at = at)
+        if (people !in 1..50 || !current.plan.copy(at = at).changeable(System.currentTimeMillis(), zone)) return
+        val next = current.copy(at = at)
         list?.let { MealDrafts.save(context, it, next) }
         draft = next
     }
@@ -357,21 +369,21 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun openDraft() {
-        val current = draft ?: return
+        val current = saved() ?: return
         val next = current.copy(showing = true)
         list?.let { MealDrafts.save(context, it, next) }
         draft = next
     }
 
     fun closeDraft() {
-        val current = draft ?: return
+        val current = saved() ?: return
         val next = current.copy(showing = false)
         list?.let { MealDrafts.save(context, it, next) }
         draft = next
     }
 
     fun dismissDraft() {
-        val current = draft ?: return
+        val current = saved() ?: return
         val id = list ?: return
         current.offerId?.let { MealDrafts.dismiss(context, id, it) }
         MealDrafts.remove(context, id)
@@ -380,7 +392,7 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun addThing(name: String) {
-        val current = draft ?: return
+        val current = saved() ?: return
         val clean = thingName(name) ?: return
         if (current.things.size >= 80 || current.writing) return
         val next = current.copy(things = current.things + MealThing(clean, false, true))
@@ -389,7 +401,7 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun toggleThing(index: Int) {
-        val current = draft ?: return
+        val current = saved() ?: return
         if (current.writing || index !in current.things.indices) return
         val next = current.copy(things = current.things.mapIndexed { i, thing -> if (i == index) thing.copy(done = !thing.done) else thing })
         list?.let { MealDrafts.save(context, it, next) }
@@ -397,7 +409,7 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun retryDraft() {
-        val current = draft ?: return
+        val current = saved() ?: return
         if (current.writing) return
         draftList(current.what, current.people, current.at, current.offerId)
     }
@@ -409,7 +421,7 @@ internal class Plans(private val app: GroceryActivity) {
 
     /** One change: the plan's sentence with its `plan`, then each thing with `from` the message. Undo takes back both. */
     fun share() {
-        val current = draft ?: return
+        val current = saved() ?: return
         val id = list ?: return
         if (!active() || current.writing) return
         val now = System.currentTimeMillis()
@@ -470,7 +482,14 @@ private fun PlanPill(text: String, onClick: () -> Unit) {
 
 /** The offer or the closed draft, drawn by GroceryScreen above the message box. */
 @Composable
-internal fun PlanLineBar(line: PlanLine, app: GroceryActivity) = when (line) {
+internal fun PlanLineBar(line: PlanLine, app: GroceryActivity) {
+    val finished = PlanJobs.finished.value
+    LaunchedEffect(finished) { app.plans.reload() }
+    PlanLineContent(line, app)
+}
+
+@Composable
+private fun PlanLineContent(line: PlanLine, app: GroceryActivity) = when (line) {
     is PlanLine.Offer -> PlanBar(
         line.offer.prompt(System.currentTimeMillis(), ZoneId.systemDefault()), "plan it",
         onAction = { app.plans.planIt(line) }, onDismiss = { app.plans.dismissOffer(line.message) })
@@ -520,9 +539,11 @@ internal fun PlanQuestions(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("plan a meal", Modifier.weight(1f).semantics { heading() }, fontFamily = titleFont,
                     fontSize = 20.sp, lineHeight = 24.sp, color = ink)
-                Text("close", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Button) { finish(false) }.padding(horizontal = 12.dp),
-                    color = muted, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+                    contentAlignment = Alignment.Center) {
+                    Text("close", color = muted, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+                }
             }
             PlanQuestionRow("making") {
                 PlanField(what, { what = it }, "what are you making", "making")
@@ -546,6 +567,12 @@ internal fun PlanQuestions(
                     .semantics { contentDescription = "draft the list" },
                 contentAlignment = Alignment.Center
             ) { Text("draft the list", color = Color.Black, fontFamily = mono, fontSize = 16.sp, maxLines = 1) }
+            if (!ready) {
+                Text(
+                    if (cleanWhat == null) "say what you're making" else "pick a later time",
+                    Modifier.padding(top = 6.dp), color = muted, fontFamily = mono, fontSize = 13.sp
+                )
+            }
             Text(
                 "google's gemini gets what you're making and for how many, never the chat. people at google may read it.",
                 Modifier.padding(top = 10.dp), color = muted, fontFamily = mono, fontSize = 13.sp, lineHeight = 18.sp
@@ -669,18 +696,22 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                             Text(draft.what, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
                                 color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("fold up", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp),
-                                color = paperInk, fontFamily = mono, textDecoration = TextDecoration.Underline)
+                                contentAlignment = Alignment.Center) {
+                                Text("fold up", color = paperInk, fontFamily = mono, textDecoration = TextDecoration.Underline)
+                            }
                         }
                         if (draft.failed) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("couldn't draft this. add things yourself.", Modifier.weight(1f),
                                     color = paperMuted, fontFamily = mono, fontSize = 14.sp)
                                 if (!draft.writing) {
-                                    Text("try again", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                                    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                         .clickable(role = Role.Button, onClick = app.plans::retryDraft).padding(horizontal = 12.dp),
-                                        color = stampRed, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                                        contentAlignment = Alignment.Center) {
+                                        Text("try again", color = stampRed, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                                    }
                                 }
                             }
                             HorizontalDivider(color = paperMuted.copy(alpha = 0.4f))
@@ -703,20 +734,18 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                                 draft.things.forEachIndexed { index, thing ->
                                     PlanThingRow(thing, { app.plans.toggleThing(index) })
                                 }
-                                if (draft.things.isEmpty() && !draft.failed) {
-                                    Text("add something", color = paperMuted, fontFamily = mono, fontSize = 14.sp,
-                                        modifier = Modifier.padding(vertical = 12.dp))
-                                }
                             }
                         }
                         Text("only you see this until you share it", Modifier.fillMaxWidth().padding(top = 10.dp),
                             color = paperMuted, fontFamily = mono, fontSize = 13.sp)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            Text("change", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange)
                                 .padding(horizontal = 12.dp),
-                                color = if (draft.writing) paperMuted else paperInk, fontFamily = mono,
-                                textDecoration = TextDecoration.Underline)
+                                contentAlignment = Alignment.Center) {
+                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = mono,
+                                    textDecoration = TextDecoration.Underline)
+                            }
                             Box(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                     .background(if (canShare) notice else notice.copy(alpha = 0.4f))
@@ -726,6 +755,17 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                             ) { Text("share with everyone", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 color = Color.Black, fontFamily = mono, fontSize = 16.sp,
                                 textAlign = TextAlign.Center) }
+                            if (!canShare && !draft.writing) {
+                                val open = draft.openThings.size
+                                Text(
+                                    when {
+                                        open == 0 -> "add something to share"
+                                        open > 40 -> "share up to 40 things"
+                                        else -> "pick a later time"
+                                    },
+                                    Modifier.padding(top = 6.dp), color = paperMuted, fontFamily = mono, fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -757,11 +797,13 @@ private fun PlanAddRow(onAdd: (String) -> Unit) {
             )
         }
         if (text.isNotEmpty()) {
-            Text("add", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button) {
                     thingName(text)?.let { onAdd(it); text = "" }
                 }.padding(horizontal = 12.dp),
-                color = paperInk, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                contentAlignment = Alignment.Center) {
+                Text("add", color = paperInk, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+            }
         }
     }
 }
@@ -770,7 +812,7 @@ private fun PlanAddRow(onAdd: (String) -> Unit) {
 private fun PlanThingRow(thing: MealThing, onTap: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Checkbox, onClick = onTap)
+            .toggleable(value = thing.done, role = Role.Checkbox, onValueChange = { onTap() })
             .semantics { contentDescription = if (thing.done) "bring back ${thing.name}" else "cross out ${thing.name}" },
         verticalAlignment = Alignment.CenterVertically
     ) {

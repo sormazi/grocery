@@ -250,4 +250,17 @@ class PlanShareTest {
             context.deleteDatabase(file)
         }
     }
+
+    @Test fun anAnswerKeepsAtMostEightyThingsAndAllThatWereTyped() {
+        val typed = (1..3).map { MealThing("mine $it", false, true) }
+        MealDrafts.save(context, "l1", MealDraft("tacos", 5, at, typed, writing = true, showing = true))
+        val items = (1..90).map { "thing $it" }
+        PlanJobs.finish(context, "l1", "tacos", 5, at, items)
+        val raw = org.json.JSONObject(context.getSharedPreferences("plan_drafts", 0).getString("draft:l1", "{}"))
+        assertEquals("saved, not only read back", 80, raw.getJSONArray("things").length())
+        val done = MealDrafts.load(context, "l1")!!
+        assertEquals(80, done.things.size)
+        assertEquals(typed, done.things.take(3))
+        assertEquals("thing 77", done.things.last().name)
+    }
 }

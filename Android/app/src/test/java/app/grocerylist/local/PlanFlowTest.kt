@@ -133,6 +133,8 @@ class PlanFlowTest {
 
     @Test fun withTheFlagOffNothingIsOfferedOrInTheMenu() {
         Flags.resetForTests()
+        // Off even in a build that forces plan_meal on.
+        Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=off")
         talking()
         MealDrafts.save(context, "l1", MealDraft("tacos", 4, System.currentTimeMillis() + 172_800_000, emptyList(), showing = false))
         act { talk.send("tacos for friday?") }
@@ -246,5 +248,60 @@ class PlanFlowTest {
         assertTrue("undo takes the message back", talk.messages.none { it.plan != null })
         assertTrue("undo takes the things back", app.items.none { it.name == "limes" || it.name == "ice" })
         assertNull("the draft is gone", MealDrafts.load(context, "l1"))
+    }
+
+    private fun waitForDraft() {
+        val mark = PlanJobs.finished.value
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun aFinishedListSurvivesFoldingUp() {
+        talking()
+        fakeDraft()
+        val at = System.currentTimeMillis() + 172_800_000
+        act { app.plans.draftList("tacos", 4, at) }
+        act { app.plans.closeDraft() }
+        waitForDraft()
+        act { app.plans.openDraft() }
+        val opened = draft()!!
+        assertFalse("opening does not put it back to writing", opened.writing)
+        assertEquals(listOf(MealThing("limes", false, false), MealThing("ice", false, false)), opened.things)
+        assertEquals(opened.things, MealDrafts.load(context, "l1")!!.things)
+    }
+
+    @Test fun foldingUpAsTheAnswerArrivesKeepsTheList() {
+        talking()
+        val at = System.currentTimeMillis() + 172_800_000
+        MealDrafts.save(context, "l1", MealDraft("tacos", 4, at, emptyList(), writing = true, showing = true))
+        act { app.plans.reload() }
+        // The answer is saved, and the paper is not on screen to read it back.
+        PlanJobs.finish(context, "l1", "tacos", 4, at, listOf("limes", "ice"))
+        act { app.plans.closeDraft() }
+        val saved = MealDrafts.load(context, "l1")!!
+        assertFalse(saved.showing)
+        assertFalse(saved.writing)
+        assertEquals(listOf(MealThing("limes", false, false), MealThing("ice", false, false)), saved.things)
+        act { app.plans.addThing("salsa") }
+        assertEquals(listOf("limes", "ice", "salsa"), MealDrafts.load(context, "l1")!!.things.map { it.name })
+    }
+
+    @Test fun closingTheQuestionsKeepsOnlyANewTime() {
+        talking()
+        val at = System.currentTimeMillis() + 172_800_000
+        val later = at + 3_600_000
+        MealDrafts.save(context, "l1", MealDraft("tacos", 4, at, listOf(MealThing("limes", false, false)), showing = true))
+        act { app.plans.reload() }
+        act { app.plans.change() }
+        act { app.plans.finishQuestions(false, "pasta", 6, later) }
+        val kept = MealDrafts.load(context, "l1")!!
+        assertEquals("a new meal waits for draft the list", "tacos", kept.what)
+        assertEquals("a new number waits for draft the list", 4, kept.people)
+        assertEquals("a new time is kept", later, kept.at)
+        assertEquals(listOf(MealThing("limes", false, false)), kept.things)
     }
 }
