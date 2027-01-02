@@ -272,6 +272,79 @@ private struct ChatPencilMark: View {
     }
 }
 
+/// One loose pen line for each wrapped line of the word, drawn left to right in 300 ms and erased in 80 ms.
+private struct ChatScribbleShape: Shape {
+    var rows: [ChatScribbleRow]
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var all = Path()
+        guard !rows.isEmpty else { return all }
+        let count = rows.count
+        for (index, row) in rows.enumerated() {
+            let start = CGFloat(index) / CGFloat(count)
+            let end = CGFloat(index + 1) / CGFloat(count)
+            if progress <= start { break }
+            let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
+            guard lineProgress > 0 else { continue }
+            let width = max(1, row.maxX - row.minX)
+            let height = max(1, row.maxY - row.minY)
+            let midY = (row.minY + row.maxY) / 2
+            let loops = max(1, row.count / 2)
+            let amplitude = min(max(height * 0.22, 2), 6)
+            let steps = 48
+            for step in 0...steps {
+                let t = CGFloat(step) / CGFloat(steps) * lineProgress
+                let x = row.minX + width * t
+                let y = midY + CGFloat(sin(Double(t) * Double.pi * 2 * Double(loops))) * amplitude
+                if step == 0 {
+                    all.move(to: CGPoint(x: x, y: y))
+                } else {
+                    all.addLine(to: CGPoint(x: x, y: y))
+                }
+            }
+        }
+        return all
+    }
+}
+
+private func chatPencilTip(rows: [ChatScribbleRow], progress: CGFloat) -> CGPoint? {
+    guard !rows.isEmpty else { return nil }
+    let count = rows.count
+    for (index, row) in rows.enumerated() {
+        let start = CGFloat(index) / CGFloat(count)
+        let end = CGFloat(index + 1) / CGFloat(count)
+        if progress < end || index == count - 1 {
+            let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
+            let width = max(1, row.maxX - row.minX)
+            return CGPoint(x: row.minX + width * lineProgress, y: (row.minY + row.maxY) / 2)
+        }
+    }
+    return nil
+}
+
+private struct ChatPencilFollower: AnimatableModifier {
+    var progress: CGFloat
+    let rows: [ChatScribbleRow]
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let tip = chatPencilTip(rows: rows, progress: progress)
+        return content
+            .position(x: tip?.x ?? -100, y: tip?.y ?? -100)
+            .opacity(progress > 0 && progress < 1 ? 1 : 0)
+    }
+}
+
 /// A word on the paper. Words wrap between words; only a word wider than the line breaks.
 /// When checked, a loose pen line crosses each wrapped line (in 300 ms) and a small pencil follows it.
 struct ChatScribbledWord: View {
@@ -333,19 +406,16 @@ struct ChatScribbledWord: View {
             }
             .onPreferenceChange(ChatGlyphFramesKey.self) { frames = $0 }
 
-            Canvas { context, _ in
-                let style = StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
-                for path in scribblePaths() {
-                    context.stroke(path, with: .color(Color.chatPaperInk.opacity(0.85)), style: style)
-                }
+            ChatScribbleShape(rows: rowList(), progress: progress)
+                .stroke(Color.chatPaperInk.opacity(0.85),
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .allowsHitTesting(false)
+
+            GeometryReader { _ in
+                ChatPencilMark()
+                    .modifier(ChatPencilFollower(progress: progress, rows: rowList()))
             }
             .allowsHitTesting(false)
-
-            if progress > 0 && progress < 1, let tip = pencilTip() {
-                ChatPencilMark()
-                    .position(x: tip.x + 4, y: tip.y - 4)
-                    .allowsHitTesting(false)
-            }
         }
         .coordinateSpace(name: "chatScribbleSpace")
         .offset(x: shake)
@@ -386,55 +456,6 @@ struct ChatScribbledWord: View {
             }
         }
         return rows
-    }
-
-    private func scribblePaths() -> [Path] {
-        let rows = rowList()
-        guard !rows.isEmpty else { return [] }
-        var paths: [Path] = []
-        let count = rows.count
-        for (index, row) in rows.enumerated() {
-            let start = CGFloat(index) / CGFloat(count)
-            let end = CGFloat(index + 1) / CGFloat(count)
-            if progress <= start { break }
-            let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
-            guard lineProgress > 0 else { continue }
-            let width = max(1, row.maxX - row.minX)
-            let height = max(1, row.maxY - row.minY)
-            let midY = (row.minY + row.maxY) / 2
-            let loops = max(1, row.count / 2)
-            let amplitude = min(max(height * 0.22, 2), 6)
-            let steps = 48
-            var path = Path()
-            for step in 0...steps {
-                let t = CGFloat(step) / CGFloat(steps) * lineProgress
-                let x = row.minX + width * t
-                let y = midY + CGFloat(sin(Double(t) * Double.pi * 2 * Double(loops))) * amplitude
-                if step == 0 {
-                    path.move(to: CGPoint(x: x, y: y))
-                } else {
-                    path.addLine(to: CGPoint(x: x, y: y))
-                }
-            }
-            paths.append(path)
-        }
-        return paths
-    }
-
-    private func pencilTip() -> CGPoint? {
-        let rows = rowList()
-        guard !rows.isEmpty else { return nil }
-        let count = rows.count
-        for (index, row) in rows.enumerated() {
-            let start = CGFloat(index) / CGFloat(count)
-            let end = CGFloat(index + 1) / CGFloat(count)
-            if progress < end || index == count - 1 {
-                let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
-                let width = max(1, row.maxX - row.minX)
-                return CGPoint(x: row.minX + width * lineProgress, y: (row.minY + row.maxY) / 2)
-            }
-        }
-        return nil
     }
 
     private func shakeWord() {
