@@ -60,10 +60,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -530,12 +532,10 @@ internal class Plans(private val app: GroceryActivity) {
     /** The usual undo of a change is another edit, with the sentence and the plan as they were. */
     fun undoChange(): Boolean {
         val saved = undoPlan ?: return false
-        if (app.undoLabel != "undo change") { undoPlan = null; return false }
         val (id, text, plan) = saved
+        // Undo is only ever about the last change: if anything else changed words since, it is about that.
+        if (app.undoLabel != "undo change" || app.lastReplaced.singleOrNull()?.id != id) { undoPlan = null; return false }
         val message = app.talk.messages.firstOrNull { it.id == id } ?: return false
-        val before = app.items.firstOrNull { it.id == id } ?: return false
-        if (app.items.none { it.id == before.id && it.name == before.name }) return false
-        val replaced = app.items.firstOrNull { it.id == id } ?: return false
         if (message.plan == plan && message.text == text) { undoPlan = null; return false }
         val op = editing(message, text, plan) ?: return false
         app.update(app.items.map { if (it.id == id) it.copy(name = normalized(text)) else it }, emptyList(), op = op)
@@ -968,7 +968,7 @@ internal fun PlanMessagePiece(
         PlanBars(count.total, view.rows.map { it.taken })
         if (view.allTaken) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("✓", color = ink, fontSize = 18.sp, modifier = Modifier.clearAndSetSemantics {})
+                TickSentIcon(Modifier.clearAndSetSemantics {}, size = 18.sp, color = ink)
                 Text(takenLine(count), color = ink, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.16f))
@@ -978,11 +978,15 @@ internal fun PlanMessagePiece(
             PlanTextButton("see the list", onSeeList)
         } else {
             Text(takenLine(count), Modifier.padding(top = 6.dp), color = ink, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                    .clickable(role = Role.Button, onClick = onPick)
+                    .semantics { contentDescription = "pick something" }
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
                 Box(
                     Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(notice)
-                        .clickable(role = Role.Button, onClick = onPick)
-                        .semantics { contentDescription = "pick something" }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) { Text("pick something", color = Color.Black, fontFamily = mono, fontSize = 14.sp, maxLines = 1) }
@@ -1081,7 +1085,10 @@ private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (I
                 onLongClick = { onMore(item) },
                 onClick = { onCheck(item) }
             )
-            .semantics { contentDescription = item.name + if (item.done) ", bought" else if (row.getter != null) ", " + row.getter.name + " is getting this" else "" }
+            .semantics {
+                contentDescription = item.name + if (item.done) ", bought" else if (row.getter != null) ", " + row.getter.name + " is getting this" else ""
+                this[SemanticsProperties.ToggleableState] = if (item.done) ToggleableState.On else ToggleableState.Off
+            }
             .padding(vertical = 2.dp)
     ) {
         FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
@@ -1096,11 +1103,15 @@ private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (I
                 }
             }
             if (!row.taken) {
-                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                        .clickable(role = Role.Button) { onClaim(item) }
+                        .semantics { contentDescription = "i'll get this, " + item.name }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Box(
                         Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).border(1.dp, paperMuted, RoundedCornerShape(17.dp))
-                            .clickable(role = Role.Button) { onClaim(item) }
-                            .semantics { contentDescription = "i'll get this, " + item.name }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) { Text("i'll get this", color = paperInk, fontFamily = mono, fontSize = 13.sp, maxLines = 1) }

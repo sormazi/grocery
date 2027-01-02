@@ -290,6 +290,74 @@ class PlanFlowTest {
         assertEquals(listOf("limes", "ice", "salsa"), MealDrafts.load(context, "l1")!!.things.map { it.name })
     }
 
+    /** A shared plan on the conversation, made the way the paper shares it. */
+    private fun sharedPlan(at: Long = System.currentTimeMillis() + 172_800_000): ChatMessage {
+        talking()
+        fakeDraft()
+        act { app.plans.draftList("tacos", 4, at) }
+        waitForDraft()
+        act { app.plans.share() }
+        return talk.messages.first { it.plan != null }
+    }
+
+    @Test fun changingThePlanThenUndoingTakesItBack() {
+        val at = System.currentTimeMillis() + 172_800_000
+        val plan = sharedPlan(at)
+        val later = at + 86_400_000
+        act { app.plans.startChange(plan) }
+        act { app.plans.finishQuestions(true, "pizza", 6, later) }
+        val changed = talk.messages.first { it.id == plan.id }
+        assertEquals(Plan("pizza", 6, later), changed.plan)
+        act { app.undo() }
+        val back = talk.messages.first { it.id == plan.id }
+        assertEquals("undo takes the plan back", Plan("tacos", 4, at), back.plan)
+        assertEquals("and its sentence", Plan("tacos", 4, at).sentence(System.currentTimeMillis(), java.time.ZoneId.systemDefault()), back.text)
+        assertTrue(app.items.any { it.id == plan.id && it.name == normalized(back.text) })
+    }
+
+    @Test fun undoAfterAnotherChangeIsAboutThatChange() {
+        val at = System.currentTimeMillis() + 172_800_000
+        val plan = sharedPlan(at)
+        val later = at + 86_400_000
+        act { app.plans.startChange(plan) }
+        act { app.plans.finishQuestions(true, "pizza", 6, later) }
+        assertEquals(Plan("pizza", 6, later), talk.messages.first { it.id == plan.id }.plan)
+        // Something else changes words after the plan: undo is about that, never the plan.
+        val limes = app.items.first { it.name == "limes" }
+        act { app.edit(limes, "guac") }
+        act { app.undo() }
+        assertEquals("the rename goes back", "limes", app.items.first { it.id == limes.id }.name)
+        assertEquals("the plan stays changed", Plan("pizza", 6, later), talk.messages.first { it.id == plan.id }.plan)
+        act { app.undo() }
+        assertEquals("and stays changed", Plan("pizza", 6, later), talk.messages.first { it.id == plan.id }.plan)
+    }
+
+    @Test fun savingAPlanThatDidNotChangeWritesNothing() {
+        val at = System.currentTimeMillis() + 172_800_000
+        val plan = sharedPlan(at)
+        app.household.sync(); idle()
+        val sent = log.size
+        act { app.plans.startChange(plan) }
+        act { app.plans.finishQuestions(true, "tacos", 4, at) }
+        app.household.sync(); idle()
+        assertEquals("nothing changed, nothing was written", sent, log.size)
+        assertEquals(Plan("tacos", 4, at), talk.messages.first { it.id == plan.id }.plan)
+    }
+
+    @Test fun thePaperStaysOpenWhenThePhoneTurns() {
+        val plan = sharedPlan()
+        val before = app.plans.view(plan)!!
+        act { app.plans.openPaper(plan) }
+        assertEquals(plan.id, app.plans.paperId)
+        assertEquals(before.rows.map { it.item.id }, app.plans.keptOpen)
+        // A turn makes a new activity; what was saved brings the paper back.
+        controller!!.recreate()
+        idle()
+        val after = app.plans
+        assertEquals("the paper is still open", plan.id, after.paperId)
+        assertEquals(before.rows.map { it.item.id }, after.view(plan)?.rows?.map { it.item.id })
+    }
+
     @Test fun closingTheQuestionsKeepsOnlyANewTime() {
         talking()
         val at = System.currentTimeMillis() + 172_800_000

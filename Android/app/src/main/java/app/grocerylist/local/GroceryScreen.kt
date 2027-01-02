@@ -871,8 +871,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
             onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) },
             saving = app.plans.changingId != null
         )
-        LaunchedEffect(planPaperSaved) {
-            if (app.plans.paperId == null && planPaperSaved != null) app.plans.restorePaper(planPaperSaved!!, planKeptSaved.split(",").filter { it.isNotEmpty() })
+        // The list loads after the phone was turned; the paper comes back once it is a conversation again.
+        LaunchedEffect(planPaperSaved, conversing) {
+            if (app.plans.paperId == null && planPaperSaved != null && conversing) app.plans.restorePaper(planPaperSaved!!, planKeptSaved.split(",").filter { it.isNotEmpty() })
         }
         LaunchedEffect(app.plans.paperId, app.plans.keptOpen) {
             if (app.plans.paperId != null) {

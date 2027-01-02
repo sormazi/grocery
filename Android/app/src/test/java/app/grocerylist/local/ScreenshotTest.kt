@@ -108,6 +108,33 @@ class ScreenshotTest {
             .putString("lists", """[{"id":"l1","name":"friday shop","temporary":false,"owner":"u1"}]""").commit()
     }
 
+    /** A shared plan in a conversation, with some things taken and one long name that must wrap. */
+    private fun seedPlanChat() {
+        val at = System.currentTimeMillis() + 172_800_000
+        fun item(id: String, name: String) = JSONObject().put("id", id).put("name", name).put("done", false)
+            .put("action", "add").put("source", "chat").put("from", JSONArray().put("p1"))
+        val rows = JSONArray()
+            .put(JSONObject().put("id", "p1").put("name", "tacos for 5, friday 7 pm. who's getting what?").put("done", false)
+                .put("action", "add").put("source", "typed").put("say", true)
+                .put("text", "tacos for 5, friday 7 pm. who's getting what?")
+                .put("plan", JSONObject().put("what", "tacos").put("for", 5).put("at", at)))
+            .put(item("i1", "6 limes")).put(item("i2", "2 bags ice"))
+            .put(item("i3", "a really long thing name that has to wrap onto two lines"))
+            .put(item("i4", "salsa"))
+        val changes = JSONArray()
+            .put(row(1, "u1", JSONObject().put("kind", "list").put("id", "c1").put("time", 1).put("rows", rows)))
+            .put(row(2, "u2", JSONObject().put("kind", "list").put("id", "c2").put("time", 2).put("rows",
+                JSONArray().put(JSONObject().put("id", "i1").put("name", "6 limes").put("done", false)
+                    .put("action", "claim").put("source", "manual")))))
+            .put(row(3, "u1", JSONObject().put("kind", "list").put("id", "c3").put("time", 3).put("rows",
+                JSONArray().put(JSONObject().put("id", "i2").put("name", "2 bags ice").put("done", false)
+                    .put("action", "claim").put("source", "manual")))))
+        Memory(context, shared).use { it.writableDatabase.receive(changes) }
+        house.edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+            .putString("names", """{"u1":"maya","u2":"sam"}""")
+            .putString("lists", """[{"id":"l1","name":"friday shop","temporary":false,"owner":"u1"}]""").commit()
+    }
+
     private fun launch(intent: Intent? = null) {
         controller = if (intent == null) Robolectric.buildActivity(GroceryActivity::class.java)
         else Robolectric.buildActivity(GroceryActivity::class.java, intent)
@@ -191,6 +218,16 @@ class ScreenshotTest {
                     screen.onNodeWithText("settings").performClick()
                     screen.onNodeWithText("> account").assertIsDisplayed()
                 }
+                "plan-paper" -> {
+                    seedPlanChat()
+                    Flags.resetForTests()
+                    Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
+                    conversations = true
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "6 limes" } && app.talk.messages.any { it.plan != null } }
+                    app.runOnUiThread { app.plans.openPaper(app.talk.messages.first { it.plan != null }) }
+                    screen.waitForIdle()
+                }
                 else -> error("unknown screen $ground")
             }
             settle()
@@ -206,6 +243,8 @@ class ScreenshotTest {
             ui.edit().onboarded().commit()
             context.getSharedPreferences("GroceryActivity", 0).edit()
                 .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+            Flags.resetForTests()
+            conversations = BuildConfig.CONVERSATION
         }
     }
 
@@ -219,4 +258,6 @@ class ScreenshotTest {
     @Test fun inviteLarge() = shot("invite", "1.5x", 1.5f)
     @Test fun settingsNormal() = shot("settings", "normal", 1f)
     @Test fun settingsLarge() = shot("settings", "1.5x", 1.5f)
+    @Test fun planPaperNormal() = shot("plan-paper", "normal", 1f)
+    @Test fun planPaperLarge() = shot("plan-paper", "1.5x", 1.5f)
 }

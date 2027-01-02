@@ -946,6 +946,8 @@ class GroceryActivity : ComponentActivity() {
     private val checkedNow get() = checkedId?.let { id -> items.find { it.id == id && it.done } }
     /** Items as they were before the last change of words. */
     private var replaced by mutableStateOf(emptyList<Item>())
+    /** What the last change of words replaced, so a plan undo can tell its own change from any other. */
+    internal val lastReplaced get() = replaced
 
     /** The item deleted last and where it was, until something else changes. */
     private var deleted by mutableStateOf<Pair<Int, Item>?>(null)
