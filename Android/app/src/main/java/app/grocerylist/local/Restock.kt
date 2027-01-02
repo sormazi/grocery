@@ -111,7 +111,7 @@ internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>, onOpen: (Boo
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(40.dp, 4.dp)
                         .background(Color(0xFF8A8A8A), RoundedCornerShape(2.dp))
                 )
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     // Beside the buttons there can be room for one line only, and that is the name.
                     if (open && wide) Text(
                         current.name, Modifier.weight(1f),
