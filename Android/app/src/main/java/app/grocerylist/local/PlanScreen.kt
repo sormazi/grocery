@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -494,8 +495,11 @@ internal class Plans(private val app: GroceryActivity) {
         keptOpen = shown.rows.filterNot { it.taken }.map { it.item.id }
     }
 
+    /** Temporary CI diagnostic: what the restore effect last saw. */
+    var fxLog = mutableStateListOf<String>()
+
     fun restorePaper(id: String, kept: List<String>) {
-        println("RESTORE id=$id active=${active()} items=${app.items.size} chat=${app.chat.isConversation(app.items)}")
+        fxLog += "restore id=$id active=${active()}"
         if (!active()) return
         paperId = id
         keptOpen = kept

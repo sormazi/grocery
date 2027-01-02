@@ -887,7 +887,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         // The list loads after the phone was turned; the paper comes back once it is a conversation again.
         // restorePaper says nothing while the plan cannot be shown, so the effect runs again when what it waits on arrives.
         LaunchedEffect(planPaperSaved, conversing, app.household.house, app.items) {
-            println("PAPERFX saved=$planPaperSaved conversing=$conversing house=${app.household.house} items=${app.items.size} shown=${app.plans.shown()} paper=${app.plans.paperId}")
+            app.plans.fxLog += "fx saved=$planPaperSaved conv=$conversing house=${app.household.house} items=${app.items.size} shown=${app.plans.shown()} paper=${app.plans.paperId}"
             if (app.plans.paperId == null && planPaperSaved != null && app.plans.shown())
                 app.plans.restorePaper(planPaperSaved!!, planKeptSaved.split(",").filter { it.isNotEmpty() })
         }
