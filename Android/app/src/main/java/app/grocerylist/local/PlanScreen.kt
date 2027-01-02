@@ -559,7 +559,7 @@ private fun PlanQuestionRow(label: String, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         // The column stays 68 dp, and grows only where a bigger text size needs it, so no label
         // is ever cut: "making" is the widest and fits at 1x (checked at 320 dp with 1.5x text).
-        Text(label, Modifier.widthIn(min = 68.dp).padding(end = 8.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
+        Text(label, Modifier.padding(end = 8.dp).widthIn(min = 68.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { content() }
     }
 }
@@ -711,15 +711,14 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                         }
                         Text("only you see this until you share it", Modifier.fillMaxWidth().padding(top = 10.dp),
                             color = paperMuted, fontFamily = mono, fontSize = 13.sp)
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Text("change", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange)
                                 .padding(horizontal = 12.dp),
                                 color = if (draft.writing) paperMuted else paperInk, fontFamily = mono,
                                 textDecoration = TextDecoration.Underline)
                             Box(
-                                Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                     .background(if (canShare) notice else notice.copy(alpha = 0.4f))
                                     .clickable(enabled = canShare, role = Role.Button) { app.plans.share() }
                                     .semantics { contentDescription = "share with everyone" },
