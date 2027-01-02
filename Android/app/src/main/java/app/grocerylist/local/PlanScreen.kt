@@ -495,6 +495,7 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun restorePaper(id: String, kept: List<String>) {
+        println("RESTORE id=$id active=${active()} items=${app.items.size} chat=${app.chat.isConversation(app.items)}")
         if (!active()) return
         paperId = id
         keptOpen = kept
