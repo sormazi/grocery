@@ -1,0 +1,1 @@
+Render the SVGs at 1024 × 1024 with `sips -s format png` and export the default PNG without alpha (Preview’s export checkbox). For dark, omit the background rectangle and keep alpha. For tinted, export in Gray Gamma 2.2.
