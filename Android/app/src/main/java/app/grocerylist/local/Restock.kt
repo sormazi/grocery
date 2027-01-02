@@ -11,7 +11,9 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,7 +36,6 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 /** Something to restock: a prediction from purchases, or a kitchen item someone marked low or out. */
 internal data class LowItem(val name: String, val why: String, val nudge: Nudge? = null, val stock: Stock? = null)
@@ -57,80 +58,124 @@ internal const val RHYTHM_CELLS = 12
 internal fun usualCells(days: Int, ago: Int): Int =
     if (ago <= days) RHYTHM_CELLS else (RHYTHM_CELLS * days / ago).coerceIn(1, RHYTHM_CELLS - 1)
 
+/** Less than the folded card needs. It then waits, so the message box is never pushed off the screen. */
+private val FOLDED = 60.dp
+/** From here the text and the two buttons fit beside each other. */
+private val WIDE = 480.dp
+
+/**
+ * Takes only the height that is left. What doesn't fit scrolls, and the two buttons stay in view.
+ * [onOpen] says whether the card is open on the screen.
+ */
 @Composable
-internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>) {
+internal fun RestockCard(app: GroceryActivity, rows: List<LowItem>, onOpen: (Boolean) -> Unit = {}) {
     // The last item stays in place while the card leaves.
     var last by remember { mutableStateOf<LowItem?>(null) }
     val current = rows.firstOrNull() ?: last ?: return
     SideEffect { last = current }
     var open by rememberSaveable { mutableStateOf(false) }
-    // Only an item whose card was really on screen counts as shown.
-    LaunchedEffect(open, current.name) {
-        if (!open || current.nudge == null) return@LaunchedEffect
-        delay(800)
-        app.feedback(listOf(current.nudge), "shown")
+    DisposableEffect(open) {
+        onOpen(open)
+        onDispose { onOpen(false) }
+    }
+    fun turnTo(up: Boolean) {
+        // Folding it up without an answer lets it go. Being on the screen alone doesn't: turning the phone isn't an answer.
+        if (open && !up) current.nudge?.let { app.feedback(listOf(it), "shown") }
+        open = up
     }
     var dragged by remember { mutableFloatStateOf(0f) }
     val far = with(LocalDensity.current) { 24.dp.toPx() }
-    Column(
+    BoxWithConstraints(Modifier.padding(top = 12.dp)) {
+    if (maxHeight < FOLDED) return@BoxWithConstraints
+    val wide = maxWidth >= WIDE
+    val low = maxHeight < FOLDED + 24.dp
+    Row(
         Modifier.fillMaxWidth()
             .background(Color(0xFF161616), RoundedCornerShape(16.dp))
             .draggable(
                 rememberDraggableState { dragged += it }, Orientation.Vertical,
                 onDragStarted = { dragged = 0f },
-                onDragStopped = { if (dragged < -far) open = true else if (dragged > far) open = false }
+                onDragStopped = { if (dragged < -far) turnTo(true) else if (dragged > far) turnTo(false) }
             )
-            .animateContentSize(gliding()).padding(horizontal = 16.dp)
+            .animateContentSize(gliding()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.clearAndSetSemantics {
-                contentDescription = "running low: ${summary(rows)}. ${if (open) "close" else "open"} restock card"
+        Column(Modifier.weight(1f)) {
+            Column(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { turnTo(!open) }.clearAndSetSemantics {
+                    contentDescription = "running low: ${summary(rows)}. ${if (open) "close" else "open"} restock card"
+                }
+            ) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(40.dp, 4.dp)
+                        .background(Color(0xFF8A8A8A), RoundedCornerShape(2.dp))
+                )
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Beside the buttons there can be room for one line only, and that is the name.
+                    if (open && wide) Text(
+                        current.name, Modifier.weight(1f),
+                        fontFamily = titleFont, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    ) else if (open) Text(
+                        "running low", Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
+                    ) else Summary(rows, Modifier.weight(1f), if (low) 1 else 2)
+                    Text(
+                        if (!open) "running low" else if (rows.size > 1) "${rows.size - 1} more" else "",
+                        Modifier.padding(start = 8.dp),
+                        color = if (open) muted else notice, style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
-        ) {
-            Box(
-                Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(40.dp, 4.dp)
-                    .background(Color(0xFF8A8A8A), RoundedCornerShape(2.dp))
-            )
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (open) "running low" else summary(rows), Modifier.weight(1f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    if (!open) "running low" else if (rows.size > 1) "${rows.size - 1} more" else "",
-                    Modifier.padding(start = 8.dp),
-                    color = if (open) muted else notice, style = MaterialTheme.typography.bodyMedium
-                )
+            if (open) AnimatedContent(current, Modifier.weight(1f, fill = false).arrive(0), transitionSpec = { handOver() }, contentKey = LowItem::name, label = "low") { current ->
+                val place = remember { if (transition.currentState == transition.targetState) null else 0 }
+                Column(Modifier.arrive(place).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!wide) Text(
+                            current.name, Modifier.semantics { heading() },
+                            fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading), maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                        current.nudge?.let { nudge ->
+                            val usual = usualCells(nudge.days, nudge.ago)
+                            Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(RHYTHM_CELLS) {
+                                    Box(Modifier.weight(1f).height(12.dp).background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
+                        Text(current.why, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (!wide) Answers(app, current, Modifier.fillMaxWidth(), share = true)
+                }
             }
         }
-        if (open) AnimatedContent(current, Modifier.arrive(0), transitionSpec = { handOver() }, contentKey = LowItem::name, label = "low") { current ->
-            val place = remember { if (transition.currentState == transition.targetState) null else 0 }
-            Column(Modifier.arrive(place).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                current.name, Modifier.semantics { heading() },
-                fontFamily = titleFont, fontSize = 24.sp, lineHeight = 30.sp, style = TextStyle(lineBreak = LineBreak.Heading), maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            current.nudge?.let { nudge ->
-                val usual = usualCells(nudge.days, nudge.ago)
-                Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(RHYTHM_CELLS) {
-                        Box(Modifier.weight(1f).height(12.dp).background(if (it < usual) ink else notice, RoundedCornerShape(2.dp)))
-                    }
-                }
-            }
-            Text(current.why, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NoticeButton("add to list", modifier = Modifier.weight(1f)) {
-                    if (current.nudge != null) app.feedback(listOf(current.nudge), "accept") else app.restock(current.name)
-                }
-                OutlineButton("still have it", current.stock == null || !app.inventoryBusy, Modifier.weight(1f)) {
-                    if (current.nudge != null) app.feedback(listOf(current.nudge), "dismiss")
-                    else current.stock?.let { app.correctStock(it, it.copy(level = "have")) }
-                }
-            }
-            }
+        if (open && wide) Answers(app, current, Modifier.padding(vertical = 6.dp).arrive(0))
+    }
+    }
+}
+
+@Composable
+private fun Answers(app: GroceryActivity, current: LowItem, modifier: Modifier, share: Boolean = false) =
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoticeButton("add to list", modifier = if (share) Modifier.weight(1f) else Modifier) {
+            if (current.nudge != null) app.feedback(listOf(current.nudge), "accept") else app.restock(current.name)
+        }
+        OutlineButton("still have it", current.stock == null || !app.inventoryBusy, if (share) Modifier.weight(1f) else Modifier) {
+            if (current.nudge != null) app.feedback(listOf(current.nudge), "dismiss")
+            else current.stock?.let { app.correctStock(it, it.copy(level = "have")) }
         }
     }
+
+/** Every name when they fit in [lines], otherwise the first one and how many more there are. */
+@Composable
+internal fun Summary(rows: List<LowItem>, modifier: Modifier = Modifier, lines: Int = 2) {
+    val names = summary(rows)
+    var tooLong by remember(names, lines) { mutableStateOf(false) }
+    Text(
+        if (tooLong && rows.size > 1) "${rows[0].name} + ${rows.size - 1} more" else names, modifier,
+        maxLines = lines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+        onTextLayout = { if (it.hasVisualOverflow) tooLong = true }
+    )
 }
 
 private fun summary(rows: List<LowItem>) = when (rows.size) {
