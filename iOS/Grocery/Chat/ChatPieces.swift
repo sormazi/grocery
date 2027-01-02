@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreGraphics
 
 // Plain chat pieces with made-up content. These views take simple values and hand back taps.
 // They do not read messages, save, or send.
@@ -195,6 +196,23 @@ extension ChatIconKind {
             p.addLine(to: CGPoint(x: 18, y: 11.5))
         }
         return p
+    }
+}
+
+/// Renders a chat icon as an image so it can sit inline in a Text, which holds Images and not Views.
+@MainActor
+enum ChatInlinePaperIcon {
+    private static var cache: [Int: Image] = [:]
+
+    static func image(size: CGFloat) -> Image? {
+        let key = Int((size * 100).rounded())
+        if let cached = cache[key] { return cached }
+        let renderer = ImageRenderer(content: ChatIcon(.paper, size: size, color: .notice))
+        renderer.scale = 3
+        guard let cgImage = renderer.cgImage else { return nil }
+        let image = Image(decorative: cgImage, scale: 3)
+        cache[key] = image
+        return image
     }
 }
 

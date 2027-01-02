@@ -134,25 +134,124 @@ private struct ChatPerforatedDivider: View {
     }
 }
 
-/// One loose pen line across the word, drawn left to right in 300 ms and erased in 80 ms.
-private struct ChatScribbleLine: Shape {
-    var loops: CGFloat
+private struct ChatGlyphInfo: Equatable {
+    var word: Int
+    var breakBefore: Bool
+}
 
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let steps = 64
-        let turns = max(1, loops)
-        for index in 0...steps {
-            let t = CGFloat(index) / CGFloat(steps)
-            let x = rect.minX + rect.width * t
-            let y = rect.midY + CGFloat(sin(Double(t) * Double.pi * 2 * Double(turns))) * rect.height * 0.22
-            if index == 0 {
-                p.move(to: CGPoint(x: x, y: y))
+private struct ChatGlyphInfoKey: LayoutValueKey {
+    static let defaultValue = ChatGlyphInfo(word: 0, breakBefore: false)
+}
+
+private struct ChatGlyphFramesKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private struct ChatScribbleGlyph {
+    let character: Character
+    let info: ChatGlyphInfo
+}
+
+private struct ChatScribbleRow {
+    var minX: CGFloat
+    var maxX: CGFloat
+    var minY: CGFloat
+    var maxY: CGFloat
+    var count: Int
+}
+
+/// Lays out one glyph per column in a monospaced font. Words stay whole and wrap between words;
+/// only a word wider than the line breaks, then it continues over as many lines as it needs.
+private struct ChatWordFlowLayout: Layout {
+    private struct Run {
+        var word: Int
+        var indices: [Int]
+        var width: CGFloat
+        var breakBefore: Bool
+    }
+
+    private struct Arrangement {
+        var origins: [CGPoint]
+        var sizes: [CGSize]
+        var size: CGSize
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        return arrange(subviews: subviews, maxWidth: maxWidth).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(subviews: subviews, maxWidth: bounds.width)
+        for index in subviews.indices {
+            subviews[index].place(at: CGPoint(x: bounds.minX + result.origins[index].x,
+                                              y: bounds.minY + result.origins[index].y),
+                                  proposal: ProposedViewSize(result.sizes[index]))
+        }
+    }
+
+    private func arrange(subviews: Subviews, maxWidth: CGFloat) -> Arrangement {
+        let count = subviews.count
+        guard count > 0 else { return Arrangement(origins: [], sizes: [], size: .zero) }
+        let sizes = (0..<count).map { subviews[$0].sizeThatFits(.unspecified) }
+        let lineHeight = sizes.map(\.height).max() ?? 0
+        let spaceWidth = sizes[0].width
+        var runs: [Run] = []
+        for index in 0..<count {
+            let info = subviews[index][ChatGlyphInfoKey.self]
+            if !runs.isEmpty, runs[runs.count - 1].word == info.word {
+                runs[runs.count - 1].indices.append(index)
+                runs[runs.count - 1].width += sizes[index].width
             } else {
-                p.addLine(to: CGPoint(x: x, y: y))
+                runs.append(Run(word: info.word, indices: [index], width: sizes[index].width,
+                                breakBefore: info.breakBefore))
             }
         }
-        return p
+        let limit = maxWidth.isFinite && maxWidth > 0 ? maxWidth : .greatestFiniteMagnitude
+        var origins = [CGPoint](repeating: .zero, count: count)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowWidth: CGFloat = 0
+        var widest: CGFloat = 0
+        var hasContent = false
+        func newRow() {
+            widest = max(widest, rowWidth)
+            y += lineHeight
+            x = 0
+            rowWidth = 0
+            hasContent = false
+        }
+        for run in runs {
+            if run.breakBefore && hasContent { newRow() }
+            if run.width <= limit {
+                if hasContent && x + run.width > limit { newRow() }
+                for index in run.indices {
+                    origins[index] = CGPoint(x: x, y: y)
+                    x += sizes[index].width
+                    rowWidth = max(rowWidth, x)
+                    hasContent = true
+                }
+                x += spaceWidth
+            } else {
+                if hasContent { newRow() }
+                for index in run.indices {
+                    let width = sizes[index].width
+                    if hasContent && x + width > limit { newRow() }
+                    origins[index] = CGPoint(x: x, y: y)
+                    x += width
+                    rowWidth = max(rowWidth, x)
+                    hasContent = true
+                }
+                x += spaceWidth
+            }
+        }
+        widest = max(widest, rowWidth)
+        let height = lineHeight > 0 ? y + lineHeight : 0
+        return Arrangement(origins: origins, sizes: sizes, size: CGSize(width: widest, height: height))
     }
 }
 
@@ -173,58 +272,169 @@ private struct ChatPencilMark: View {
     }
 }
 
-/// A word on the paper. When checked, a loose pen line crosses it and a small pencil follows the line.
+/// A word on the paper. Words wrap between words; only a word wider than the line breaks.
+/// When checked, a loose pen line crosses each wrapped line (in 300 ms) and a small pencil follows it.
 struct ChatScribbledWord: View {
     let text: String
     let checked: Bool
     var style: Font.TextStyle = .footnote
     var weight: Font.Weight = .regular
-    var lineLimit: Int = 1
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
     @State private var shake: CGFloat = 0
+    @State private var frames: [Int: CGRect] = [:]
 
-    private var loops: CGFloat {
-        CGFloat(max(1, text.count / 2))
+    private var glyphs: [ChatScribbleGlyph] {
+        var result: [ChatScribbleGlyph] = []
+        var word = 0
+        var inWord = false
+        var breakBefore = false
+        for character in text {
+            if character.isNewline {
+                if inWord {
+                    word += 1
+                    inWord = false
+                }
+                breakBefore = true
+            } else if character.isWhitespace {
+                if inWord {
+                    word += 1
+                    inWord = false
+                }
+            } else {
+                result.append(ChatScribbleGlyph(character: character,
+                                                info: ChatGlyphInfo(word: word, breakBefore: breakBefore && !inWord)))
+                breakBefore = false
+                inWord = true
+            }
+        }
+        return result
     }
 
     var body: some View {
-        Text(text)
-            .font(.system(style, design: .monospaced, weight: weight))
-            .foregroundStyle(checked ? Color.chatPaperMuted : Color.chatPaperInk)
-            .lineLimit(lineLimit)
-            .offset(x: shake)
-            .overlay {
-                ChatScribbleLine(loops: loops)
-                    .trim(from: 0, to: progress)
-                    .stroke(Color.chatPaperInk.opacity(0.85),
-                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                    .padding(.horizontal, -2)
-                    .accessibilityHidden(true)
-            }
-            .overlay(alignment: .trailing) {
-                GeometryReader { geo in
-                    if progress > 0 && progress < 1 {
-                        ChatPencilMark()
-                            .position(x: geo.size.width * progress, y: geo.size.height * 0.35)
-                    }
+        let glyphs = self.glyphs
+        ZStack(alignment: .topLeading) {
+            ChatWordFlowLayout {
+                ForEach(Array(glyphs.enumerated()), id: \.offset) { index, glyph in
+                    Text(String(glyph.character))
+                        .font(.system(style, design: .monospaced, weight: weight))
+                        .foregroundStyle(checked ? Color.chatPaperMuted : Color.chatPaperInk)
+                        .fixedSize()
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(key: ChatGlyphFramesKey.self,
+                                                       value: [index: geo.frame(in: .named("chatScribbleSpace"))])
+                            }
+                        )
+                        .accessibilityHidden(true)
+                        .layoutValue(key: ChatGlyphInfoKey.self, value: glyph.info)
                 }
-                .allowsHitTesting(false)
             }
-            .onAppear {
-                progress = checked ? 1 : 0
+            .onPreferenceChange(ChatGlyphFramesKey.self) { frames = $0 }
+
+            Canvas { context, _ in
+                let style = StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                for path in scribblePaths() {
+                    context.stroke(path, with: .color(Color.chatPaperInk.opacity(0.85)), style: style)
+                }
             }
-            .onChange(of: checked) { _, value in
-                if reduceMotion {
+            .allowsHitTesting(false)
+
+            if progress > 0 && progress < 1, let tip = pencilTip() {
+                ChatPencilMark()
+                    .position(x: tip.x + 4, y: tip.y - 4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .coordinateSpace(name: "chatScribbleSpace")
+        .offset(x: shake)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
+        .onAppear {
+            progress = checked ? 1 : 0
+        }
+        .onChange(of: checked) { _, value in
+            if reduceMotion {
+                progress = value ? 1 : 0
+            } else {
+                withAnimation(.easeOut(duration: value ? 0.3 : 0.08)) {
                     progress = value ? 1 : 0
+                }
+                if value { shakeWord() }
+            }
+        }
+    }
+
+    private func rowList() -> [ChatScribbleRow] {
+        let sorted = frames.values.sorted { first, second in
+            if first.minY != second.minY { return first.minY < second.minY }
+            return first.minX < second.minX
+        }
+        var rows: [ChatScribbleRow] = []
+        for frame in sorted {
+            if var last = rows.last, abs(last.minY - frame.minY) < 1.5 {
+                last.minX = min(last.minX, frame.minX)
+                last.maxX = max(last.maxX, frame.maxX)
+                last.minY = min(last.minY, frame.minY)
+                last.maxY = max(last.maxY, frame.maxY)
+                last.count += 1
+                rows[rows.count - 1] = last
+            } else {
+                rows.append(ChatScribbleRow(minX: frame.minX, maxX: frame.maxX,
+                                            minY: frame.minY, maxY: frame.maxY, count: 1))
+            }
+        }
+        return rows
+    }
+
+    private func scribblePaths() -> [Path] {
+        let rows = rowList()
+        guard !rows.isEmpty else { return [] }
+        var paths: [Path] = []
+        let count = rows.count
+        for (index, row) in rows.enumerated() {
+            let start = CGFloat(index) / CGFloat(count)
+            let end = CGFloat(index + 1) / CGFloat(count)
+            if progress <= start { break }
+            let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
+            guard lineProgress > 0 else { continue }
+            let width = max(1, row.maxX - row.minX)
+            let height = max(1, row.maxY - row.minY)
+            let midY = (row.minY + row.maxY) / 2
+            let loops = max(1, row.count / 2)
+            let amplitude = min(max(height * 0.22, 2), 6)
+            let steps = 48
+            var path = Path()
+            for step in 0...steps {
+                let t = CGFloat(step) / CGFloat(steps) * lineProgress
+                let x = row.minX + width * t
+                let y = midY + CGFloat(sin(Double(t) * Double.pi * 2 * Double(loops))) * amplitude
+                if step == 0 {
+                    path.move(to: CGPoint(x: x, y: y))
                 } else {
-                    withAnimation(.easeOut(duration: value ? 0.3 : 0.08)) {
-                        progress = value ? 1 : 0
-                    }
-                    if value { shakeWord() }
+                    path.addLine(to: CGPoint(x: x, y: y))
                 }
             }
+            paths.append(path)
+        }
+        return paths
+    }
+
+    private func pencilTip() -> CGPoint? {
+        let rows = rowList()
+        guard !rows.isEmpty else { return nil }
+        let count = rows.count
+        for (index, row) in rows.enumerated() {
+            let start = CGFloat(index) / CGFloat(count)
+            let end = CGFloat(index + 1) / CGFloat(count)
+            if progress < end || index == count - 1 {
+                let lineProgress = max(0, min(1, (progress - start) / max(0.0001, end - start)))
+                let width = max(1, row.maxX - row.minX)
+                return CGPoint(x: row.minX + width * lineProgress, y: (row.minY + row.maxY) / 2)
+            }
+        }
+        return nil
     }
 
     private func shakeWord() {
@@ -260,6 +470,7 @@ struct ChatPrintedRow: View {
             Text("[ ] ")
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(Color.chatPaperInk)
+                .fixedSize(horizontal: true, vertical: true)
                 .accessibilityHidden(true)
             Text(shown.isEmpty ? " " : shown)
                 .font(.system(.callout, design: .monospaced))
@@ -534,24 +745,52 @@ struct ChatOpenPaperView: View {
         dynamicTypeSize >= .xxLarge
     }
 
+    private var stackedHeader: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.title(20))
+            .foregroundStyle(Color.chatPaperInk)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var foldButton: some View {
+        Button(action: onFold) {
+            Text("fold up")
+                .underline()
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(Color.chatPaperInk)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: true)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("fold up")
+    }
+
     var body: some View {
         ChatPaperSurface(torn: false, corner: 20, curl: 30) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.title(20))
-                        .foregroundStyle(Color.chatPaperInk)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                    Button(action: onFold) {
-                        Text("fold up")
-                            .underline()
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(Color.chatPaperInk)
-                            .frame(minHeight: 44)
+                Group {
+                    if stackedHeader {
+                        VStack(alignment: .leading, spacing: 0) {
+                            titleText
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                foldButton
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            titleText
+                            foldButton
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.bottom, 4)
                 .overlay(alignment: .bottom) { ChatPerforatedDivider() }
@@ -566,9 +805,9 @@ struct ChatOpenPaperView: View {
                                     Text(item.checked ? "[x] " : "[ ] ")
                                         .font(.system(.callout, design: .monospaced))
                                         .foregroundStyle(Color.chatPaperInk)
+                                        .fixedSize(horizontal: true, vertical: true)
                                         .accessibilityHidden(true)
-                                    ChatScribbledWord(text: item.name, checked: item.checked,
-                                                      style: .callout, lineLimit: 2)
+                                    ChatScribbledWord(text: item.name, checked: item.checked, style: .callout)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     if let getter = item.getterSymbol {
                                         ChatElementTile(symbol: getter, side: 28, edge: .chatPaperMuted,

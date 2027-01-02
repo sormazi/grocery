@@ -60,6 +60,13 @@ struct ChatHeaderView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bump: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = 21
+    @ScaledMetric(relativeTo: .footnote) private var subtitleLine: CGFloat = 16
+
+    /// 60 is the least height. The header grows with the text and keeps one height with or without typing.
+    private var headerMinHeight: CGFloat {
+        max(60, 2 * titleLine + 2 + subtitleLine)
+    }
 
     private var typingMembers: [ChatHeaderMember] {
         members.filter(\.typing)
@@ -112,14 +119,15 @@ struct ChatHeaderView: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             Button(action: onTapTitle) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(listName)
                         .font(.title(18))
                         .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     if typingMembers.isEmpty {
                         Text(subtitle)
@@ -129,16 +137,16 @@ struct ChatHeaderView: View {
                     } else {
                         ViewThatFits(in: .horizontal) {
                             Text(fullTypingLine)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             Text(compactTypingLine)
                                 .lineLimit(1)
                         }
                         .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(Color.chatMuted)
+                        .foregroundStyle(Color.chatBright)
                         .contentTransition(.opacity)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: headerMinHeight, alignment: .topLeading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -168,7 +176,7 @@ struct ChatHeaderView: View {
             .frame(height: 60, alignment: .topTrailing)
         }
         .padding(.horizontal, 16)
-        .frame(height: 60)
+        .frame(minHeight: headerMinHeight)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: typingMembers.map(\.id))
         .onChange(of: pulse) { _, _ in
             guard !reduceMotion else { return }
@@ -322,8 +330,8 @@ struct ChatUndoBar: View {
             Text(message)
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(Color.white)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .lineLimit(3)
                 .accessibilityAddTraits(.updatesFrequently)
             Button(action: onUndo) {
                 HStack(spacing: 6) {
@@ -331,11 +339,16 @@ struct ChatUndoBar: View {
                     Text("undo")
                         .font(.system(.callout, design: .monospaced))
                         .foregroundStyle(Color.notice)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: true)
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 48)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: true)
+            .layoutPriority(1)
             .accessibilityLabel("undo")
         }
         .padding(.leading, 16)

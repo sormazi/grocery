@@ -75,9 +75,12 @@ for appearance in light dark; do
     shoot empty-list "$appearance" "$size" none
     shoot list-claims "$appearance" "$size" server
     shoot join "$appearance" "$size" server
-    for slice in 1 2 3 4 5; do
-      shoot "chat-pieces-$slice" "$appearance" "$size" none chat-pieces "$slice"
-    done
+  done
+done
+# The chat pieces page is always dark, so it is taken once, not again for light.
+for size in normal largest; do
+  for slice in 1 2 3 4 5 6 7 8; do
+    shoot "chat-pieces-$slice" dark "$size" none chat-pieces "$slice"
   done
 done
 ls -la "$OUT"

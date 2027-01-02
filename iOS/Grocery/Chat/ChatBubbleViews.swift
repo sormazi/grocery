@@ -76,28 +76,37 @@ struct ChatBubbleMeta: View {
 
     var body: some View {
         if mine, state == .failed {
-            HStack(spacing: 4) {
+            ChatFlowLayout(spacing: 4, rowSpacing: 0) {
                 Text("not sent")
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(Color.notice)
+                    .fixedSize(horizontal: true, vertical: true)
                 if let onRetry {
                     Button(action: onRetry) {
                         Text("retry")
                             .underline()
                             .font(.system(.caption2, design: .monospaced))
                             .foregroundStyle(Color.notice)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Retry sending")
+                    .accessibilityHint("sends the message again")
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("not sent")
         } else {
-            HStack(spacing: 4) {
+            HStack(alignment: .center, spacing: 4) {
                 if !words.isEmpty {
                     Text(words)
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(Color.chatMuted)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if mine, let state {
                     switch state {
@@ -134,6 +143,8 @@ struct ChatMarkedText: View {
     var listedWords: [String] = []
     var deleted = false
 
+    @ScaledMetric(relativeTo: .callout) private var paperIconSize: CGFloat = 14
+
     var body: some View {
         if deleted {
             Text(text)
@@ -157,7 +168,7 @@ struct ChatMarkedText: View {
         if matches.isEmpty { return Text(text) }
         var result = Text("")
         var cursor = 0
-        let paper = Image(systemName: "doc")
+        let paper = ChatInlinePaperIcon.image(size: paperIconSize)
         for match in matches {
             if match.range.location > cursor {
                 result = result + Text(source.substring(with: NSRange(location: cursor,
@@ -166,7 +177,9 @@ struct ChatMarkedText: View {
             let word = source.substring(with: match.range)
             if listed.contains(chatWordKey(word)) {
                 result = result + Text(word).foregroundColor(.notice).underline()
-                result = result + Text(" ") + Text(paper)
+                if let paper {
+                    result = result + Text(" ") + Text(paper)
+                }
             } else {
                 result = result + Text(word)
             }
@@ -325,6 +338,8 @@ struct ChatBubbleView: View {
     var onPutOnList: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .largeTitle) private var emojiSize: CGFloat = 42
+    @ScaledMetric(relativeTo: .footnote) private var reactionPillHeight: CGFloat = 26
+    @State private var reactionRowHeight: CGFloat = 0
 
     private var shape: UnevenRoundedRectangle {
         let point: CGFloat = isLastInRun ? 4 : 18
@@ -344,10 +359,36 @@ struct ChatBubbleView: View {
                 bubbleBody
             }
         }
+        .onPreferenceChange(ChatReactionHeightKey.self) { reactionRowHeight = $0 }
+    }
+
+    /// Height of the visible pill with its 2-point cut-out ring, at the current text size.
+    private var visibleReactionHeight: CGFloat {
+        max(26, reactionPillHeight) + 4
+    }
+
+    private var reactionRows: Int {
+        guard reactionRowHeight > 0 else { return 1 }
+        let row = max(48, visibleReactionHeight)
+        return max(1, Int(((reactionRowHeight + 4) / (row + 4)).rounded()))
+    }
+
+    /// Room under the words so the reactions never cover the time, the ticks, or a listed-word icon.
+    private func contentBottomPadding(base: CGFloat) -> CGFloat {
+        guard !reactions.isEmpty else { return base }
+        let rows = reactionRows
+        let lift = CGFloat(rows) * visibleReactionHeight + CGFloat(rows - 1) * 4 - 20 + 6
+        return max(base, lift)
+    }
+
+    private var reactionHeightReader: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: ChatReactionHeightKey.self, value: geo.size.height)
+        }
     }
 
     private var emojiBody: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             Text(text)
                 .font(.system(size: emojiSize))
                 .accessibilityHidden(true)
@@ -356,13 +397,15 @@ struct ChatBubbleView: View {
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.top, 2)
+        .padding(.bottom, contentBottomPadding(base: 2))
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .onLongPressGesture(minimumDuration: 0.4, perform: onLongPress)
         .overlay(alignment: .bottomLeading) {
             if !reactions.isEmpty {
                 ChatReactionsRow(reactions: reactions) { onReaction($0) }
+                    .background(reactionHeightReader)
                     .offset(x: 10, y: 20)
             }
         }
@@ -382,7 +425,8 @@ struct ChatBubbleView: View {
     private var bubbleBody: some View {
         bubbleContent
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.top, 9)
+            .padding(.bottom, contentBottomPadding(base: 9))
             .frame(minHeight: 44, alignment: .leading)
             .background(mine ? Color.chatBubbleOwn : Color.chatBubbleOther, in: shape)
             .contentShape(shape)
@@ -391,6 +435,7 @@ struct ChatBubbleView: View {
             .overlay(alignment: .bottomLeading) {
                 if !reactions.isEmpty {
                     ChatReactionsRow(reactions: reactions) { onReaction($0) }
+                        .background(reactionHeightReader)
                         .offset(x: 10, y: 20)
                 }
             }
@@ -414,24 +459,13 @@ struct ChatBubbleView: View {
                 ChatQuoteView(author: quotedAuthor, text: quotedText, missing: quotedMissing, onTap: onQuoteTap)
                     .padding(.bottom, 6)
             }
+            ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
             if showMeta {
-                let short = text.count <= 18 && !text.contains("\n")
-                if short {
-                    HStack(alignment: .bottom, spacing: 10) {
-                        ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        ChatBubbleMeta(edited: edited, time: time, state: mine ? state : nil, mine: mine, onRetry: onRetry)
-                    }
-                } else {
-                    ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
-                    Spacer().frame(height: 2)
-                    HStack {
-                        Spacer(minLength: 0)
-                        ChatBubbleMeta(edited: edited, time: time, state: mine ? state : nil, mine: mine, onRetry: onRetry)
-                    }
+                Spacer().frame(height: 2)
+                HStack(alignment: .top) {
+                    Spacer(minLength: 0)
+                    ChatBubbleMeta(edited: edited, time: time, state: mine ? state : nil, mine: mine, onRetry: onRetry)
                 }
-            } else {
-                ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
             }
         }
         .frame(maxWidth: 276, alignment: .leading)
@@ -688,6 +722,8 @@ struct ChatHoldMenuContent: View {
                 Text(label)
                     .font(.system(.subheadline, design: .monospaced))
                     .foregroundStyle(color)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -697,6 +733,15 @@ struct ChatHoldMenuContent: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// Height of the reactions row, so the bubble can keep its words clear of the pills above the bottom edge.
+private struct ChatReactionHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
