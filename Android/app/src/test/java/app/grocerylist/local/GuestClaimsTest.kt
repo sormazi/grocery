@@ -389,6 +389,81 @@ class GuestClaimsTest {
         }
     }
 
+    @Test fun namelessBackOutAfterOtherAsksUnheldItemFreesNothing() {
+        val me = "10000000-0000-4000-8000-000000000001"
+        val maya = "10000000-0000-4000-8000-000000000002"
+
+        fun assertFreesNothing(dbName: String, initial: JSONArray, text: String) {
+            freshDb(dbName).use { memory ->
+                val db = memory.writableDatabase
+                db.receive(initial)
+                val items = db.listItems()
+                val chat = db.chatList(me)
+                val line = Item(normalized(text), false, "reply-1")
+                val rows = chat.claimRowsFor(line, text, me, items, emptyList())
+                assertTrue("$dbName ($text) should free nothing, got $rows", rows.isEmpty())
+                val op = saying(line.id, text, null, rows)!!
+                db.receive(JSONArray().put(JSONObject().put("seq", initial.length() + 1L).put("actor", me).put("payload", op)))
+                val afterHolders = db.chatList(me).holders(db.listItems(), me)
+                assertEquals("$dbName ($text) should keep wine", me, afterHolders["w1"]?.member)
+            }
+        }
+
+        val withTap = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"claim","source":"manual"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", maya).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"m1","name":"can you get the milk?","done":false,"action":"add","source":"typed","say":true,"text":"can you get the milk?"}]}
+            """.trimIndent())))
+
+        assertFreesNothing("r1-tap-sorry.db", withTap, "sorry i can't")
+        assertFreesNothing("r1-tap-it.db", withTap, "i can't get it")
+
+        val withWords = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["p1"]}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"l1","name":"i'll get the wine","done":false,"action":"add","source":"typed","say":true,"text":"i'll get the wine"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 3).put("actor", maya).put("payload", JSONObject("""
+                {"kind":"list","id":"c3","time":3,"rows":[{"id":"m1","name":"can you get the milk?","done":false,"action":"add","source":"typed","say":true,"text":"can you get the milk?"}]}
+            """.trimIndent())))
+
+        assertFreesNothing("r1-words-sorry.db", withWords, "sorry i can't")
+        assertFreesNothing("r1-words-it.db", withWords, "i can't get it")
+    }
+
+    @Test fun backingOutAfterOlderAppWordClaimUnclaimsPaperItem() {
+        val me = "10000000-0000-4000-8000-000000000001"
+        val initial = JSONArray()
+            .put(JSONObject().put("seq", 1).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c1","time":1,"rows":[{"id":"l1","name":"i'll get the wine","done":false,"action":"add","source":"typed","say":true,"text":"i'll get the wine"}]}
+            """.trimIndent())))
+            .put(JSONObject().put("seq", 2).put("actor", me).put("payload", JSONObject("""
+                {"kind":"list","id":"c2","time":2,"rows":[{"id":"w1","name":"wine","done":false,"action":"add","source":"chat","from":["l1"]}]}
+            """.trimIndent())))
+
+        freshDb("r2-paper-unclaim.db").use { memory ->
+            val db = memory.writableDatabase
+            db.receive(initial)
+            val items = db.listItems()
+            val chat = db.chatList(me)
+            val text = "i can't get it"
+            val line = Item(normalized(text), false, "d1")
+            val rows = chat.claimRowsFor(line, text, me, items, emptyList())
+            assertEquals(listOf("unclaim" to "w1"), rows.map { it.action to it.item.id })
+            val op = saying(line.id, text, null, rows)!!
+            db.receive(JSONArray().put(JSONObject().put("seq", 3L).put("actor", me).put("payload", op)))
+            val afterHolders = db.chatList(me).holders(db.listItems(), me)
+            assertNull("wine on the paper should be freed", afterHolders["w1"])
+        }
+    }
+
     private object QuietSocket : WebSocket {
         override fun cancel() {}
         override fun close(code: Int, reason: String?) = true

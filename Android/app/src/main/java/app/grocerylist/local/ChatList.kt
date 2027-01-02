@@ -265,9 +265,10 @@ internal class ChatList(
             if (claimedIds.add(target.id)) out += Change(target, "claim", "chat")
         }
 
-        // For backing out, read drops against held items in a separate pass (never affecting claimReading).
+        // For backing out, read drops against held items (paper items only once a list exists),
+        // without affecting claimReading.
         val currentHolders = holders(items, me)
-        val myHeldItems = items.filter { !it.done && currentHolders[it.id]?.member == me }
+        val myHeldItems = items.filter { !it.done && (!exists || it.id in made) && currentHolders[it.id]?.member == me }
         val drops = if (myHeldItems.isNotEmpty()) {
             // Order held items by when they were last claimed so "actually i can't" frees the latest one.
             val orderedHeld = myHeldItems.sortedBy { item ->
@@ -280,8 +281,35 @@ internal class ChatList(
                 maxOf(lastTapOrder, lastSayOrder)
             }
             val syntheticHeld = orderedHeld.map { Said(it.id, me, "i'll get ${it.name}") }
-            readChat(syntheticHeld + clauses.map { Said(line.id, me, it) }).dropped
+            // Include the real chat lines after syntheticHeld so "i can't get it" after Maya asks for
+            // milk resolves to milk (which you don't hold -> frees nothing), while "i can't make it"
+            // still has an empty key and frees everything you hold.
+            val realDrops = claimReading.dropped.filter { it.line == line.id && it.by == me }
+            val dropRead = readChat(syntheticHeld + chatLines + clauses.map { Said(line.id, me, it) }).dropped
                 .filter { it.line == line.id && it.by == me }
+            if (realDrops.any { it.key.isNotEmpty() } && realDrops.none { d ->
+                    myHeldItems.any { item ->
+                        val names = setOf(this@ChatList.keys[item.id] ?: productKey(item.name), productKey(item.name))
+                        d.key in names || item.id in d.about || d.about.any { it in reach(item.id) }
+                    }
+                }
+            ) emptyList()
+            else {
+                // If the last thing someone else asked for is something you don't hold,
+                // a nameless back-out (except "i can't make it", key empty) frees nothing.
+                val lastFromOther = chatLines.lastOrNull { it.by != null && it.by != me }
+                val lastOtherKey = lastFromOther?.let { other ->
+                    readChat(listOf(other)).picks.lastOrNull()?.let { productKey(it.name) }
+                }
+                val otherIsUnheld = lastOtherKey != null && myHeldItems.none { item ->
+                    productKey(item.name) == lastOtherKey || (this@ChatList.keys[item.id] ?: productKey(item.name)) == lastOtherKey
+                }
+                dropRead.filter { d ->
+                    if (d.key.isEmpty()) true // "i can't make it" always frees everything
+                    else if (!otherIsUnheld) true
+                    else clauses.any { c -> d.key in normalized(c) }
+                }
+            }
         } else emptyList()
 
         if (drops.isNotEmpty()) {
