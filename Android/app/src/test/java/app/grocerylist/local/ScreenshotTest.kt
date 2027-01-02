@@ -49,7 +49,8 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
-    private val dated = listOf("items", "paper", "plan-questions", "draft")
+    private val restock = listOf("restock-folded", "restock-open", "restock-undo", "restock-sideways", "restock-sideways-undo")
+    private val dated = listOf("items", "paper", "plan-questions", "draft") + restock
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -169,6 +170,27 @@ class ScreenshotTest {
         until { app.talk.messages.any { it.id == "chat-4" } }
     }
 
+    /** People talking, with coffee and olive oil bought every 12 days and last 13 days ago. */
+    private fun seedRestock() {
+        seedSharedList()
+        context.deleteDatabase(shared)
+        enablePlans()
+        val now = System.currentTimeMillis()
+        val due = listOf("coffee", "olive oil")
+        val bought = listOperation(emptyList())
+            .put("stock", JSONArray(due.mapIndexed { i, name -> Stock("s$i", name, "kitchen", "have").json() }))
+            .put("sales", JSONArray(due.indices.flatMap { i -> listOf(61, 49, 37, 25, 13).map { days ->
+                JSONObject().put("row", "r$i-$days").put("stock", "s$i").put("trip", "t$i-$days").put("time", now - days * 86_400_000L)
+            } }))
+        Memory(context, shared).use { database ->
+            database.writableDatabase.receive(JSONArray().put(row(1, "u1", bought))
+                .put(row(2, "u2", saying("chat-1", "movie at 8?")!!))
+                .put(row(3, "u1", saying("chat-2", "sounds good")!!))
+                .put(row(4, "u2", saying("chat-3", "lol")!!))
+                .put(row(5, "u1", saying("chat-4", "on my way")!!)))
+        }
+    }
+
     private fun finishConversation() {
         app.runOnUiThread { app.plans.closeDraft() }
         conversations = BuildConfig.CONVERSATION
@@ -200,6 +222,18 @@ class ScreenshotTest {
                     launchConversation()
                     screen.onNode(hasContentDescription("shopping list,", substring = true)).performClick()
                     screen.onNodeWithText("fold up").assertIsDisplayed()
+                }
+                in restock -> {
+                    seedRestock()
+                    if ("sideways" in ground) RuntimeEnvironment.setQualifiers("w640dp-h320dp-land-xhdpi")
+                    launch()
+                    until { !app.inventoryBusy && app.suggestions.size == 2 && app.talk.messages.isNotEmpty() }
+                    if (ground != "restock-folded") screen.onNodeWithContentDescription("open restock card", substring = true).performClick()
+                    settle()
+                    if ("undo" in ground) {
+                        screen.onNodeWithText("add to list").performClick()
+                        until { !app.inventoryBusy && app.items.any { it.name == "coffee" } }
+                    }
                 }
                 "lists" -> {
                     seedSharedList()
@@ -295,6 +329,16 @@ class ScreenshotTest {
     @Test fun listLarge() = shot("list", "1.5x", 1.5f)
     @Test fun itemsNormal() = shot("items", "normal", 1f)
     @Test fun itemsLarge() = shot("items", "1.5x", 1.5f)
+    @Test fun restockFoldedNormal() = shot("restock-folded", "normal", 1f)
+    @Test fun restockFoldedLarge() = shot("restock-folded", "1.5x", 1.5f)
+    @Test fun restockOpenNormal() = shot("restock-open", "normal", 1f)
+    @Test fun restockOpenLarge() = shot("restock-open", "1.5x", 1.5f)
+    @Test fun restockUndoNormal() = shot("restock-undo", "normal", 1f)
+    @Test fun restockUndoLarge() = shot("restock-undo", "1.5x", 1.5f)
+    @Test fun restockSidewaysNormal() = shot("restock-sideways", "normal", 1f)
+    @Test fun restockSidewaysLarge() = shot("restock-sideways", "1.5x", 1.5f)
+    @Test fun restockSidewaysUndoNormal() = shot("restock-sideways-undo", "normal", 1f)
+    @Test fun restockSidewaysUndoLarge() = shot("restock-sideways-undo", "1.5x", 1.5f)
     @Test fun paperNormal() = shot("paper", "normal", 1f)
     @Test fun paperLarge() = shot("paper", "1.5x", 1.5f)
     @Test fun listsNormal() = shot("lists", "normal", 1f)

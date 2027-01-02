@@ -185,6 +185,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
         app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id])) }
     }
     var paperOpen by rememberSaveable { mutableStateOf(false) }
+    var restocking by remember { mutableStateOf(false) }
     val unfolded = conversing && paperOpen && paper.isNotEmpty()
     // The items load after the phone was turned, and the paper stays open then.
     val hadPaper = remember { booleanArrayOf(false) }
@@ -464,7 +465,9 @@ internal fun GroceryScreen(app: GroceryActivity) {
                     Modifier.pageFrame()
                         .then(if (tour || unfolded) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
-                    ListHeader(app, localOpen, { if (next == null) showLists = true },
+                    // On a short screen the open card needs the room: the message box and its buttons come first.
+                    val lean = restocking && LocalConfiguration.current.run { screenHeightDp < 420 * fontScale }
+                    if (!lean) ListHeader(app, localOpen, { if (next == null) showLists = true },
                         Modifier.padding(top = 12.dp, bottom = 12.dp).teaches(Lesson.Lists), next != null, if (rows) 0 else null)
                     Appearing(household.invite.takeIf { !tour && household.configured && it.isNotBlank() }, Modifier.arrive(part(1))) {
                         TextButton(onClick = { reviewing = true }, Modifier.padding(bottom = 12.dp)) {
@@ -478,7 +481,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             friendlyMessage(household.message)
                         else -> ""
                     }
-                    Appearing(householdStatus.takeIf { !tour && it.isNotBlank() }, Modifier.arrive(part(1))) {
+                    Appearing(householdStatus.takeIf { !tour && !lean && it.isNotBlank() }, Modifier.arrive(part(1))) {
                         Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                     val said = when {
@@ -664,8 +667,10 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         ChatOffer(picks.map(ChatPick::name), app.chat.exists || conversing, !app.inventoryBusy, { if (app.chat.exists || conversing) app.makeList(picks) else previewing = true },
                             Modifier.padding(top = 12.dp), onLook = { previewing = true }.takeIf { app.chat.exists || conversing })
                     }
-                    Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }) { Box(Modifier.padding(top = 12.dp)) { RestockCard(app, it) } }
-                    Appearing((if (app.listening) AUDIO_NOTE else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
+                    Appearing(low.takeIf { offerRestock && app.chatPicks.isEmpty() && it.isNotEmpty() }, Modifier.weight(1f, fill = false)) { RestockCard(app, it) { open -> restocking = open } }
+                    // The undo bar of a conversation says what happened, next to its undo.
+                    val saidInBar = conversing && app.status.isNotEmpty() && app.undoLabel != null && app.talk.deleted == null && next == null && draft.isEmpty()
+                    Appearing((if (app.listening) AUDIO_NOTE else if (saidInBar) "" else app.status.ifEmpty { if (draft.isEmpty()) app.moved else "" }).takeIf { it.isNotEmpty() }) {
                         Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                     // In a conversation, one shared undo bar sits 12 dp above the box for every undo (never two at once).

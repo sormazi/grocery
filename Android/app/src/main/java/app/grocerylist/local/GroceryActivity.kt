@@ -45,6 +45,10 @@ private const val NOTIFICATIONS_HINT = "allow notifications in android settings.
 private const val PRECISE_HINT = "allow precise location in android settings."
 private const val PRECISE_SETTINGS_HINT = "turn on precise location in android settings."
 
+/** The restock visit belongs to a list change, not to turning the phone. */
+internal fun restoredVisitStart(state: android.os.Bundle, arriving: Boolean): Long? =
+    state.getLong("started").takeIf { it > 0 && !arriving }
+
 class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
@@ -256,6 +260,7 @@ class GroceryActivity : ComponentActivity() {
         ListHandoff.arriving = false
         opening = if (arriving && pictured) Opening.List else if (arriving || savedInstanceState == null) Opening.App else Opening.Nothing
         if (savedInstanceState == null) launchCalmly()
+        savedInstanceState?.let { restoredVisitStart(it, arriving) }?.let { started = it }
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
@@ -351,7 +356,7 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
-        if (isChangingConfigurations) talk.save(outState)
+        if (isChangingConfigurations) { talk.save(outState); outState.putLong("started", started) }
         super.onSaveInstanceState(outState)
     }
 
@@ -757,7 +762,8 @@ class GroceryActivity : ComponentActivity() {
     }
 
     private val impressions = mutableSetOf<String>()
-    private val started = System.currentTimeMillis()
+    /** When this visit began. Turning the phone continues it. */
+    private var started = System.currentTimeMillis()
     internal fun feedback(rows: List<Nudge>, action: String) {
         val names = rows.filter { it in suggestions }.map { it.name }.distinct()
             .filter { action != "shown" || impressions.add(it) }
