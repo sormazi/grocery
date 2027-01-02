@@ -4,7 +4,9 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
     </style>
-    <style name="Grocery" parent="Grocery.Base" />
+    <style name="Grocery" parent="Grocery.Base">
+        <item name="android:windowBackground">@drawable/splash_legacy</item>
+    </style>
     <style name="Panel">
         <item name="android:windowEnterAnimation">@anim/panel_in</item>
         <item name="android:windowExitAnimation">@anim/panel_out</item>

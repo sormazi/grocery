@@ -2,5 +2,7 @@
     <style name="Grocery" parent="Grocery.Base">
         <!-- Otherwise the launch screen is grey and wipes away over the black list. -->
         <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_bell</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_wordmark</item>
     </style>
 </resources>
