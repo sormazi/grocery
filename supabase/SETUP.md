@@ -13,14 +13,13 @@ Apply 202612240002_lists.sql after 1.15. The legacy RPC stays on the first membe
 
 For public email login configure a verified sender under Supabase Auth SMTP, set both confirmation and magic-link templates to include `{{ .Token }}`, then test a non-team inbox. Keep SMTP credentials on Supabase. Sign-in links remain a fallback.
 
-The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with a working code can join the list with it.
+The pilot started on https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with a working code can join the list with it.
 
-The next address is https://getwingding.com/join/UUID, with `/privacy` and `/delete-account` beside it, and the next app id is `com.getwingding.app`. The Worker, `relay/` and `stores/` accept both ids, and the older addresses keep working. To switch, in this order, each with Avi's yes:
+Invites start with https://getwingding.com/join/UUID, with `/privacy` and `/delete-account` beside it, and the app id is `com.getwingding.app`. The workers.dev address and the first id, `app.grocerylist.local`, keep working in the Worker, `relay/` and `stores/`. Three settings belong together:
 
-1. Deploy `relay/`, `stores/` and `invites/`, so that both ids are accepted.
-2. `routes` in invites/wrangler.jsonc connects getwingding.com. Keep `workers_dev` on for older links, and deploy. Turn on Always Use HTTPS for the domain in Cloudflare. Apps with the old id don't know this address, so a new link stays in the browser on those phones. Undo: remove the route.
-3. Add the app `com.getwingding.app` in Firebase and use its google-services.json.
-4. Once people have the app with the new id, set the Worker variable `APP_ID` to `com.getwingding.app`. The button on the invite page then opens that app. If `STORE_URL` is set, change its id in the same deploy, or people without the app get the old one. Undo: unset `APP_ID` and put the old `STORE_URL` back.
+- `routes` in invites/wrangler.jsonc connects getwingding.com. Keep `workers_dev` on for older links. Always Use HTTPS is on for the domain in Cloudflare. Bot Fight Mode stays off, because it adds a script to the invite page.
+- `APP_ID` in invites/wrangler.jsonc is the app the button on the invite page opens. Keep it there: a deploy removes variables that are set only in the dashboard.
+- `STORE_URL`, once it is set, names the same id. Change both in one deploy.
 
 The invite page can show the live list. Until it is set up it only shows the code.
 

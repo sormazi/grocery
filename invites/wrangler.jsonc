@@ -2,7 +2,7 @@
   "name": "grocery-invite",
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
-  "vars": { "GUEST_NAMES": "off" },
+  "vars": { "GUEST_NAMES": "off", "APP_ID": "com.getwingding.app" },
   "routes": [{ "pattern": "getwingding.com", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
