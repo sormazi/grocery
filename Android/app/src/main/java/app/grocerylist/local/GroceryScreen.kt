@@ -67,17 +67,18 @@ import androidx.compose.ui.unit.sp
 
 internal val charcoal = Color.Black
 internal val ink = Color.White
-internal val mono = FontFamily.Monospace
+// Legacy name used by adjacent ordinary controls. No bundled font or monospace default remains.
+internal val mono = FontFamily.SansSerif
 internal val titleFont = FontFamily(Font(R.font.courier_prime_bold))
 /** The version line in settings. Screenshot tests omit it so a new version does not change the picture. */
 internal var versionLine: String? = "version ${BuildConfig.VERSION_NAME}"
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
-private val typography = Typography(
-    headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
-    bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
-    bodyMedium = TextStyle(fontFamily = mono, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = mono, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = mono, fontSize = 14.sp)
+internal val typography = Typography(
+    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 28.sp),
+    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp)
 )
 
 private const val PURCHASED = "purchased"
@@ -579,7 +580,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     ).semantics {
                                         contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
                                     }.padding(end = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(if (item.done) "[x]" else "[ ]", maxLines = 1)
+                                        SquareCheck(item.done, Modifier.clearAndSetSemantics {})
                                     }
                                     Row(
                                         Modifier.weight(1f).heightIn(min = 48.dp).clickable {
@@ -720,7 +721,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
+                        Text(">", Modifier.padding(start = 12.dp), fontFamily = FontFamily.SansSerif)
                         TextField(
                             value = draft, onValueChange = { draft = it },
                             modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
@@ -925,6 +926,19 @@ private fun roomKey(room: String) = "room:$room"
 @Composable
 internal fun RoomHeading(title: String, modifier: Modifier = Modifier, color: Color = ink) =
     Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
+
+/** The glyph is not text for TalkBack; the parent row owns the named check action. */
+@Composable
+internal fun SquareCheck(done: Boolean, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    Text(
+        if (done) "☑" else "☐",
+        modifier.clearAndSetSemantics {},
+        color = color,
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 20.sp,
+        maxLines = 1
+    )
+}
 
 /** Opens and closes what is below it. */
 @Composable

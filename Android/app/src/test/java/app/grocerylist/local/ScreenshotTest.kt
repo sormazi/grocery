@@ -142,6 +142,35 @@ class ScreenshotTest {
         configured.setBoolean(api, true)
     }
 
+    private fun enablePlans() {
+        conversations = true
+        Flags.resetForTests()
+        Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
+    }
+
+    private fun launchConversation() {
+        seedSharedList()
+        enablePlans()
+        Memory(context, shared).use { database ->
+            database.writableDatabase.receive(JSONArray()
+                .put(row(6, "u2", saying("chat-1", "friday dinner at 7? get rosetta apples")!!))
+                .put(row(7, "u1", saying("chat-2", "2012 dinner: bread")!!)))
+        }
+        launch()
+        until { !app.inventoryBusy && app.chat.isConversation(app.items) }
+        app.runOnUiThread {
+            app.household.members = listOf("u1" to "maya", "u2" to "sam", "u3" to "lee", "u4" to "jo")
+        }
+        until { app.talk.messages.any { it.id == "chat-2" } }
+        screen.onNodeWithText("friday dinner at 7? get rosetta apples").assertIsDisplayed()
+    }
+
+    private fun finishConversation() {
+        app.runOnUiThread { app.plans.closeDraft() }
+        conversations = BuildConfig.CONVERSATION
+        Flags.resetForTests()
+    }
+
     /** Draws one screen at one text size in one theme and captures it. */
     @OptIn(ExperimentalRoborazziApi::class)
     private fun shot(ground: String, text: String, scale: Float) {
@@ -157,6 +186,30 @@ class ScreenshotTest {
                     until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
                     app.runOnUiThread { app.household.members = listOf("u1" to "maya", "u2" to "sam") }
                     screen.onNodeWithText("milk").assertIsDisplayed()
+                }
+                "items" -> {
+                    launchConversation()
+                }
+                "plan-questions" -> {
+                    launchConversation()
+                    screen.onNodeWithContentDescription("one less").performClick()
+                    screen.onNodeWithText("for").assertIsDisplayed()
+                    // Two of the four members; the real activation and question path stays intact.
+                    screen.onNodeWithContentDescription("one less").performClick()
+                    screen.onNodeWithText("2").assertIsDisplayed()
+                    screen.onNodeWithText("draft the list").assertIsDisplayed()
+                }
+                "draft" -> {
+                    launchConversation()
+                    val at = System.currentTimeMillis() + 172_800_000
+                    MealDrafts.save(context, "l1", MealDraft(
+                        "dinner", 2, at,
+                        listOf(MealThing("rosetta apples", false, false), MealThing("24 oz pasta", true, false)),
+                        writing = false, showing = true
+                    ))
+                    app.runOnUiThread { app.plans.reload() }
+                    until { app.plans.draft?.showing == true && app.plans.shown() }
+                    screen.onNodeWithText("rosetta apples").assertIsDisplayed()
                 }
                 "item-window" -> {
                     seedSharedList()
@@ -195,6 +248,7 @@ class ScreenshotTest {
             }
             settle()
             captureScreenRoboImage("$theme/$ground-320dp-$text.png")
+            if (ground.startsWith("plan-") || ground == "draft") finishConversation()
             controller?.run { pause().stop().destroy() }
             controller = null
             Memory.queue.submit {}.get()
@@ -211,6 +265,12 @@ class ScreenshotTest {
 
     @Test fun listNormal() = shot("list", "normal", 1f)
     @Test fun listLarge() = shot("list", "1.5x", 1.5f)
+    @Test fun itemsNormal() = shot("items", "normal", 1f)
+    @Test fun itemsLarge() = shot("items", "1.5x", 1.5f)
+    @Test fun planQuestionsNormal() = shot("plan-questions", "normal", 1f)
+    @Test fun planQuestionsLarge() = shot("plan-questions", "1.5x", 1.5f)
+    @Test fun draftNormal() = shot("draft", "normal", 1f)
+    @Test fun draftLarge() = shot("draft", "1.5x", 1.5f)
     @Test fun itemWindowNormal() = shot("item-window", "normal", 1f)
     @Test fun itemWindowLarge() = shot("item-window", "1.5x", 1.5f)
     @Test fun shareNormal() = shot("share", "normal", 1f)

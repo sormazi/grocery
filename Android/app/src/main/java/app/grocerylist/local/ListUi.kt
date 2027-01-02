@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -280,7 +281,7 @@ private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pul
         Text(
             symbol,
             color = ink,
-            fontFamily = mono,
+            fontFamily = FontFamily.SansSerif,
             fontSize = with(density) { letterDp.toSp() },
             maxLines = 1
         )
@@ -289,7 +290,7 @@ private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pul
                 count.toString(),
                 Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
                 color = iconBright,
-                fontFamily = mono,
+                fontFamily = FontFamily.SansSerif,
                 fontSize = with(density) { 11.dp.toSp() },
                 maxLines = 1
             )
@@ -610,7 +611,7 @@ private fun ListSettings(
         if (!shared || owns) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("list name", fontFamily = mono) }, singleLine = true,
+                label = { Text("list name", fontFamily = FontFamily.SansSerif) }, singleLine = true,
                 isError = changed && error != null,
                 supportingText = if (changed && error != null) ({ Text(error) }) else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

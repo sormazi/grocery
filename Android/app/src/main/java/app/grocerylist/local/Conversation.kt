@@ -86,6 +86,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -279,7 +280,7 @@ internal fun ConversationUndoBar(
             message,
             Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             color = ink,
-            fontFamily = mono,
+            fontFamily = FontFamily.SansSerif,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 3
         )
@@ -292,7 +293,7 @@ internal fun ConversationUndoBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             UndoIcon(size = 18.dp, color = notice)
-            Text("undo", color = notice, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+            Text("undo", color = notice, fontFamily = FontFamily.SansSerif, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -540,7 +541,7 @@ private fun DayDivider(label: String) {
         Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = iconMuted, fontSize = 12.sp, fontFamily = mono)
+        Text(label, color = iconMuted, fontSize = 12.sp, fontFamily = FontFamily.SansSerif)
     }
 }
 
@@ -554,7 +555,7 @@ private fun UnreadDivider(unread: Int) {
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).semantics { heading() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = notice, fontSize = 12.sp, fontFamily = mono)
+        Text(label, color = notice, fontSize = 12.sp, fontFamily = FontFamily.SansSerif)
     }
 }
 
@@ -927,7 +928,7 @@ private fun BubbleMetaInline(edited: Boolean, timeText: String?, stateText: Stri
     ) {
         val label = listOfNotNull("edited".takeIf { edited }, timeText).joinToString(" ")
         if (label.isNotEmpty()) {
-            Text(label, color = iconMuted, fontSize = 11.sp, fontFamily = mono, maxLines = 1)
+            Text(label, color = iconMuted, fontSize = 11.sp, fontFamily = FontFamily.SansSerif, maxLines = 1)
         }
         if (stateText != null) {
             DeliveryIcon(stateText)
