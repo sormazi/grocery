@@ -258,3 +258,9 @@ test('guest_names is on every list answer only when the flag is on', async () =>
     for (const [i, itemOut] of (body.items ?? []).entries()) assert.deepEqual(itemOut.by, kind.answer.items[i].by)
   }
 })
+
+test('no one on the way may change a page or add a script to it', async () => {
+  const set = {...env, POLICY_OPERATOR:'Someone', POLICY_EMAIL:'someone@example.com', POLICY_DATE:'January 1, 2027'}
+  for (const path of ['/join/'+code, '/grocery/join/'+code, '/privacy', '/delete-account', '/join/nothing'])
+    assert.match((await ask(path, {headers:pixel}, set)).headers.get('Cache-Control'), /no-store.*no-transform/, path)
+})
