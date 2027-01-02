@@ -17,9 +17,9 @@ The pilot started on https://grocery-invite.grocery-pilot-7c61985.workers.dev/gr
 
 Invites start with https://getwingding.com/join/UUID, with `/privacy` and `/delete-account` beside it, and the app id is `com.getwingding.app`. The workers.dev address and the first id, `app.grocerylist.local`, keep working in the Worker, `relay/` and `stores/`. Three settings belong together:
 
-- `routes` in invites/wrangler.jsonc connects getwingding.com. Keep `workers_dev` on for older links. Always Use HTTPS is on for the domain in Cloudflare. Bot Fight Mode stays off, because it adds a script to the invite page.
-- `APP_ID` in invites/wrangler.jsonc is the app the button on the invite page opens. Keep it there: a deploy removes variables that are set only in the dashboard.
-- `STORE_URL`, once it is set, names the same id. Change both in one deploy.
+- `routes` in invites/wrangler.jsonc connects getwingding.com. Keep `workers_dev` on for older links. Always Use HTTPS is on for the domain in Cloudflare. Bot Fight Mode stays off, because it adds a script to the invite page. Undo: remove the route and deploy. That breaks every getwingding.com link people have already sent, so it is a last resort.
+- `APP_ID` in invites/wrangler.jsonc is the app the button on the invite page opens. Keep it there: a deploy removes variables that are set only in the dashboard. Undo: remove it and deploy, and the button opens the first id again.
+- `STORE_URL`, once it is set, names the same id. Change or undo both in one deploy.
 
 The invite page can show the live list. Until it is set up it only shows the code.
 
