@@ -23,7 +23,7 @@ class LocationPolicyTest {
         assertTrue(policy.contains("Location is optional."))
         assertTrue(policy.contains("Store reminders"))
         assertTrue(policy.contains("Noticing stores automatically"))
-        assertTrue(policy.contains("You can turn off automatic store detection in the app, or remove location access in Android settings"))
+        assertTrue(policy.contains("You can turn off automatic store detection in the app, or remove location access in your phone's settings"))
         assertTrue(policy.contains("Finding a store"))
         assertTrue(policy.contains("rounded to about 100 meters"))
         assertTrue(policy.contains("kinds of store you need"))
