@@ -45,6 +45,10 @@ private const val NOTIFICATIONS_HINT = "allow notifications in android settings.
 private const val PRECISE_HINT = "allow precise location in android settings."
 private const val PRECISE_SETTINGS_HINT = "turn on precise location in android settings."
 
+/** The restock visit belongs to a list change, not to turning the phone. */
+internal fun restoredVisitStart(state: android.os.Bundle, arriving: Boolean): Long? =
+    state.getLong("started").takeIf { it > 0 && !arriving }
+
 class GroceryActivity : ComponentActivity() {
     internal lateinit var listFile: String
         private set
@@ -254,7 +258,7 @@ class GroceryActivity : ComponentActivity() {
         ListHandoff.arriving = false
         opening = if (arriving && pictured) Opening.List else if (arriving || savedInstanceState == null) Opening.App else Opening.Nothing
         if (savedInstanceState == null) launchCalmly()
-        savedInstanceState?.getLong("started")?.takeIf { it > 0 }?.let { started = it }
+        savedInstanceState?.let { restoredVisitStart(it, arriving) }?.let { started = it }
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true

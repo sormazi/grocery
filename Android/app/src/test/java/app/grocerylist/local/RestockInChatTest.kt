@@ -95,7 +95,7 @@ class RestockInChatTest {
     }
     private fun start() { seed(); open() }
     private fun ready() { until { !app.inventoryBusy && app.talk.messages.isNotEmpty() }; settle() }
-    private fun turn() { controller!!.recreate(); ready() }
+    private fun turn() { controller!!.configurationChange(); ready() }
     private fun restart() { close(); open() }
 
     private val card get() = screen.onNodeWithContentDescription("restock card", substring = true)
@@ -126,6 +126,37 @@ class RestockInChatTest {
         assertEquals("the same visit", both, offered)
         restart()
         assertEquals("let go for a day", listOf("olive oil"), offered)
+    }
+
+    private fun secondList() {
+        val second = "shared-u1-l2.db"
+        context.getDatabasePath(shared).copyTo(context.getDatabasePath(second), overwrite = true)
+        val prefs = context.getSharedPreferences("house", 0)
+        val lists = org.json.JSONArray(prefs.getString("lists", "[]"))
+            .put(org.json.JSONObject().put("id", "l2").put("name", "picnic").put("temporary", false).put("owner", "u1"))
+        prefs.edit().putString("lists", lists.toString()).commit()
+    }
+
+    private fun chooseList(id: String, file: String) {
+        app.runOnUiThread { app.household.selectList(id) }
+        until { app.listFile == file && !app.inventoryBusy && app.talk.messages.isNotEmpty() }
+        settle()
+    }
+
+    @Test fun switchingListsStartsANewVisitTurningDoesNot() {
+        seed()
+        secondList()
+        open()
+        card.performClick()
+        settle()
+        card.performClick()
+        settle()
+        turn()
+        assertEquals("turning keeps the same visit", both, offered)
+        chooseList("l2", "shared-u1-l2.db")
+        assertEquals("a new list starts a new visit", both, offered)
+        chooseList("l1", shared)
+        assertEquals("the folded suggestion stays away on returning", listOf("olive oil"), offered)
     }
 
     @Test fun rowsOfOlderVersionsAreStillRead() {

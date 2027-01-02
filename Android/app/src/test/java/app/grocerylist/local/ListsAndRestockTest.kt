@@ -195,6 +195,24 @@ class ListsAndRestockTest {
         screen.onNodeWithText("where are you?").assertIsDisplayed()
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h592dp-xhdpi", fontScale = 1.5f)
+    fun thePlainListMakesRoomForTheCardAndComesBack() {
+        start()
+        val name = screen.onNodeWithContentDescription("change or edit lists", substring = true)
+        app.runOnUiThread { app.household.offline = true }
+        name.assertIsDisplayed()
+        screen.onNodeWithText("offline · changes sync later.").assertIsDisplayed()
+        card().performClick()
+        name.assertDoesNotExist()
+        screen.onNodeWithText("offline · changes sync later.").assertDoesNotExist()
+        screen.onNodeWithText("add to list").assertIsDisplayed()
+        card().performClick()
+        name.assertIsDisplayed()
+        screen.onNodeWithText("offline · changes sync later.").assertIsDisplayed()
+    }
+
     @Test fun personalListCanBeRenamedAndKeepsItsItems() {
         start()
         screen.onNodeWithContentDescription("change or edit lists", substring = true).performClick()
