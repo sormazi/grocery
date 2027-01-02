@@ -13,11 +13,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +67,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,18 +76,20 @@ import androidx.compose.ui.unit.sp
 
 internal val charcoal = Color.Black
 internal val ink = Color.White
-// Legacy name used by adjacent ordinary controls. No bundled font or monospace default remains.
-internal val mono = FontFamily.SansSerif
+/** The phone's own font. Never name one, so a font picked by the phone's maker or its owner comes through. */
+internal val bodyFont = FontFamily.Default
+/** Digits of equal width, so nothing shifts when a time or a count changes. */
+private const val EVEN_DIGITS = "tnum"
 internal val titleFont = FontFamily(Font(R.font.courier_prime_bold))
 /** The version line in settings. Screenshot tests omit it so a new version does not change the picture. */
 internal var versionLine: String? = "version ${BuildConfig.VERSION_NAME}"
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
 internal val typography = Typography(
-    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 28.sp),
-    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp)
+    headlineSmall = TextStyle(fontFamily = bodyFont, fontSize = 20.sp, lineHeight = 28.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodyLarge = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodyMedium = TextStyle(fontFamily = bodyFont, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodySmall = TextStyle(fontFamily = bodyFont, fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = EVEN_DIGITS),
+    labelLarge = TextStyle(fontFamily = bodyFont, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = EVEN_DIGITS)
 )
 
 private const val PURCHASED = "purchased"
@@ -561,7 +572,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).teaches(Lesson.Check),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("[ ] milk · example", Modifier.padding(12.dp))
+                                DrawnBox(false, Modifier.padding(start = 12.dp))
+                                Text("milk · example", Modifier.padding(12.dp))
                             }
                             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                         }
@@ -580,7 +592,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     ).semantics {
                                         contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
                                     }.padding(end = 8.dp), contentAlignment = Alignment.Center) {
-                                        SquareCheck(item.done, Modifier.clearAndSetSemantics {})
+                                        DrawnBox(item.done)
                                     }
                                     Row(
                                         Modifier.weight(1f).heightIn(min = 48.dp).clickable {
@@ -721,7 +733,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(">", Modifier.padding(start = 12.dp), fontFamily = FontFamily.SansSerif)
+                        Text(">", Modifier.padding(start = 12.dp), fontFamily = bodyFont)
                         TextField(
                             value = draft, onValueChange = { draft = it },
                             modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
@@ -927,17 +939,29 @@ private fun roomKey(room: String) = "room:$room"
 internal fun RoomHeading(title: String, modifier: Modifier = Modifier, color: Color = ink) =
     Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
 
-/** The glyph is not text for TalkBack; the parent row owns the named check action. */
+private val boxFill = Color(0xFFE8E4EA)
+private val boxLine = Color(0xFF8A8A8A)
+
+/** A checkbox, only drawn. The row around it is what is tapped, and says what it is and whether it is checked. */
 @Composable
-internal fun SquareCheck(done: Boolean, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Text(
-        if (done) "☑" else "☐",
-        modifier.clearAndSetSemantics {},
-        color = color,
-        fontFamily = FontFamily.SansSerif,
-        fontSize = 20.sp,
-        maxLines = 1
-    )
+internal fun DrawnBox(
+    done: Boolean, modifier: Modifier = Modifier, line: Color = boxLine, fill: Color = boxFill, tick: Color = Color.Black
+) = Canvas(modifier.size(22.dp)) {
+    val round = 7.dp.toPx()
+    if (done) {
+        drawRoundRect(fill, cornerRadius = CornerRadius(round))
+        val path = Path().apply {
+            moveTo(6.2.dp.toPx(), 11.4.dp.toPx())
+            lineTo(9.6.dp.toPx(), 14.8.dp.toPx())
+            lineTo(15.8.dp.toPx(), 7.8.dp.toPx())
+        }
+        drawPath(path, tick, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    } else {
+        // The line is drawn inside the 22 dp, so its corners are half a line tighter.
+        val width = 1.5.dp.toPx()
+        drawRoundRect(line, Offset(width / 2, width / 2), Size(size.width - width, size.height - width),
+            CornerRadius(round - width / 2), Stroke(width))
+    }
 }
 
 /** Opens and closes what is below it. */
@@ -1047,7 +1071,8 @@ private fun PlaceForm(app: GroceryActivity) {
     if (app.matches.size > 1) Text("choose one.")
     app.matches.forEach { match ->
         TextButton(onClick = { selectedLabel = match.label }, Modifier.semantics { this.selected = match == selected }) {
-            Text(if (match == selected) "[x] ${match.label}" else "[ ] ${match.label}")
+            DrawnBox(match == selected, Modifier.padding(end = 10.dp))
+            Text(match.label, Modifier.weight(1f), fontWeight = FontWeight.Normal)
         }
     }
     if (app.matches.isNotEmpty()) {
@@ -1092,7 +1117,7 @@ private fun NearStore(store: Triple<String, String, String>, dismiss: () -> Unit
         Column(Modifier.weight(1f)) {
             Text(name)
             Text(text, color = notice, style = MaterialTheme.typography.bodyMedium)
-            Text(credit, fontFamily = FontFamily.SansSerif, fontSize = 12.sp)
+            Text(credit, fontFamily = bodyFont, fontSize = 12.sp)
         }
         IconButton(onClick = dismiss,
             modifier = Modifier.semantics { contentDescription = "Dismiss $name" }) { Text("×", fontSize = 20.sp) }
@@ -1136,11 +1161,12 @@ private fun StoreFinderPanel(app: GroceryActivity) {
             else -> ""
         }
         TextButton(onClick = { selected = candidate.store.id }, modifier = Modifier.fillMaxWidth().semantics { this.selected = candidate == picked }) {
-            Column(Modifier.fillMaxWidth()) {
-                Text("${if (candidate == picked) "[x]" else "[ ]"} ${candidate.store.name}")
-                Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}")
-                if (candidate.address.isNotEmpty()) Text(candidate.address)
-                if (hint.isNotEmpty()) Text(hint)
+            DrawnBox(candidate == picked, Modifier.padding(end = 10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(candidate.store.name, fontWeight = FontWeight.Normal)
+                Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}", fontWeight = FontWeight.Normal)
+                if (candidate.address.isNotEmpty()) Text(candidate.address, fontWeight = FontWeight.Normal)
+                if (hint.isNotEmpty()) Text(hint, fontWeight = FontWeight.Normal)
             }
         }
         if (candidate == picked) {

@@ -553,7 +553,7 @@ internal fun FloatingPaper(
                     left,
                     Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 18.dp, top = 12.dp, bottom = 18.dp),
                     color = paperInk,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else Box {
@@ -577,9 +577,9 @@ internal fun FloatingPaper(
                                 if (line.getter != null) PaperGetter(line.getter, 18.dp)
                             }
                         }
-                        if (shown.size < order.size) Text("+ ${order.size - shown.size} more", color = paperMuted, fontSize = 12.sp, lineHeight = 20.sp)
+                        if (shown.size < order.size) Text("+ ${order.size - shown.size} more", color = paperMuted, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 20.sp)
                     }
-                    Text(left, Modifier.padding(top = 6.dp, end = 12.dp), color = paperInk, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(left, Modifier.padding(top = 6.dp, end = 12.dp), color = paperInk, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 18.sp)
                 }
                 if (allDone && stamped && stampScale.value > 0f) {
                     GotItAllStamp(stampScale.value, Modifier.align(Alignment.Center))
@@ -701,6 +701,11 @@ private fun PaperChoices(voice: PaperVoice) = Column(Modifier.fillMaxWidth().per
     }
 }
 
+/** The checkbox in the paper's own ink. */
+@Composable
+internal fun PaperBox(done: Boolean) =
+    DrawnBox(done, Modifier.padding(end = 10.dp), line = paperInk, fill = paperInk, tick = Color.White)
+
 @Composable
 private fun OpenLine(line: PaperLine, onCheck: () -> Unit, onEdit: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     val item = line.item
@@ -708,7 +713,7 @@ private fun OpenLine(line: PaperLine, onCheck: () -> Unit, onEdit: () -> Unit) =
         Modifier.weight(1f).heightIn(min = 48.dp).toggleable(item.done, role = Role.Checkbox) { onCheck() }.semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (item.done) "[x] " else "[ ] ", Modifier.clearAndSetSemantics {}, color = paperInk)
+        PaperBox(item.done)
         Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
             ScribbledText(
                 text = item.name,

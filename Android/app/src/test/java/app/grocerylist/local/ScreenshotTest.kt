@@ -190,8 +190,30 @@ class ScreenshotTest {
                 "items" -> {
                     launchConversation()
                 }
+                "paper" -> {
+                    launchConversation()
+                    screen.onNode(hasContentDescription("shopping list,", substring = true)).performClick()
+                    screen.onNodeWithText("fold up").assertIsDisplayed()
+                }
+                "lists" -> {
+                    seedSharedList()
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "milk" } }
+                    screen.onNode(hasContentDescription("change or edit lists", substring = true)).performClick()
+                    screen.onNode(isSelected() and hasContentDescription("friday shop", substring = true)).assertIsDisplayed()
+                }
+                "long-names" -> {
+                    seedSharedList()
+                    Memory(context, shared).use { it.writableDatabase.receive(JSONArray()
+                        .put(row(6, "u2", add(Item("extra virgin cold pressed olive oil in the big tin", id = "i-oil"))))
+                        .put(row(7, "u2", add(Item("donaudampfschifffahrtsgesellschaftskuchen", id = "i-cake"))))) }
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.id == "i-cake" } }
+                    screen.onNodeWithText("donaudampfschifffahrtsgesellschaftskuchen").assertExists()
+                }
                 "plan-questions" -> {
                     launchConversation()
+                    screen.onNodeWithText("plan it").performClick()
                     screen.onNodeWithContentDescription("one less").performClick()
                     screen.onNodeWithText("for").assertIsDisplayed()
                     // Two of the four members; the real activation and question path stays intact.
@@ -248,7 +270,7 @@ class ScreenshotTest {
             }
             settle()
             captureScreenRoboImage("$theme/$ground-320dp-$text.png")
-            if (ground.startsWith("plan-") || ground == "draft") finishConversation()
+            if (ground in listOf("items", "paper", "plan-questions", "draft")) finishConversation()
             controller?.run { pause().stop().destroy() }
             controller = null
             Memory.queue.submit {}.get()
@@ -267,6 +289,12 @@ class ScreenshotTest {
     @Test fun listLarge() = shot("list", "1.5x", 1.5f)
     @Test fun itemsNormal() = shot("items", "normal", 1f)
     @Test fun itemsLarge() = shot("items", "1.5x", 1.5f)
+    @Test fun paperNormal() = shot("paper", "normal", 1f)
+    @Test fun paperLarge() = shot("paper", "1.5x", 1.5f)
+    @Test fun listsNormal() = shot("lists", "normal", 1f)
+    @Test fun listsLarge() = shot("lists", "1.5x", 1.5f)
+    @Test fun longNamesNormal() = shot("long-names", "normal", 1f)
+    @Test fun longNamesLarge() = shot("long-names", "1.5x", 1.5f)
     @Test fun planQuestionsNormal() = shot("plan-questions", "normal", 1f)
     @Test fun planQuestionsLarge() = shot("plan-questions", "1.5x", 1.5f)
     @Test fun draftNormal() = shot("draft", "normal", 1f)

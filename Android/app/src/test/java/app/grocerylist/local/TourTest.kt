@@ -283,7 +283,7 @@ class TourTest {
             val spot = node.boundsInRoot
             assertTrue("$lesson is off the screen: $spot", spot.width > 0 && spot.height > 0 &&
                 spot.top >= whole.top && spot.bottom <= whole.bottom && spot.left >= whole.left && spot.right <= whole.right)
-            // The list's checkbox is a drawn glyph now, so find the same announced toggle by its role.
+            // A drawn box has no words on it, so it is found by what a screen reader is told.
             if (lesson == Lesson.Check) assertTrue("No checkbox there", checkbox(node)) else
                 lesson.sign?.let { assertTrue("$lesson: no \"$it\" there", words(node).any { word -> it in word }) }
         }

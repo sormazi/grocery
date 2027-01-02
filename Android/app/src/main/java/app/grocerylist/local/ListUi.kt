@@ -67,7 +67,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -281,7 +281,8 @@ private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pul
         Text(
             symbol,
             color = ink,
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = bodyFont,
+            fontWeight = FontWeight.SemiBold,
             fontSize = with(density) { letterDp.toSp() },
             maxLines = 1
         )
@@ -290,7 +291,8 @@ private fun TypingHeaderTile(symbol: String, typing: Boolean, here: Boolean, pul
                 count.toString(),
                 Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
                 color = iconBright,
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = bodyFont,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = with(density) { 11.dp.toSp() },
                 maxLines = 1
             )
@@ -422,11 +424,12 @@ internal fun ListSheet(
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    DrawnBox(current, Modifier.padding(end = 10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text((if (current) "[x] " else "[ ] ") + entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("    " + listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listKind(entry), color = muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text(listOpenCountText(entry, current, activeOpen), style = MaterialTheme.typography.bodyMedium)
+                    Text(listOpenCountText(entry, current, activeOpen), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 }
                 // Whose tiles those at the top are. The settings below say more about everyone.
                 if (current && entry.shared && household.members.size > 1 && !settings) People(household)
@@ -611,7 +614,7 @@ private fun ListSettings(
         if (!shared || owns) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("list name", fontFamily = FontFamily.SansSerif) }, singleLine = true,
+                label = { Text("list name", fontFamily = bodyFont) }, singleLine = true,
                 isError = changed && error != null,
                 supportingText = if (changed && error != null) ({ Text(error) }) else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -688,7 +691,7 @@ private fun ListSwitch(title: String, about: String, on: Boolean, change: (Boole
         Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (on) "[x]" else "[ ]")
+        DrawnBox(on)
         Column(Modifier.padding(start = 10.dp)) {
             Text(title)
             Text(about, color = muted, style = MaterialTheme.typography.bodyMedium)
