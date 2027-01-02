@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2E064E5C5C4941129D62CE02 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2E064E5C5C4941129D62CE01 /* Assets.xcassets */; };
         DE1CA0A323E744309ABC0011 /* arrival_ping.wav in Resources */ = {isa = PBXBuildFile; fileRef = DE1CA0A323E744309ABC0012 /* arrival_ping.wav */; };
 		5414A9012C1FE418065CC51A /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 974D6C85B18A7CFDBC814984 /* OFL.txt */; };
 		5E0513776509B4496C50865A /* GroceryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */; };
@@ -40,6 +41,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2E064E5C5C4941129D62CE01 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         DE1CA0A323E744309ABC0012 /* arrival_ping.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = arrival_ping.wav; sourceTree = "<group>"; };
 		18B3B2A75B72B2736E82AE2B /* GroceryApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroceryApp.swift; sourceTree = "<group>"; };
 		41B108B555577240351C9304 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -149,6 +151,7 @@
 				F0F1F2F3A4B5C6D7E8F9A0B3 /* Realtime.swift */,
 				4E2EAA84E57D060A92B394F1 /* PrivacyInfo.xcprivacy */,
 				E9B7A6158920677384D7D520 /* CourierPrime-Bold.ttf */,
+				2E064E5C5C4941129D62CE01 /* Assets.xcassets */,
 				974D6C85B18A7CFDBC814984 /* OFL.txt */,
                 DE1CA0A323E744309ABC0012 /* arrival_ping.wav */,
 				41B108B555577240351C9304 /* Info.plist */,
@@ -242,6 +245,7 @@
 			files = (
 				97E1A11505242486E6C2B8CF /* CourierPrime-Bold.ttf in Resources */,
 				E15D48F2177B78CB4D6A77A7 /* PrivacyInfo.xcprivacy in Resources */,
+				2E064E5C5C4941129D62CE02 /* Assets.xcassets in Resources */,
 				5414A9012C1FE418065CC51A /* OFL.txt in Resources */,
                 DE1CA0A323E744309ABC0011 /* arrival_ping.wav in Resources */,
 			);

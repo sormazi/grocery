@@ -23,7 +23,12 @@
     <key>GrocerySupabaseURL</key><string>$(GROCERY_SUPABASE_URL)</string>
     <key>GrocerySupabasePublishableKey</key><string>$(GROCERY_SUPABASE_PUBLISHABLE_KEY)</string>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
-    <key>UILaunchScreen</key><dict/>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key><string>LaunchBlack</string>
+        <key>UIImageName</key><string>LaunchBell</string>
+        <key>UIImageRespectsSafeAreaInsets</key><false/>
+    </dict>
     <key>UISupportedInterfaceOrientations</key>
     <array><string>UIInterfaceOrientationPortrait</string></array>
     <key>UISupportedInterfaceOrientations~ipad</key>
