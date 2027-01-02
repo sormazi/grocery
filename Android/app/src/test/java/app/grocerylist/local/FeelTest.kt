@@ -50,6 +50,10 @@ class FeelTest {
         controller = null
         Feel.playOverride = null
         Feel.canPlayOverride = null
+        Feel.loadOverride = null
+        Feel.nowOverride = null
+        Feel.release()
+        Feel.setAppForeground(true)
         Feel.setSounds(context, true)
     }
 
@@ -78,6 +82,159 @@ class FeelTest {
         val built = Robolectric.buildActivity(GroceryActivity::class.java).create()
         controller = built
         return built.get()
+    }
+
+    private class FakeSoundLoader : FeelSoundLoader {
+        val calls = HashMap<FeelMoment, Int>()
+        val callbacks = HashMap<FeelMoment, (Boolean) -> Unit>()
+        val failedImmediately = HashSet<FeelMoment>()
+        val played = mutableListOf<FeelMoment>()
+        var released = false
+
+        override fun load(moment: FeelMoment, onComplete: (Boolean) -> Unit) {
+            calls[moment] = (calls[moment] ?: 0) + 1
+            if (failedImmediately.remove(moment)) onComplete(false) else callbacks[moment] = onComplete
+        }
+
+        override fun play(moment: FeelMoment) {
+            assertFalse("a released loader must not play", released)
+            played += moment
+        }
+
+        override fun release() {
+            released = true
+            callbacks.clear()
+        }
+
+        fun complete(moment: FeelMoment, success: Boolean = true) {
+            callbacks.remove(moment)?.invoke(success) ?: error("no pending load for $moment")
+        }
+    }
+
+    private fun installLoader(loader: FakeSoundLoader, clock: () -> Long = { 0L }) {
+        Feel.release()
+        Feel.loadOverride = { loader }
+        Feel.nowOverride = clock
+        Feel.setAppForeground(true)
+        Feel.init(context)
+        FeelMoment.entries.forEach { assertEquals(1, loader.calls[it]) }
+    }
+
+    @Test fun unloadedSoundPlaysWhenReadyInTimeAndOnlyNewestRequestWaits() {
+        val loader = FakeSoundLoader()
+        var now = 0L
+        installLoader(loader) { now }
+        Feel.send(context, null)
+        now = 200L
+        Feel.claim(context, null)
+
+        loader.complete(FeelMoment.Send)
+        assertTrue(loader.played.isEmpty())
+        now = 300L
+        loader.complete(FeelMoment.Claim)
+        assertEquals(listOf(FeelMoment.Claim), loader.played)
+    }
+
+    @Test fun unloadedSoundDropsAfterThreeHundredMilliseconds() {
+        val loader = FakeSoundLoader()
+        var now = 0L
+        installLoader(loader) { now }
+        Feel.receive(context, null)
+
+        now = 301L
+        loader.complete(FeelMoment.Receive)
+        assertTrue(loader.played.isEmpty())
+    }
+
+    @Test fun failedSoundRetriesAtNextUseThenPlays() {
+        val loader = FakeSoundLoader()
+        loader.failedImmediately += FeelMoment.Receive
+        installLoader(loader)
+        assertEquals(1, loader.calls[FeelMoment.Receive])
+
+        Feel.receive(context, null)
+        assertEquals(2, loader.calls[FeelMoment.Receive])
+        loader.complete(FeelMoment.Receive, success = false)
+        Feel.receive(context, null)
+        assertEquals(3, loader.calls[FeelMoment.Receive])
+        Feel.receive(context, null) // A request during the third attempt still gets the 300 ms window.
+        assertEquals(3, loader.calls[FeelMoment.Receive])
+        loader.complete(FeelMoment.Receive)
+        assertEquals(listOf(FeelMoment.Receive), loader.played)
+    }
+
+    @Test fun failedSoundStopsAfterThreeAttemptsUntilRestart() {
+        val loader = FakeSoundLoader()
+        loader.failedImmediately += FeelMoment.Receive
+        installLoader(loader)
+        repeat(2) {
+            loader.failedImmediately += FeelMoment.Receive
+            Feel.receive(context, null)
+        }
+        assertEquals(3, loader.calls[FeelMoment.Receive])
+
+        Feel.receive(context, null)
+        assertEquals(3, loader.calls[FeelMoment.Receive])
+        assertFalse(FeelMoment.Receive in loader.callbacks)
+        assertTrue(loader.played.isEmpty())
+    }
+
+    @Test fun silentModeSwitchedOnWhileLoadingDropsSound() {
+        val loader = FakeSoundLoader()
+        installLoader(loader)
+        var audible = true
+        Feel.canPlayOverride = { audible }
+        Feel.receive(context, null)
+
+        audible = false
+        loader.complete(FeelMoment.Receive)
+        assertTrue(loader.played.isEmpty())
+    }
+
+    @Test fun hapticDoesNotWaitAndLoadedSoundRechecksForeground() {
+        val loader = FakeSoundLoader()
+        installLoader(loader)
+        val haptics = mutableListOf<Int>()
+        val view = object : View(context) {
+            override fun performHapticFeedback(feedbackConstant: Int): Boolean {
+                haptics += feedbackConstant
+                return true
+            }
+        }
+        Feel.send(context, view)
+        assertEquals(listOf(HapticFeedbackConstants.CLOCK_TICK), haptics)
+        assertTrue(loader.played.isEmpty())
+
+        Feel.setAppForeground(false)
+        loader.complete(FeelMoment.Send)
+        assertTrue(loader.played.isEmpty())
+    }
+
+    @Test fun readySoundReplacesOlderPendingRequest() {
+        val loader = FakeSoundLoader()
+        installLoader(loader)
+        Feel.receive(context, null)
+        loader.complete(FeelMoment.Send)
+
+        Feel.send(context, null)
+        assertEquals(listOf(FeelMoment.Send), loader.played)
+        loader.complete(FeelMoment.Receive)
+        assertEquals(listOf(FeelMoment.Send), loader.played)
+    }
+
+    @Test fun releasedLoaderDropsPendingSound() {
+        val loader = FakeSoundLoader()
+        installLoader(loader)
+        Feel.receive(context, null)
+        val lateCallback = loader.callbacks.getValue(FeelMoment.Receive)
+
+        Feel.release()
+        assertTrue(loader.released)
+        val replacement = FakeSoundLoader()
+        installLoader(replacement)
+        lateCallback(true)
+        assertTrue(loader.played.isEmpty())
+        assertTrue(replacement.played.isEmpty())
     }
 
     @Test fun soundGateBlocksSilentVibrateAndDnd() {
