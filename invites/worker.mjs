@@ -6,11 +6,13 @@ import { policyPage } from './policy.mjs'
 // Only publish the fingerprint of the existing pilot APK. Add the Play signer at release.
 const fingerprint = '961350159192dac2cf1c51a7d98958e156db7d7e569f2f71129891f7e98fa659'
   .toUpperCase().match(/../g).join(':')
-const android = [{
+// The app under its first id, and under the one it gets before the Play launch. Both open invite links.
+export const PACKAGES = ['app.grocerylist.local', 'com.getwingding.app']
+const android = PACKAGES.map(name => ({
   relation: ['delegate_permission/common.handle_all_urls'],
-  target: { namespace: 'android_app', package_name: 'app.grocerylist.local',
+  target: { namespace: 'android_app', package_name: name,
             sha256_cert_fingerprints: [fingerprint] }
-}]
+}))
 const headers = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
@@ -24,9 +26,11 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const status = code => new Response(null, {status:code, headers})
 
 // Android opens the app when it is installed. Otherwise Play carries the invite through the install (see Referrer.kt).
-function openLink(code, origin, store) {
-  const fallback = store ? `${store}&referrer=${encodeURIComponent('invite='+code)}` : `${origin}/grocery/join/${code}?app=missing`
-  return `intent://join/${code}#Intent;scheme=grocerylist;package=app.grocerylist.local;S.browser_fallback_url=${encodeURIComponent(fallback)};end`
+// APP_ID says which of the two ids the button opens. Naming one keeps the code from other apps.
+function openLink(code, link, store, app) {
+  const id = PACKAGES.includes(app) ? app : PACKAGES[0]
+  const fallback = store ? `${store}&referrer=${encodeURIComponent('invite='+code)}` : `${link}?app=missing`
+  return `intent://join/${code}#Intent;scheme=grocerylist;package=${id};S.browser_fallback_url=${encodeURIComponent(fallback)};end`
     .replaceAll('&','&amp;')
 }
 
@@ -63,7 +67,9 @@ async function list(request, env, code) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url), path = url.pathname
+    const url = new URL(request.url), asked = url.pathname
+    // getwingding.com/join/… and /privacy are the same pages as the older addresses under /grocery.
+    const path = /^\/(join\/|privacy$|delete-account$)/.test(asked) ? '/grocery'+asked : asked
     const [, code, data] = path.match(/^\/grocery\/join\/([^/]+)(\/list)?$/) ?? []
     const live = env.SUPABASE_URL && env.SUPABASE_KEY
     if (data && live && uuid.test(code)) return request.method === 'POST' ? list(request,env,code) : status(405)
@@ -71,8 +77,8 @@ export default {
     if (path === '/.well-known/assetlinks.json') return Response.json(android)
     if (path === '/.well-known/apple-app-site-association' && /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID || '')) {
       return Response.json({applinks:{details:[{
-        appIDs:[env.APPLE_TEAM_ID+'.app.grocerylist.local'],
-        components:[{'/':'/grocery/join/*'}]
+        appIDs:PACKAGES.map(name => env.APPLE_TEAM_ID+'.'+name),
+        components:[{'/':'/grocery/join/*'}, {'/':'/join/*'}]
       }]}})
     }
     if (path === '/grocery/font.woff2') return file(font, 'font/woff2')
@@ -87,8 +93,8 @@ export default {
     if (data || !uuid.test(code)) return new Response('invite unavailable',{status:404,headers})
     if (!live) return html(codePage(code))
     const nonce = crypto.randomUUID()
-    const open = /Android/.test(request.headers.get('User-Agent')) ? openLink(code,url.origin,env.STORE_URL) : ''
-    return html(listPage({code, nonce, open, store:!!env.STORE_URL, origin:url.origin, invite:await invite(env,code),
+    const open = /Android/.test(request.headers.get('User-Agent')) ? openLink(code,url.origin+asked,env.STORE_URL,env.APP_ID) : ''
+    return html(listPage({code, nonce, open, store:!!env.STORE_URL, origin:url.origin, link:url.origin+asked, invite:await invite(env,code),
       missing:url.searchParams.get('app') === 'missing'}), nonce)
   }
 }
