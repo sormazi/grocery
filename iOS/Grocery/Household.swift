@@ -422,7 +422,7 @@ extension Grocery {
 
     func handleIncomingURL(_ url: URL) {
         let value = url.absoluteString
-        guard value.hasPrefix("grocerylist://join/") || value.hasPrefix(inviteBase) ||
+        guard value.hasPrefix("grocerylist://join/") || value.hasPrefix(inviteBase) || value.hasPrefix(olderInviteBase) ||
                 value.hasPrefix("https://sormazi.github.io/grocery/join/") else { return }
         receiveInvite(value)
     }
