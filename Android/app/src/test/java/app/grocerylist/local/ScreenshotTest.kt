@@ -49,7 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
-    private val dated = listOf("plan-questions", "draft")
+    private val dated = listOf("items", "paper", "plan-questions", "draft")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -181,7 +181,7 @@ class ScreenshotTest {
         // Screenshots are recorded and compared on GitHub's Linux machine only.
         assumeTrue("Screenshots run in the screenshots workflow on GitHub Actions only",
             System.getenv("GITHUB_ACTIONS") == "true" && System.getenv("GROCERY_SCREENSHOTS") == "1")
-        // A plan is never more than a year off, so its date is different every day. These are for looking at, not comparing.
+        // Messages show when they came, and a plan its date, so these differ each time. They are for looking at, not comparing.
         if (ground in dated) assumeTrue("Only drawn when recording", System.getProperty("roborazzi.test.record") == "true")
         RuntimeEnvironment.setFontScale(scale)
         for (theme in themes) {
@@ -276,7 +276,7 @@ class ScreenshotTest {
             }
             settle()
             captureScreenRoboImage("${if (ground in dated) "dated" else theme}/$ground-320dp-$text.png")
-            if (ground in listOf("items", "paper", "plan-questions", "draft")) finishConversation()
+            if (ground in dated) finishConversation()
             controller?.run { pause().stop().destroy() }
             controller = null
             Memory.queue.submit {}.get()

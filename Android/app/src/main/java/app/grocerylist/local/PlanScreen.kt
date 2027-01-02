@@ -635,7 +635,7 @@ private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button, onClick = ::chooseDay)
                 .semantics { contentDescription = "when: ${whenText(at, zone)}" }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = bodyFont, fontSize = 16.sp)
