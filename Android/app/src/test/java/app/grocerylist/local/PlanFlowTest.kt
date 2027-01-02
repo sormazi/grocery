@@ -18,7 +18,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.security.KeyPairGenerator
-import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -72,7 +71,6 @@ class PlanFlowTest {
         Household.network.submit {}.get()
         shadowOf(Looper.getMainLooper()).idle()
     }
-    private fun pass(seconds: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds)); idle() }
     private fun close() {
         controller?.pause()?.stop()?.destroy()
         controller = null
@@ -177,12 +175,7 @@ class PlanFlowTest {
         act { app.plans.reload() }
         assertTrue(draft()!!.writing)
         gate.countDown()
-        val mark = PlanJobs.finished.value
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
+        waitForDraft()
         act { app.plans.reload() }
         val done = draft()!!
         assertFalse(done.writing)
@@ -204,14 +197,14 @@ class PlanFlowTest {
         PlanJobs.device = { pair.private to null }
         val at = System.currentTimeMillis() + 172_800_000
         act { app.plans.draftList("tacos", 4, at) }
-        pass(0)
+        waitForDraft()
         act { app.plans.reload() }
         val failed = draft()!!
         assertTrue(failed.failed)
         act { app.plans.addThing("limes") }
         assertEquals(listOf(MealThing("limes", false, true)), draft()!!.things)
         act { app.plans.retryDraft() }
-        pass(0)
+        waitForDraft()
         act { app.plans.reload() }
         val kept = draft()!!
         assertTrue("the retry asked and failed again", kept.failed)
@@ -219,7 +212,7 @@ class PlanFlowTest {
         assertEquals("what was typed survives the retry", listOf(MealThing("limes", false, true)), kept.things)
         fakeDraft()
         act { app.plans.retryDraft() }
-        pass(0)
+        waitForDraft()
         act { app.plans.reload() }
         assertEquals("a good answer keeps them and adds its own",
             listOf(MealThing("limes", false, true), MealThing("limes", false, false), MealThing("ice", false, false)), draft()!!.things)
@@ -231,12 +224,7 @@ class PlanFlowTest {
         val at = System.currentTimeMillis() + 172_800_000
         act { app.plans.draftList("tacos", 4, at) }
         // The answer lands on the main thread; the paper reads it back on reload, as it does on screen.
-        val mark = PlanJobs.finished.value
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
+        waitForDraft()
         act { app.plans.reload() }
         assertNotNull(draft())
         assertFalse(draft()!!.writing)
@@ -250,14 +238,15 @@ class PlanFlowTest {
         assertNull("the draft is gone", MealDrafts.load(context, "l1"))
     }
 
+    /** The answer comes from another thread. It may already be here, so look at the request and not at the counter. */
     private fun waitForDraft() {
-        val mark = PlanJobs.finished.value
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (PlanJobs.finished.value == mark && System.nanoTime() < deadline) {
+        while (PlanJobs.running() && System.nanoTime() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
-        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("the answer came", PlanJobs.running())
+        idle()
     }
 
     @Test fun aFinishedListSurvivesFoldingUp() {

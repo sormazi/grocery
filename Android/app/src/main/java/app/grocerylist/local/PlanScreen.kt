@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -566,7 +567,7 @@ private fun PlanBar(text: String, action: String, onAction: () -> Unit, onDismis
     ) {
         FlowRow(Modifier.weight(1f).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text, Modifier.align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite }, color = ink,
-                fontFamily = mono, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             PlanPill(action, onAction)
         }
         Box(
@@ -584,7 +585,7 @@ private fun PlanPill(text: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.height(36.dp).clip(CircleShape).background(notice).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            Text(text, color = Color.Black, fontFamily = mono, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text(text, color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         }
     }
 }
@@ -652,7 +653,7 @@ internal fun PlanQuestions(
                 Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Button) { finish(false) }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("close", color = muted, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+                    Text("close", color = muted, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             PlanQuestionRow("making") {
@@ -660,7 +661,7 @@ internal fun PlanQuestions(
             }
             PlanQuestionRow("for") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(people.toString(), Modifier.width(48.dp), color = ink, fontFamily = mono,
+                    Text(people.toString(), Modifier.width(48.dp), color = ink, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
                         fontSize = 16.sp, maxLines = 1)
                     PlanStep("one less", people > 1, "−") { people = (people - 1).coerceIn(1, 50) }
                     PlanStep("one more", people < 50, "+") { people = (people + 1).coerceIn(1, 50) }
@@ -676,16 +677,16 @@ internal fun PlanQuestions(
                     .clickable(enabled = ready, role = Role.Button) { finish(true) }
                     .semantics { contentDescription = if (saving) "save" else "draft the list" },
                 contentAlignment = Alignment.Center
-            ) { Text(if (saving) "save" else "draft the list", color = Color.Black, fontFamily = mono, fontSize = 16.sp, maxLines = 1) }
+            ) { Text(if (saving) "save" else "draft the list", color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1) }
             if (!ready) {
                 Text(
                     if (cleanWhat == null) "say what you're making" else "pick a later time",
-                    Modifier.padding(top = 6.dp), color = muted, fontFamily = mono, fontSize = 13.sp
+                    Modifier.padding(top = 6.dp), color = muted, fontFamily = bodyFont, fontSize = 13.sp
                 )
             }
             if (!saving) Text(
                 "google's gemini gets what you're making and for how many, never the chat. people at google may read it.",
-                Modifier.padding(top = 10.dp), color = muted, fontFamily = mono, fontSize = 13.sp, lineHeight = 18.sp
+                Modifier.padding(top = 10.dp), color = muted, fontFamily = bodyFont, fontSize = 13.sp, lineHeight = 18.sp
             )
         }
     }
@@ -696,7 +697,7 @@ private fun PlanQuestionRow(label: String, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         // The column stays 68 dp, and grows only where a bigger text size needs it, so no label
         // is ever cut: "making" is the widest and fits at 1x (checked at 320 dp with 1.5x text).
-        Text(label, Modifier.padding(end = 8.dp).widthIn(min = 68.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
+        Text(label, Modifier.padding(end = 8.dp).widthIn(min = 68.dp), color = muted, fontFamily = bodyFont, fontSize = 14.sp, maxLines = 1)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { content() }
     }
 }
@@ -705,13 +706,13 @@ private fun PlanQuestionRow(label: String, content: @Composable () -> Unit) {
 private fun PlanField(value: String, onValue: (String) -> Unit, placeholder: String, description: String) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) {
-            Text(placeholder, color = muted, fontFamily = mono, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(placeholder, color = muted, fontFamily = bodyFont, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         BasicTextField(
             value = value,
             onValueChange = onValue,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
-            textStyle = TextStyle(fontFamily = mono, fontSize = 16.sp, color = ink, lineHeight = 22.sp),
+            textStyle = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, color = ink, lineHeight = 22.sp),
             cursorBrush = SolidColor(notice),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
@@ -744,14 +745,14 @@ private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button, onClick = ::chooseDay)
                 .semantics { contentDescription = "when: ${whenText(at, zone)}" }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = mono, fontSize = 16.sp)
-            Text("pick", color = muted, fontFamily = mono, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+            Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = bodyFont, fontSize = 16.sp)
+            Text("pick", color = muted, fontFamily = bodyFont, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
         }
         if (missed) {
-            Text("pick a later time", color = notice, fontFamily = mono, fontSize = 13.sp,
+            Text("pick a later time", color = notice, fontFamily = bodyFont, fontSize = 13.sp,
                 modifier = Modifier.padding(top = 2.dp))
         }
     }
@@ -766,7 +767,7 @@ private fun PlanStep(description: String, enabled: Boolean, sign: String, onClic
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF3A3A3A)), contentAlignment = Alignment.Center) {
-            Text(sign, color = if (enabled) ink else muted, fontFamily = mono, fontSize = 18.sp)
+            Text(sign, color = if (enabled) ink else muted, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
     }
 }
@@ -809,18 +810,18 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center) {
-                                Text("fold up", color = paperInk, fontFamily = mono, textDecoration = TextDecoration.Underline)
+                                Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
                             }
                         }
                         if (draft.failed) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("couldn't draft this. add things yourself.", Modifier.weight(1f),
-                                    color = paperMuted, fontFamily = mono, fontSize = 14.sp)
+                                    color = paperMuted, fontFamily = bodyFont, fontSize = 14.sp)
                                 if (!draft.writing) {
                                     Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                         .clickable(role = Role.Button, onClick = app.plans::retryDraft).padding(horizontal = 12.dp),
                                         contentAlignment = Alignment.Center) {
-                                        Text("try again", color = stampRed, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                                        Text("try again", color = stampRed, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
                                     }
                                 }
                             }
@@ -830,7 +831,7 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
                             if (draft.writing) {
                                 Column(Modifier.padding(vertical = 16.dp)) {
-                                    Text("writing the list…", color = paperInk, fontFamily = mono, fontSize = 16.sp)
+                                    Text("writing the list…", color = paperInk, fontFamily = bodyFont, fontSize = 16.sp)
                                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(28, 44, 24, 36).forEach { wide ->
                                             Box(Modifier.width(wide.dp).height(6.dp)
@@ -847,13 +848,13 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                             }
                         }
                         Text("only you see this until you share it", Modifier.fillMaxWidth().padding(top = 10.dp),
-                            color = paperMuted, fontFamily = mono, fontSize = 13.sp)
+                            color = paperMuted, fontFamily = bodyFont, fontSize = 13.sp)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange)
                                 .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center) {
-                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = mono,
+                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
                                     textDecoration = TextDecoration.Underline)
                             }
                             Box(
@@ -863,7 +864,7 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                                     .semantics { contentDescription = "share with everyone" },
                                 contentAlignment = Alignment.Center
                             ) { Text("share with everyone", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = Color.Black, fontFamily = mono, fontSize = 16.sp,
+                                color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                                 textAlign = TextAlign.Center) }
                             if (!canShare && !draft.writing) {
                                 val open = draft.openThings.size
@@ -873,7 +874,7 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                                         open > 40 -> "share up to 40 things"
                                         else -> "pick a later time"
                                     },
-                                    Modifier.padding(top = 6.dp), color = paperMuted, fontFamily = mono, fontSize = 13.sp
+                                    Modifier.padding(top = 6.dp), color = paperMuted, fontFamily = bodyFont, fontSize = 13.sp
                                 )
                             }
                         }
@@ -890,14 +891,14 @@ private fun PlanAddRow(onAdd: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) {
-                Text("add something", color = paperMuted, fontFamily = mono, fontSize = 16.sp, maxLines = 1,
+                Text("add something", color = paperMuted, fontFamily = bodyFont, fontSize = 16.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
             BasicTextField(
                 value = text,
                 onValueChange = { text = it.take(80) },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "add something" },
-                textStyle = TextStyle(fontFamily = mono, fontSize = 16.sp, color = paperInk, lineHeight = 22.sp),
+                textStyle = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, color = paperInk, lineHeight = 22.sp),
                 cursorBrush = SolidColor(paperInk),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -912,7 +913,7 @@ private fun PlanAddRow(onAdd: (String) -> Unit) {
                     thingName(text)?.let { onAdd(it); text = "" }
                 }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center) {
-                Text("add", color = paperInk, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                Text("add", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
             }
         }
     }
@@ -926,12 +927,12 @@ private fun PlanThingRow(thing: MealThing, onTap: () -> Unit) {
             .semantics { contentDescription = if (thing.done) "bring back ${thing.name}" else "cross out ${thing.name}" },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (thing.done) "[x]" else "[ ]", Modifier.padding(end = 10.dp), color = paperMuted, fontFamily = mono, fontSize = 16.sp)
+        PaperBox(thing.done)
         Text(
             thing.name,
             Modifier.weight(1f),
             color = if (thing.done) paperMuted else paperInk,
-            fontFamily = mono,
+            fontFamily = bodyFont,
             fontSize = 16.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -969,15 +970,15 @@ internal fun PlanMessagePiece(
         if (view.allTaken) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TickSentIcon(Modifier.clearAndSetSemantics {}, size = 18.sp, color = ink)
-                Text(takenLine(count), color = ink, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+                Text(takenLine(count), color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.16f))
             view.bringing?.let {
-                Text(it, color = ink, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+                Text(it, color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
             }
             PlanTextButton("see the list", onSeeList)
         } else {
-            Text(takenLine(count), Modifier.padding(top = 6.dp), color = ink, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+            Text(takenLine(count), Modifier.padding(top = 6.dp), color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
             Box(
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Button, onClick = onPick)
@@ -989,7 +990,7 @@ internal fun PlanMessagePiece(
                     Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(notice)
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("pick something", color = Color.Black, fontFamily = mono, fontSize = 14.sp, maxLines = 1) }
+                ) { Text("pick something", color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
             }
         }
     }
@@ -1022,7 +1023,7 @@ private fun PlanTextButton(text: String, onClick: () -> Unit) {
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart
-    ) { Text(text, color = notice, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline) }
+    ) { Text(text, color = notice, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline) }
 }
 
 /** The paper behind pick something. Open things first; what was open when it unfolded stays in place until it folds. */
@@ -1057,10 +1058,10 @@ internal fun PlanChatPaper(
                                 color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text("fold up", color = paperInk, fontFamily = mono, textDecoration = TextDecoration.Underline)
+                                Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
                             }
                         }
-                        Text(takenLine(view.count), Modifier.padding(vertical = 6.dp), color = paperMuted, fontFamily = mono, fontSize = 14.sp)
+                        Text(takenLine(view.count), Modifier.padding(vertical = 6.dp), color = paperMuted, fontFamily = bodyFont, fontSize = 14.sp)
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             (open + taken).forEach { row -> PlanChatThing(row, onClaim, onCheck, onMore) }
                             PlanChatAdd { onAdd(it) }
@@ -1093,8 +1094,8 @@ private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (I
     ) {
         FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (item.done) "[x]" else "[ ]", Modifier.padding(end = 10.dp).clearAndSetSemantics {}, color = paperMuted, fontFamily = mono, fontSize = 16.sp)
-                Text(item.name, Modifier.weight(1f), color = if (item.done) paperMuted else paperInk, fontFamily = mono, fontSize = 16.sp,
+                PaperBox(item.done)
+                Text(item.name, Modifier.weight(1f), color = if (item.done) paperMuted else paperInk, fontFamily = bodyFont, fontSize = 16.sp,
                     textDecoration = if (item.done) TextDecoration.LineThrough else null)
                 if (row.taken && row.getter != null) {
                     Box(Modifier.padding(start = 8.dp).clearAndSetSemantics {}) {
@@ -1114,7 +1115,7 @@ private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (I
                         Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).border(1.dp, paperMuted, RoundedCornerShape(17.dp))
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("i'll get this", color = paperInk, fontFamily = mono, fontSize = 13.sp, maxLines = 1) }
+                    ) { Text("i'll get this", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1) }
                 }
             }
         }
@@ -1126,12 +1127,12 @@ private fun PlanChatAdd(onAdd: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text("add something", color = paperMuted, fontFamily = mono, fontSize = 16.sp, maxLines = 1)
+            if (text.isEmpty()) Text("add something", color = paperMuted, fontFamily = bodyFont, fontSize = 16.sp, maxLines = 1)
             BasicTextField(
                 value = text,
                 onValueChange = { text = it.take(80) },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "add something" },
-                textStyle = TextStyle(fontFamily = mono, fontSize = 16.sp, color = paperInk, lineHeight = 22.sp),
+                textStyle = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, color = paperInk, lineHeight = 22.sp),
                 cursorBrush = SolidColor(paperInk),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1141,7 +1142,7 @@ private fun PlanChatAdd(onAdd: (String) -> Unit) {
         if (text.isNotEmpty()) {
             Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { thingName(text)?.let { onAdd(it); text = "" } }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center) {
-                Text("add", color = paperInk, fontFamily = mono, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                Text("add", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
             }
         }
     }

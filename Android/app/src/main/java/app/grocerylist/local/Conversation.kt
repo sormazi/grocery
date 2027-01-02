@@ -139,7 +139,7 @@ internal fun marked(text: String, names: List<String>, bought: Boolean): Annotat
         if (word.first < from) return@forEach
         append(text.substring(from, word.first))
         val start = length
-        withStyle(SpanStyle(notice, fontWeight = FontWeight.Bold, textDecoration = if (bought) TextDecoration.LineThrough else TextDecoration.Underline)) {
+        withStyle(SpanStyle(notice, fontWeight = FontWeight.SemiBold, textDecoration = if (bought) TextDecoration.LineThrough else TextDecoration.Underline)) {
             append(text.substring(word))
         }
         // "salsa? <paper>" reads better than "salsa <paper>?".
@@ -279,7 +279,7 @@ internal fun ConversationUndoBar(
             message,
             Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             color = ink,
-            fontFamily = mono,
+            fontFamily = bodyFont,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 3
         )
@@ -292,7 +292,7 @@ internal fun ConversationUndoBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             UndoIcon(size = 18.dp, color = notice)
-            Text("undo", color = notice, fontFamily = mono, style = MaterialTheme.typography.bodyMedium)
+            Text("undo", color = notice, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -544,7 +544,7 @@ private fun DayDivider(label: String) {
         Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = iconMuted, fontSize = 12.sp, fontFamily = mono)
+        Text(label, color = iconMuted, fontSize = 12.sp, fontFamily = bodyFont)
     }
 }
 
@@ -558,7 +558,7 @@ private fun UnreadDivider(unread: Int) {
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).semantics { heading() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = notice, fontSize = 12.sp, fontFamily = mono)
+        Text(label, color = notice, fontSize = 12.sp, fontFamily = bodyFont)
     }
 }
 
@@ -811,7 +811,7 @@ private fun ChatBubble(
                                 Box(Modifier.width(3.dp).height(24.dp).background(if (missing) iconMuted else iconBright, RoundedCornerShape(2.dp)))
                                 Column(Modifier.weight(1f)) {
                                     if (qAuthor != null) {
-                                        Text(qAuthor, color = iconBright, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(qAuthor, color = iconBright, fontSize = 12.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Text(
                                         qText.replace('\n', ' '),
@@ -935,7 +935,7 @@ private fun BubbleMetaInline(edited: Boolean, timeText: String?, stateText: Stri
     ) {
         val label = listOfNotNull("edited".takeIf { edited }, timeText).joinToString(" ")
         if (label.isNotEmpty()) {
-            Text(label, color = iconMuted, fontSize = 11.sp, fontFamily = mono, maxLines = 1)
+            Text(label, color = iconMuted, fontSize = 11.sp, fontFamily = bodyFont, maxLines = 1)
         }
         if (stateText != null) {
             DeliveryIcon(stateText)

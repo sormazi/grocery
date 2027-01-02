@@ -147,8 +147,9 @@ internal fun ChatPreviewContent(
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ItemAndGetter(getter(pick.by), Modifier.padding(vertical = 8.dp)) {
-                        Text((if (ticked) "[x] " else "[ ] ") + pick.name)
+                    DrawnBox(ticked, Modifier.padding(end = 10.dp))
+                    ItemAndGetter(getter(pick.by), Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text(pick.name)
                     }
                 }
             }

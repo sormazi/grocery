@@ -139,10 +139,10 @@ class PushTest {
         val app = controller!!.get()
         app.runOnUiThread { app.setContent { ListAlerts(app, home) } }
         settle { true }
-        screen.onNodeWithText("[x]", substring = true).assertIsOn().performClick()
+        screen.onNode(isToggleable()).assertIsOn().performClick()
         assertTrue(app.household.push.muted(home))
         assertFalse(app.household.push.muted(trip))
-        screen.onNodeWithText("[ ]", substring = true).assertIsOff().performClick()
+        screen.onNode(isToggleable()).assertIsOff().performClick()
         assertFalse(app.household.push.muted(home))
     }
 }

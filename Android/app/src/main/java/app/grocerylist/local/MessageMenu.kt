@@ -171,7 +171,7 @@ internal fun MessageMenu(
                             Box(Modifier.width(3.dp).height(24.dp).background(if (missing) iconMuted else iconBright, RoundedCornerShape(2.dp)))
                             Column(Modifier.weight(1f)) {
                                 if (qAuthor != null) {
-                                    Text(qAuthor, color = iconBright, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(qAuthor, color = iconBright, fontSize = 12.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text(
                                     qText.replace('\n', ' '),
@@ -187,7 +187,7 @@ internal fun MessageMenu(
                     Text(
                         message.text,
                         color = ink,
-                        fontFamily = mono,
+                        fontFamily = bodyFont,
                         fontSize = 16.sp,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -298,7 +298,7 @@ private fun MenuAction(
             label,
             Modifier.weight(1f),
             color = color,
-            fontFamily = mono,
+            fontFamily = bodyFont,
             fontSize = 15.sp,
             fontWeight = FontWeight.Normal
         )
