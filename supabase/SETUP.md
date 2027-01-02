@@ -18,7 +18,7 @@ The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/
 The next address is https://getwingding.com/join/UUID, with `/privacy` and `/delete-account` beside it, and the next app id is `com.getwingding.app`. The Worker, `relay/` and `stores/` accept both ids, and the older addresses keep working. To switch, in this order, each with Avi's yes:
 
 1. Deploy `relay/`, `stores/` and `invites/`, so that both ids are accepted.
-2. Add `"routes": [{ "pattern": "getwingding.com", "custom_domain": true }]` to invites/wrangler.jsonc, keep `workers_dev` on for older links, and deploy. Apps with the old id don't know this address, so a new link stays in the browser on those phones. Undo: remove the route.
+2. `routes` in invites/wrangler.jsonc connects getwingding.com. Keep `workers_dev` on for older links, and deploy. Turn on Always Use HTTPS for the domain in Cloudflare. Apps with the old id don't know this address, so a new link stays in the browser on those phones. Undo: remove the route.
 3. Add the app `com.getwingding.app` in Firebase and use its google-services.json.
 4. Once people have the app with the new id, set the Worker variable `APP_ID` to `com.getwingding.app`. The button on the invite page then opens that app. If `STORE_URL` is set, change its id in the same deploy, or people without the app get the old one. Undo: unset `APP_ID` and put the old `STORE_URL` back.
 
