@@ -62,7 +62,7 @@ class ScreenshotTest {
         field.set(null, null)
         Fixture.offline()
         Fixture.reset()
-        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing", "plan_paper").forEach {
+        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
             context.getSharedPreferences(it, 0).edit().clear().commit()
         }
         ui.edit().onboarded().commit()
@@ -83,7 +83,7 @@ class ScreenshotTest {
         versionLine = "version ${BuildConfig.VERSION_NAME}"
         Fixture.reset()
         Fixture.online()
-        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing", "plan_paper").forEach {
+        listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
             context.getSharedPreferences(it, 0).edit().clear().commit()
         }
     }
@@ -330,7 +330,7 @@ class ScreenshotTest {
             Memory.queue.submit {}.get()
             shadowOf(Looper.getMainLooper()).idle()
             Fixture.reset()
-            listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing", "plan_paper").forEach {
+            listOf("house", "grocery_ui", "grocery", "GroceryActivity", "sharing").forEach {
                 context.getSharedPreferences(it, 0).edit().clear().commit()
             }
             ui.edit().onboarded().commit()

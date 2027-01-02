@@ -257,7 +257,10 @@ class GroceryActivity : ComponentActivity() {
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
-        if (savedInstanceState != null) talk.restore(savedInstanceState)
+        if (savedInstanceState != null) {
+            talk.restore(savedInstanceState)
+            plans.restore(savedInstanceState)
+        }
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         val alerted = if (savedInstanceState==null) sharedListId(intent) else null
@@ -350,6 +353,7 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
+        plans.save(outState)
         if (isChangingConfigurations) talk.save(outState)
         super.onSaveInstanceState(outState)
     }

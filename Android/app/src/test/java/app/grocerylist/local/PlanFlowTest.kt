@@ -48,14 +48,12 @@ class PlanFlowTest {
         Flags.resetForTests()
         Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
         MealDrafts.clear(context)
-        context.getSharedPreferences("plan_paper", 0).edit().clear().commit()
     }
     @After fun clean() {
         close()
         conversations = BuildConfig.CONVERSATION
         Flags.resetForTests()
         MealDrafts.clear(context)
-        context.getSharedPreferences("plan_paper", 0).edit().clear().commit()
         context.deleteDatabase(shared)
         context.getSharedPreferences("house", 0).edit().clear().commit()
         context.getSharedPreferences("flags", 0).edit().clear().commit()
@@ -376,6 +374,72 @@ class PlanFlowTest {
         // The restore runs again when what it waits on changes, not only when the conversation does.
         act { app.toggle(app.items.first { it.name == "limes" }) }
         assertEquals("the paper comes back once plans are shown", plan.id, app.plans.paperId)
+    }
+
+    @Test fun thePaperStaysOpenOverTwoTurns() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        repeat(2) { turn ->
+            controller!!.recreate()
+            waitConversation()
+            idle()
+            assertEquals("the paper is still open after turn ${turn + 1}", plan.id, app.plans.paperId)
+        }
+    }
+
+    @Test fun aThingAddedOnThePaperKeepsItsPlaceOverATurn() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        act { app.plans.addFromPaper("guac") }
+        val added = app.items.first { it.name == "guac" }
+        assertTrue(added.id in app.plans.keptOpen)
+        controller!!.recreate()
+        waitConversation()
+        idle()
+        assertEquals(plan.id, app.plans.paperId)
+        assertTrue("the added thing kept its place", added.id in app.plans.keptOpen)
+        assertTrue(app.plans.view(plan)!!.rows.any { it.item.id == added.id && !it.taken })
+    }
+
+    @Test fun aClosedPaperStaysClosedOverATurn() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        act { app.plans.closePaper() }
+        assertNull(app.plans.paperId)
+        controller!!.recreate()
+        waitConversation()
+        idle()
+        assertNull("a closed paper does not come back", app.plans.paperId)
+    }
+
+    @Test fun aNewStartWithoutSavedStateOpensNoPaper() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        // Closed for good and started again: no saved state, so the paper does not unfold by itself.
+        close()
+        open()
+        waitConversation()
+        idle()
+        assertNull("a fresh start opens no paper", app.plans.paperId)
+    }
+
+    @Test fun thePaperIsKeptOnlyForItsOwnList() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        val bundle = android.os.Bundle()
+        act { app.plans.save(bundle) }
+        assertEquals("l1", bundle.getString("plan.paper.list"))
+        assertEquals(plan.id, bundle.getString("plan.paper.id"))
+        act { app.plans.closePaper() }
+        // The same paper offered back under another list's id stays closed.
+        val foreign = android.os.Bundle()
+        foreign.putString("plan.paper.id", plan.id)
+        foreign.putString("plan.paper.list", "another-list")
+        act {
+            app.plans.restore(foreign)
+            app.plans.restoreSavedPaper()
+        }
+        assertNull("the paper comes back only in its own list", app.plans.paperId)
     }
 
     @Test fun closingTheQuestionsKeepsOnlyANewTime() {

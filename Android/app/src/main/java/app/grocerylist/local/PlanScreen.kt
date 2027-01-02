@@ -3,6 +3,7 @@ package app.grocerylist.local
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
@@ -488,37 +489,48 @@ internal class Plans(private val app: GroceryActivity) {
         return PlanChatView(message, rows)
     }
 
+    /** The paper kept by the last onSaveInstanceState, waiting for this list's data to come back. */
+    private class KeptPaper(val list: String?, val id: String, val kept: List<String>)
+    private var keptPaper: KeptPaper? = null
+
     fun openPaper(message: ChatMessage) {
         val shown = view(message) ?: return
         paperId = message.id
         keptOpen = shown.rows.filterNot { it.taken }.map { it.item.id }
-        paperPrefs().edit().putString(paperKey(), message.id + "|" + keptOpen.joinToString(",")).apply()
-    }
-
-    fun restorePaper(id: String, kept: List<String>) {
-        if (!active()) return
-        paperId = id
-        keptOpen = kept
-        paperPrefs().edit().remove(paperKey()).apply()
+        keptPaper = null
     }
 
     fun closePaper() {
         paperId = null
         keptOpen = emptyList()
-        paperPrefs().edit().remove(paperKey()).apply()
+        keptPaper = null
     }
 
-    /** The paper open when the phone turned, kept outside composition so a slow load cannot lose it. */
-    private fun paperPrefs() = context.getSharedPreferences("plan_paper", 0)
-    private fun paperKey() = "paper_" + (list ?: "")
+    /** The open paper, kept the way talk.save keeps a pending delete: in the instance state, so a turn or
+     *  the system closing the app in the background brings it back, and a fresh start never does. */
+    fun save(out: Bundle) {
+        val id = paperId ?: return
+        out.putString("plan.paper.id", id)
+        out.putString("plan.paper.kept", keptOpen.joinToString(","))
+        list?.let { out.putString("plan.paper.list", it) }
+    }
 
-    /** Brings the saved paper back once this list can be a conversation again; called as its data loads. */
+    fun restore(saved: Bundle) {
+        val id = saved.getString("plan.paper.id") ?: return
+        keptPaper = KeptPaper(saved.getString("plan.paper.list"), id,
+            saved.getString("plan.paper.kept")?.split(",")?.filter { it.isNotEmpty() }.orEmpty())
+    }
+
+    /** Brings the kept paper back once this list's data can show it; called as its data loads. */
     fun restoreSavedPaper() {
         if (paperId != null || !active()) return
-        val raw = paperPrefs().getString(paperKey(), null) ?: return
-        val id = raw.substringBefore('|')
-        if (app.talk.messages.none { it.id == id && it.plan != null }) return
-        restorePaper(id, raw.substringAfter('|', "").split(",").filter { it.isNotEmpty() })
+        val kept = keptPaper ?: return
+        val here = list
+        if (here != null && kept.list != null && here != kept.list) { keptPaper = null; return }
+        if (app.talk.messages.none { it.id == kept.id && it.plan != null }) return
+        paperId = kept.id
+        keptOpen = kept.kept
+        keptPaper = null
     }
 
     fun canChange(message: ChatMessage) = active() && message.plan != null && app.talk.canEdit(message)
@@ -765,7 +777,7 @@ private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button, onClick = ::chooseDay)
                 .semantics { contentDescription = "when: ${whenText(at, zone)}" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = bodyFont, fontSize = 16.sp)
@@ -822,12 +834,19 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
         ) {
             Box(Modifier.weight(1f, fill = false)) {
                 Paper(Modifier.fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 22.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(end = 8.dp).perforated(), verticalAlignment = Alignment.CenterVertically) {
+                    // The same margin on both sides, and the bottom one clears the folded corner (30 dp).
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp)) {
+                        Row(Modifier.fillMaxWidth().perforated(), verticalAlignment = Alignment.CenterVertically) {
                             Text(draft.what, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
                                 color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                                .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange).padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = bodyFont,
+                                    fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+                            }
+                            Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center) {
                                 Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
@@ -870,13 +889,6 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                         Text("only you see this until you share it", Modifier.fillMaxWidth().padding(top = 10.dp),
                             color = paperMuted, fontFamily = bodyFont, fontSize = 13.sp)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange)
-                                .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
-                                    textDecoration = TextDecoration.Underline)
-                            }
                             Box(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                     .background(if (canShare) notice else notice.copy(alpha = 0.4f))
@@ -1072,8 +1084,9 @@ internal fun PlanChatPaper(
         ) {
             Box(Modifier.weight(1f, fill = false)) {
                 Paper(Modifier.fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 22.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(end = 8.dp).perforated(), verticalAlignment = Alignment.CenterVertically) {
+                    // The same margin on both sides, and the bottom one clears the folded corner (30 dp).
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp)) {
+                        Row(Modifier.fillMaxWidth().perforated(), verticalAlignment = Alignment.CenterVertically) {
                             Text(view.message.plan?.what ?: view.message.text, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
                                 color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
