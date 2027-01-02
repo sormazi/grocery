@@ -81,7 +81,8 @@ internal fun MessageMenu(
     onPutOnList: (() -> Unit)? = null,
     mine: Boolean = false,
     anchorBounds: Rect? = null,
-    quoted: Pair<String?, String>? = null
+    quoted: Pair<String?, String>? = null,
+    editLabel: String = "edit"
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale
@@ -210,7 +211,7 @@ internal fun MessageMenu(
                         }
                     }
                     if (canEdit) {
-                        MenuAction("edit", actionHeight, icon = { EditIcon(size = 20.dp) }) { onEdit(); onDismiss() }
+                        MenuAction(editLabel, actionHeight, icon = { EditIcon(size = 20.dp) }) { onEdit(); onDismiss() }
                     }
                     if (canDelete) {
                         HorizontalDivider(thickness = 1.dp, color = Color.White.copy(alpha = 0.12f))

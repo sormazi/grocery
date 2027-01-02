@@ -245,3 +245,22 @@ internal fun planAt(day: LocalDate, hour: Int, minute: Int, now: Long, zone: Zon
     } catch (_: java.time.DateTimeException) { return null }
     return at.takeIf { Plan("x", 1, it).changeable(now, zone) }
 }
+
+/** The ids of a plan things: items whose from names the message. Counted by id, never by name. */
+internal fun planThingIds(messageId: String, made: Map<String, List<String>>): List<String> =
+    made.filterValues { messageId in it }.keys.toList()
+
+/** You are bringing line. Null when there is nothing. */
+internal fun bringingLine(names: List<String>): String? {
+    if (names.isEmpty()) return null
+    val joined = when (names.size) {
+        1 -> names[0]
+        2 -> names[0] + " and " + names[1]
+        else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+    }
+    return "you're bringing " + joined
+}
+
+internal fun takenLine(count: PlanCount): String =
+    if (count.total > 0 && count.taken == count.total) "all " + count.total + " taken"
+    else count.taken.toString() + " of " + count.total + " taken"

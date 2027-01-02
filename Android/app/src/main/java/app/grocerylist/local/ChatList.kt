@@ -53,7 +53,9 @@ internal class ChatList(
     /** Message lines whose own change already carried an explicit claim/unclaim row (not read again by readChat). */
     private val ownClaimLines: Set<String> = emptySet(),
     /** Guest author info for added items/lines, by id (only for GUEST actor). */
-    private val guestAuthors: Map<String, Pair<String, String?>> = emptyMap()
+    private val guestAuthors: Map<String, Pair<String, String?>> = emptyMap(),
+    /** Messages that carry a valid plan, also ones deleted since. Nobody can claim one of these. */
+    val plans: Set<String> = emptySet()
 ) {
     /** Someone made the list, so new things from the chat are offered one by one from now on. */
     val exists get() = made.isNotEmpty()
@@ -76,7 +78,7 @@ internal class ChatList(
             bought, said, settled,
             taken + changes.flatMap { new -> new.from.orEmpty().map { it to productKey(new.item.name) } },
             keys + changes.associate { it.item.id to productKey(it.item.name) },
-            links + newLinks, idTaps, saidOrder + newOrder, nextOrder, sent, restored, ownClaimLines, guestAuthors
+            links + newLinks, idTaps, saidOrder + newOrder, nextOrder, sent, restored, ownClaimLines, guestAuthors, plans
         )
     }
 
@@ -168,6 +170,8 @@ internal class ChatList(
                 val reachable = reach(item.id)
                 val events = mutableListOf<Triple<Int, Boolean, ClaimHolder?>>()
                 for (id in reachable) {
+                    // A claim on the plan message itself would take all its things. It is ignored while plans are shown.
+                    if (id in plans && planMealOn()) continue
                     for (tap in idTaps[id].orEmpty()) {
                         if (!tap.on) {
                             events += Triple(tap.order, false, null)
@@ -234,7 +238,7 @@ internal class ChatList(
         return ChatList(
             made, bought, said, settled, taken, keys, links,
             idTaps + (item.id to (idTaps[item.id].orEmpty() + tap)),
-            saidOrder, next, sent, restored, ownClaimLines, guestAuthors
+            saidOrder, next, sent, restored, ownClaimLines, guestAuthors, plans
         )
     }
 
@@ -247,8 +251,10 @@ internal class ChatList(
      *   "actually i can't" frees what [me] took last (including tapped items); "i can't make it"
      *   frees everything [me] holds.
      */
-    fun claimRowsFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>): List<Change> {
+    fun claimRowsFor(line: Item, text: String, me: String?, items: List<Item>, adding: List<Change>, re: String? = null): List<Change> {
         if (me == null) return emptyList()
+        // "i'll get this" as a reply to a plan claims nothing. pick something is the way.
+        if (planMealOn() && re != null && re in plans && normalized(text).replace("'", "").replace("’", "") in setOf("ill get this", "i will get this")) return emptyList()
         val chatLines = chat(items, me)
         val clauses = if (Regex("\\b(?:but|however)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
             text.split(Regex("\\b(?:but|however)\\b", RegexOption.IGNORE_CASE)).map { it.trim() }.filter { it.isNotEmpty() }
@@ -262,6 +268,7 @@ internal class ChatList(
                 ?: items.firstOrNull { (!exists || it.id in made) && !it.done && (it.id in claim.about || productKey(it.name) == claim.key) }
                 ?: items.firstOrNull { !it.done && productKey(it.name) == claim.key }
                 ?: line
+            if (planMealOn() && target.id in plans) continue
             if (claimedIds.add(target.id)) out += Change(target, "claim", "chat")
         }
 
@@ -355,7 +362,7 @@ internal class ChatList(
         return ChatList(
             made, bought, said + lines.associate { it.id to null }, settled, taken,
             keys + lines.associate { it.id to productKey(it.name) }, links, idTaps, saidOrder + newOrder, nextOrder,
-            if (asMessage) sent + lines.map(Item::id) else sent, restored, ownClaimLines, guestAuthors
+            if (asMessage) sent + lines.map(Item::id) else sent, restored, ownClaimLines, guestAuthors, plans
         )
     }
 
@@ -404,6 +411,7 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
     val restored = HashSet<String>()
     val ownClaimLines = HashSet<String>()
     val guestAuthors = HashMap<String, Pair<String, String?>>()
+    val plans = HashMap<String, Plan>()
     rawQuery("SELECT payload,actor,seq FROM journal ORDER BY seq IS NULL,seq,rowid", null).use { rows ->
         while (rows.moveToNext()) {
             val op = JSONObject(rows.getString(0))
@@ -416,6 +424,7 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
                     val id = row.getString("id")
                     when (row.optString("action", "add")) {
                         "add" -> if (id !in said) {
+                            planOf(row)?.let { plans[id] = it }
                             val isRestored = row.optString("source") == RESTORED
                             said[id] = actor ?: me.takeIf { rows.isNull(2) && !isRestored }
                             saidOrder[id] = ++entryOrder
@@ -440,7 +449,10 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
                                 taken[id] = list.map { it to productKey(row.getString("name")) }
                             }
                         }
-                        "edit" -> names[id] = row.getString("name")
+                        "edit" -> {
+                            names[id] = row.getString("name")
+                            plans[id]?.let { plans[id] = planAfter(it, row) ?: it }
+                        }
                         // Claims are recorded by target id in unified journal order, never by product.
                         "claim", "unclaim" -> {
                             val isClaim = row.getString("action") == "claim"
@@ -476,5 +488,5 @@ internal fun SQLiteDatabase.chatList(me: String? = null): ChatList {
             }
         }
     }
-    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, links, idTaps, saidOrder, entryOrder, sent, restored, ownClaimLines, guestAuthors)
+    return ChatList(made, bought, said, settled, taken.values.flatten().toSet(), keys, links, idTaps, saidOrder, entryOrder, sent, restored, ownClaimLines, guestAuthors, plans.keys)
 }

@@ -505,6 +505,8 @@ class GroceryActivity : ComponentActivity() {
     internal fun claim(item: Item, on: Boolean) {
         val me = household.uid
         if (household.house == null || me == null || item !in items) return
+        // Nobody can claim a plan message itself.
+        if (on && planMealOn() && item.id in chat.plans) return
         update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
         chat = chat.tapped(item, on, me)
         getters = if (on) getters + (item.id to me) else getters - item.id
@@ -902,6 +904,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun undo() {
         if (inventoryBusy) return
+        if (plans.undoChange()) return
         if (refused.isNotEmpty()) {
             notItems.remove(refused)
             chatPicks = refused + chatPicks
