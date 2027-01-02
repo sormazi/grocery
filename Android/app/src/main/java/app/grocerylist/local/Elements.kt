@@ -69,8 +69,8 @@ internal fun ElementTile(
     val corner = with(LocalDensity.current) { 11.sp.toDp() }
     Box(modifier.sizeIn(side, side).background(back, shape).border(if (here) 2.dp else 1.dp, if (here) notice else edge, shape), Alignment.Center) {
         // The same room above and below, so the letters are in the middle with and without a number.
-        Text(symbol, Modifier.padding(horizontal = 4.dp, vertical = if (big) corner else 0.dp), color = color, fontSize = if (big) 16.sp else 12.sp, lineHeight = if (big) 18.sp else 14.sp, fontWeight = if (big) FontWeight.Bold else null, maxLines = 1, softWrap = false)
-        if (big && count > 0) Text("$count", Modifier.align(Alignment.TopStart).padding(top = 2.dp, start = 6.dp), color = muted, fontSize = 10.sp, lineHeight = 12.sp)
+        Text(symbol, Modifier.padding(horizontal = 4.dp, vertical = if (big) corner else 0.dp), color = color, fontSize = if (big) 16.sp else 12.sp, lineHeight = if (big) 18.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (big && count > 0) Text("$count", Modifier.align(Alignment.TopStart).padding(top = 2.dp, start = 6.dp), color = muted, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 12.sp)
     }
 }
 

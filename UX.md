@@ -132,7 +132,7 @@ Never apply these mechanically.
   turns it on with the switch. Purchase sharing is its own choice, off until picked.
 
 ## Wingding: look
-- Black, white, monospace; Courier Prime Bold for headings only. Coral is for the
+- Black and white. Text is in the phone's own font; Courier Prime Bold for headings only. Coral is for the
   one main action and for what the app noticed.
 - One exception: the paper in a conversation is warm paper with dark ink (`Paper.kt`).
   Nothing else looks like paper. It has its own moves: new words print, a pencil crosses
