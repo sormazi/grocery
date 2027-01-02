@@ -10,6 +10,7 @@ import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -282,7 +283,9 @@ class TourTest {
             val spot = node.boundsInRoot
             assertTrue("$lesson is off the screen: $spot", spot.width > 0 && spot.height > 0 &&
                 spot.top >= whole.top && spot.bottom <= whole.bottom && spot.left >= whole.left && spot.right <= whole.right)
-            lesson.sign?.let { assertTrue("$lesson: no \"$it\" there", words(node).any { word -> it in word }) }
+            // A drawn box has no words on it, so it is found by what a screen reader is told.
+            if (lesson == Lesson.Check) assertTrue("No checkbox there", checkbox(node)) else
+                lesson.sign?.let { assertTrue("$lesson: no \"$it\" there", words(node).any { word -> it in word }) }
         }
     }
 
@@ -433,7 +436,7 @@ class TourTest {
         tap("> privacy policy")
         val page = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, page.action)
-        assertEquals("https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/privacy", page.dataString)
+        assertEquals("https://getwingding.com/privacy", page.dataString)
         // Everything under it can still be reached.
         screen.onNodeWithText("version ", substring = true).performScrollTo().assertIsDisplayed()
     }
@@ -445,6 +448,9 @@ class TourTest {
         tap("> privacy policy")
         screen.onNodeWithText("couldn't open it. install a browser, then try again.").assertIsDisplayed()
     }
+
+    private fun checkbox(node: SemanticsNode): Boolean =
+        node.config.getOrNull(SemanticsProperties.Role) == Role.Checkbox || node.children.any(::checkbox)
 
     private fun words(node: SemanticsNode): List<String> {
         val own = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +

@@ -13,11 +13,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +67,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,17 +76,20 @@ import androidx.compose.ui.unit.sp
 
 internal val charcoal = Color.Black
 internal val ink = Color.White
-internal val mono = FontFamily.Monospace
+/** The phone's own font. Never name one, so a font picked by the phone's maker or its owner comes through. */
+internal val bodyFont = FontFamily.Default
+/** Digits of equal width, so nothing shifts when a time or a count changes. */
+private const val EVEN_DIGITS = "tnum"
 internal val titleFont = FontFamily(Font(R.font.courier_prime_bold))
 /** The version line in settings. Screenshot tests omit it so a new version does not change the picture. */
 internal var versionLine: String? = "version ${BuildConfig.VERSION_NAME}"
 private val colors = darkColorScheme(primary = ink, background = charcoal, surface = charcoal, surfaceContainerHigh = Color(0xFF161616), onSurfaceVariant = Color(0xFFCCCCCC))
-private val typography = Typography(
-    headlineSmall = TextStyle(fontFamily = mono, fontSize = 20.sp, lineHeight = 28.sp),
-    bodyLarge = TextStyle(fontFamily = mono, fontSize = 16.sp),
-    bodyMedium = TextStyle(fontFamily = mono, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = mono, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = mono, fontSize = 14.sp)
+internal val typography = Typography(
+    headlineSmall = TextStyle(fontFamily = bodyFont, fontSize = 20.sp, lineHeight = 28.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodyLarge = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodyMedium = TextStyle(fontFamily = bodyFont, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = EVEN_DIGITS),
+    bodySmall = TextStyle(fontFamily = bodyFont, fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = EVEN_DIGITS),
+    labelLarge = TextStyle(fontFamily = bodyFont, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = EVEN_DIGITS)
 )
 
 private const val PURCHASED = "purchased"
@@ -169,8 +181,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
     val conversation = rememberLazyListState()
     // What was checked before people talked, or on an older app, is on the paper too. Messages have no checkboxes.
     val unchecked = remember(currentList.id) { mutableStateListOf<String>() }
-    val paper = remember(app.items, app.chat, app.getters, app.stock, household.names, household.members, unchecked.toList()) {
-        app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.getters[it.id])) }
+    val paper = remember(app.items, app.chat, app.getters, app.claimHolders, app.stock, household.names, household.members, unchecked.toList()) {
+        app.items.filter { it.id in app.chat.made || it.done || it.id in unchecked }.sortedBy { rooms.indexOf(app.roomOf(it.name)) }.map { PaperLine(it, household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id])) }
     }
     var paperOpen by rememberSaveable { mutableStateOf(false) }
     val unfolded = conversing && paperOpen && paper.isNotEmpty()
@@ -560,7 +572,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).teaches(Lesson.Check),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("[ ] milk · example", Modifier.padding(12.dp))
+                                DrawnBox(false, Modifier.padding(start = 12.dp))
+                                Text("milk · example", Modifier.padding(12.dp))
                             }
                             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                         }
@@ -579,7 +592,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     ).semantics {
                                         contentDescription = if (item.done) "Uncheck ${item.name}" else "Check ${item.name}"
                                     }.padding(end = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(if (item.done) "[x]" else "[ ]", maxLines = 1)
+                                        DrawnBox(item.done)
                                     }
                                     Row(
                                         Modifier.weight(1f).heightIn(min = 48.dp).clickable {
@@ -590,7 +603,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                                     ) {
                                         Box(Modifier.weight(1f)) {
                                             // In a chat a name after a line would read as who said it.
-                                            ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else household.getter(app.getters[item.id]))
+                                            ClaimedItem(item.name, item.done, if (talking && !app.chat.exists) null else (household.getter(app.claimHolders[item.id]) ?: household.getter(app.getters[item.id])))
                                         }
                                         // Whoever made the list from the chat isn't who asked for the item.
                                         // Someone who adds what they get themselves has one box, not two.
@@ -609,7 +622,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         for ((room, items) in groups) {
                             if (room != null) item(key = roomKey(room)) {
                                 val moving = Modifier.animateItem(coming(), gliding(), going()).arrive(remember { arriving.remove(roomKey(room)) })
-                                if (room == TO_BUY) ToBuyHeading(items.map { household.getter(app.getters[it.id]) }, moving) else RoomHeading(room, moving)
+                                if (room == TO_BUY) ToBuyHeading(items.map { household.getter(app.claimHolders[it.id]) ?: household.getter(app.getters[it.id]) }, moving) else RoomHeading(room, moving)
                             }
                             if (room == CHAT) items(items, key = Item::id) { line ->
                                 val place = remember { if (fresh.remove(line.id)) ALONE else arriving.remove(line.id) }
@@ -686,6 +699,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                     }
                     if (conversing) {
+                        // The plan offer waits while an undo can still take back what was just sent.
+                        val undoShowing = app.talk.deleted != null || (app.undoLabel != null && next == null && draft.isEmpty())
+                        val planLine = remember(app.plans.draft, app.plans.offerTick, app.talk.messages, app.items, app.chat, household.uid) { app.plans.line() }
+                        Appearing(planLine.takeIf { it != null && !undoShowing && next == null && !cramped }) { line ->
+                            PlanLineBar(line, app)
+                        }
+                    }
+                    if (conversing) {
                         val replyTo = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                         val editingMessage = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                         val replyAuthor = replyTo?.let {
@@ -712,7 +733,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         Modifier.padding(top = 12.dp).teaches(Lesson.Add).background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(">", Modifier.padding(start = 12.dp), fontFamily = mono)
+                        Text(">", Modifier.padding(start = 12.dp), fontFamily = bodyFont)
                         TextField(
                             value = draft, onValueChange = { draft = it },
                             modifier = Modifier.weight(1f).onFocusChanged { typing = it.isFocused }, placeholder = { Text("add an item", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
@@ -830,7 +851,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         about?.let { Text(it, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium) }
                         val claimable = if (app.chat.exists) item.id in app.chat.made else item.id !in app.claimLines && !isChat(item.name)
                         if (currentList.shared && household.uid != null && claimable && !item.done)
-                            ClaimButton(household.getter(app.getters[item.id])) { app.claim(item, it); editId = null }
+                            ClaimButton(household.getter(app.claimHolders[item.id]) ?: household.getter(app.getters[item.id])) { app.claim(item, it); editId = null }
                     }
                 },
                 confirmButton = {
@@ -847,6 +868,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
             else ChatPreview(app.chatPicks, household::getter, app.chat.exists || conversing, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
+        if (app.plans.questions && app.plans.shown()) PlanQuestions(
+            app,
+            initial = app.plans.draft.takeIf { app.plans.changing },
+            offer = app.plans.pendingOffer.takeIf { !app.plans.changing },
+            onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) }
+        )
+        app.plans.draft?.takeIf { it.showing && conversing && app.plans.shown() }?.let { planDraft ->
+            PlanPaper(app, planDraft, onChange = app.plans::change, onClose = app.plans::closeDraft)
+        }
         if (showLists) {
             ListSheet(
                 app = app,
@@ -854,7 +884,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 onDismiss = { showLists = false },
                 onPick = ::pick,
                 onReviewInvite = { reviewing = true },
-                pages = if (!conversing) emptyList() else listOf("stores" to { showStores = true }, "home" to { kitchen = true }, "settings" to { openHome() }),
+                pages = if (!conversing) emptyList() else buildList {
+                    if (app.plans.menu()) add("plan a meal" to { app.plans.open() })
+                    add("stores" to { showStores = true })
+                    add("home" to { kitchen = true })
+                    add("settings" to { openHome() })
+                },
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)
@@ -903,6 +938,31 @@ private fun roomKey(room: String) = "room:$room"
 @Composable
 internal fun RoomHeading(title: String, modifier: Modifier = Modifier, color: Color = ink) =
     Text(title, modifier.padding(top = 20.dp, bottom = 10.dp).semantics { heading() }, color = color, fontFamily = titleFont, fontSize = 17.sp, lineHeight = 22.sp)
+
+private val boxFill = Color(0xFFE8E4EA)
+private val boxLine = Color(0xFF8A8A8A)
+
+/** A checkbox, only drawn. The row around it is what is tapped, and says what it is and whether it is checked. */
+@Composable
+internal fun DrawnBox(
+    done: Boolean, modifier: Modifier = Modifier, line: Color = boxLine, fill: Color = boxFill, tick: Color = Color.Black
+) = Canvas(modifier.size(22.dp)) {
+    val round = 7.dp.toPx()
+    if (done) {
+        drawRoundRect(fill, cornerRadius = CornerRadius(round))
+        val path = Path().apply {
+            moveTo(6.2.dp.toPx(), 11.4.dp.toPx())
+            lineTo(9.6.dp.toPx(), 14.8.dp.toPx())
+            lineTo(15.8.dp.toPx(), 7.8.dp.toPx())
+        }
+        drawPath(path, tick, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    } else {
+        // The line is drawn inside the 22 dp, so its corners are half a line tighter.
+        val width = 1.5.dp.toPx()
+        drawRoundRect(line, Offset(width / 2, width / 2), Size(size.width - width, size.height - width),
+            CornerRadius(round - width / 2), Stroke(width))
+    }
+}
 
 /** Opens and closes what is below it. */
 @Composable
@@ -1011,7 +1071,8 @@ private fun PlaceForm(app: GroceryActivity) {
     if (app.matches.size > 1) Text("choose one.")
     app.matches.forEach { match ->
         TextButton(onClick = { selectedLabel = match.label }, Modifier.semantics { this.selected = match == selected }) {
-            Text(if (match == selected) "[x] ${match.label}" else "[ ] ${match.label}")
+            DrawnBox(match == selected, Modifier.padding(end = 10.dp))
+            Text(match.label, Modifier.weight(1f), fontWeight = FontWeight.Normal)
         }
     }
     if (app.matches.isNotEmpty()) {
@@ -1056,7 +1117,7 @@ private fun NearStore(store: Triple<String, String, String>, dismiss: () -> Unit
         Column(Modifier.weight(1f)) {
             Text(name)
             Text(text, color = notice, style = MaterialTheme.typography.bodyMedium)
-            Text(credit, fontFamily = FontFamily.SansSerif, fontSize = 12.sp)
+            Text(credit, fontFamily = bodyFont, fontSize = 12.sp)
         }
         IconButton(onClick = dismiss,
             modifier = Modifier.semantics { contentDescription = "Dismiss $name" }) { Text("×", fontSize = 20.sp) }
@@ -1100,11 +1161,12 @@ private fun StoreFinderPanel(app: GroceryActivity) {
             else -> ""
         }
         TextButton(onClick = { selected = candidate.store.id }, modifier = Modifier.fillMaxWidth().semantics { this.selected = candidate == picked }) {
-            Column(Modifier.fillMaxWidth()) {
-                Text("${if (candidate == picked) "[x]" else "[ ]"} ${candidate.store.name}")
-                Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}")
-                if (candidate.address.isNotEmpty()) Text(candidate.address)
-                if (hint.isNotEmpty()) Text(hint)
+            DrawnBox(candidate == picked, Modifier.padding(end = 10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(candidate.store.name, fontWeight = FontWeight.Normal)
+                Text("$distance · likely ${candidate.matches}/${app.discoveryItemCount}", fontWeight = FontWeight.Normal)
+                if (candidate.address.isNotEmpty()) Text(candidate.address, fontWeight = FontWeight.Normal)
+                if (hint.isNotEmpty()) Text(hint, fontWeight = FontWeight.Normal)
             }
         }
         if (candidate == picked) {

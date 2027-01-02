@@ -98,11 +98,27 @@ internal fun planCount(things: List<PlanThing>): PlanCount {
 /** What a message offers to plan, when it looks like a meal with a day. */
 internal data class PlanOffer(val making: String, val day: LocalDate)
 
+/** "plan tacos for friday?" — the offer above the message box, in the same words as the plan's sentence. */
+internal fun PlanOffer.prompt(now: Long, zone: ZoneId): String {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(today, day)
+    val whenText = when {
+        day == today -> "today"
+        day == today.plusDays(1) -> "tomorrow"
+        days < 7 -> weekdaysFull[day.dayOfWeek.value - 1]
+        else -> "${weekdaysShort[day.dayOfWeek.value - 1]} ${monthsShort[day.monthValue - 1]} ${day.dayOfMonth}"
+    }
+    return "plan $making for $whenText?"
+}
+
 private val mealWords = setOf("dinner", "lunch", "brunch", "breakfast", "bbq", "barbecue", "cookout", "potluck", "picnic")
 private val pastWords = setOf("was", "were", "had", "went")
 private val weekdays = mapOf(
     "monday" to 1, "tuesday" to 2, "wednesday" to 3, "thursday" to 4,
     "friday" to 5, "saturday" to 6, "sunday" to 7
+)
+private val weekdayShort = mapOf(
+    "mon" to 1, "tue" to 2, "wed" to 3, "thu" to 4, "fri" to 5, "sat" to 6, "sun" to 7
 )
 private val months = mapOf(
     "jan" to 1, "january" to 1, "feb" to 2, "february" to 2, "mar" to 3, "march" to 3,
@@ -209,4 +225,23 @@ private fun dayAt(words: List<String>, i: Int, today: LocalDate): LocalDate? {
         next?.let { months[it]?.let { month -> return monthDay(month, day, today) } }
     }
     return null
+}
+
+/** The "when" row's words: "fri jan 15, 7:00 pm". Always English, like the sentence. */
+internal fun whenText(at: Long, zone: ZoneId): String {
+    val start = Instant.ofEpochMilli(at).atZone(zone)
+    val day = start.toLocalDate()
+    val date = "${weekdaysShort[day.dayOfWeek.value - 1]} ${monthsShort[day.monthValue - 1]} ${day.dayOfMonth}"
+    val hour = start.hour.let { val h = it % 12; if (h == 0) 12 else h }
+    val suffix = if (start.hour < 12) "am" else "pm"
+    val time = if (start.minute == 0) "$hour $suffix" else "$hour:${start.minute.toString().padStart(2, '0')} $suffix"
+    return "$date, $time"
+}
+
+/** The start a picked day and time mean, or null when it has passed or is over a year off. */
+internal fun planAt(day: LocalDate, hour: Int, minute: Int, now: Long, zone: ZoneId): Long? {
+    val at = try {
+        day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+    } catch (_: java.time.DateTimeException) { return null }
+    return at.takeIf { Plan("x", 1, it).changeable(now, zone) }
 }

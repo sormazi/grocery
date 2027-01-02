@@ -109,10 +109,10 @@ class ChatListUiTest {
         compose.setContent { ChatPreviewContent(picks, onMake = { made = it }) }
         compose.onNodeWithText("to buy").assertExists()
         compose.onNodeWithText("everyone on this list sees it. the chat stays.").assertExists()
-        compose.onNodeWithText("[x] wine").assertExists()
-        compose.onNodeWithText("[x] bread").assertExists()
-        compose.onNodeWithText("[x] wine").performClick()
-        compose.onNodeWithText("[ ] wine").assertExists()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOn()
+        compose.onNode(isToggleable() and hasText("bread")).assertIsOn()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOn().performClick()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOff()
         compose.onNodeWithText("make a list").performClick()
         compose.runOnIdle { assertEquals(listOf(picks[1], picks[2]), made) }
     }
@@ -123,11 +123,11 @@ class ChatListUiTest {
         )
         var made: List<ChatPick>? = null
         compose.setContent { ChatPreviewContent(picks.value, onMake = { made = it }) }
-        compose.onNodeWithText("[x] wine").performClick()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOn().performClick()
         compose.runOnIdle { picks.value = picks.value + ChatPick("milk", listOf("line-4")) }
-        compose.onNodeWithText("[ ] wine").assertExists()
-        compose.onNodeWithText("[x] milk").assertExists()
-        compose.onNodeWithText("[x] bread").assertExists()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOff()
+        compose.onNode(isToggleable() and hasText("milk")).assertIsOn()
+        compose.onNode(isToggleable() and hasText("bread")).assertIsOn()
         compose.onNodeWithText("make a list").performClick()
         compose.runOnIdle { assertEquals(listOf(picks.value[1], picks.value[2]), made) }
     }
@@ -135,10 +135,10 @@ class ChatListUiTest {
     @Test fun chatPreviewButtonDisabledWhenNothingTicked() {
         val picks = listOf(ChatPick("wine", listOf("line-1")), ChatPick("bread", listOf("line-2")))
         compose.setContent { ChatPreviewContent(picks, onMake = {}) }
-        compose.onNodeWithText("[x] wine").performClick()
-        compose.onNodeWithText("[x] bread").performClick()
-        compose.onNodeWithText("[ ] wine").assertExists()
-        compose.onNodeWithText("[ ] bread").assertExists()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOn().performClick()
+        compose.onNode(isToggleable() and hasText("bread")).assertIsOn().performClick()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOff()
+        compose.onNode(isToggleable() and hasText("bread")).assertIsOff()
         compose.onNodeWithText("make a list").assertIsNotEnabled()
     }
 
@@ -234,7 +234,7 @@ class ChatListUiTest {
         }
         compose.onNodeWithText("> these aren't items").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(picks, refused)
-        compose.onNodeWithText("[x] wine").performClick()
+        compose.onNode(isToggleable() and hasText("wine")).assertIsOn().performClick()
         compose.onNodeWithText("> unticked aren't items").performClick()
         assertEquals(picks.take(1), refused)
     }

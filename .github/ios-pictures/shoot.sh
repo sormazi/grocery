@@ -39,7 +39,7 @@ JOIN=30000000-0000-4000-8000-000000001001
 shoot() {
   local state="$1" appearance="$2" size="$3" server="$4" picture="${5:-$1}" slice="${6:-}"
   local file="$OUT/${state}-${appearance}-${size}.png"
-  xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
+  xcrun simctl terminate "$UDID" com.getwingding.app >/dev/null 2>&1 || true
   xcrun simctl ui "$UDID" appearance "$appearance"
   if [ "$size" = "largest" ]; then
     xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
@@ -47,7 +47,7 @@ shoot() {
     xcrun simctl ui "$UDID" content_size large
   fi
   sleep 2
-  xcrun simctl uninstall "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
+  xcrun simctl uninstall "$UDID" com.getwingding.app >/dev/null 2>&1 || true
   xcrun simctl install "$UDID" "$APP"
   local envs=("SIMCTL_CHILD_GROCERY_PICTURE=$picture")
   if [ -n "$slice" ]; then
@@ -62,10 +62,10 @@ shoot() {
       envs+=("SIMCTL_CHILD_GROCERY_TEST_INVITE=grocerylist://join/$JOIN")
     fi
   fi
-  env "${envs[@]}" xcrun simctl launch "$UDID" app.grocerylist.local >/dev/null
+  env "${envs[@]}" xcrun simctl launch "$UDID" com.getwingding.app >/dev/null
   sleep 8
   xcrun simctl io "$UDID" screenshot "$file"
-  xcrun simctl terminate "$UDID" app.grocerylist.local >/dev/null 2>&1 || true
+  xcrun simctl terminate "$UDID" com.getwingding.app >/dev/null 2>&1 || true
   echo "wrote $file"
 }
 
