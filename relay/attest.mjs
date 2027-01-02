@@ -10,6 +10,8 @@ const roots = new Set([
   'CE:DB:1C:B6:DC:89:6A:E5:EC:79:73:48:BC:E9:28:67:53:C2:B3:8E:E7:1C:E0:FB:E3:4A:9A:12:48:80:0D:FC',
   '6D:9D:B4:CE:6C:5C:0B:29:31:66:D0:89:86:E0:57:74:A8:77:6C:EB:52:5D:9E:43:29:52:0D:E1:2B:A4:BC:C0'
 ]);
+// The app under its first id, and under the one it gets before the Play launch.
+const packageNames = ['app.grocerylist.local', 'com.getwingding.app'];
 function requireValid(ok) { if (!ok) throw Error('invalid attestation'); }
 
 const HEX = /^[0-9a-f]{64}$/i;
@@ -85,7 +87,7 @@ export async function attestedKey(header, signer, trusted = roots) {
   requireValid(boot[1].data[0] === 255 && boot[2].data[0] === 0);
   const app = children(software).find(n => n.tag === 709);
   const [packages, digests] = sequence(children(app)[0].data);
-  requireValid(children(packages).length === 1 && children(children(packages)[0])[0].data.toString() === 'app.grocerylist.local');
+  requireValid(children(packages).length === 1 && packageNames.includes(children(children(packages)[0])[0].data.toString()));
   requireValid(children(digests).length === 1 && signers.includes(children(digests)[0].data.toString('hex')));
   // Workers throw on redirect:'error'. With 'manual' a redirect is not ok, so it still fails.
   const response = await fetch('https://android.googleapis.com/attestation/status',

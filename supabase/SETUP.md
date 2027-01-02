@@ -15,6 +15,13 @@ For public email login configure a verified sender under Supabase Auth SMTP, set
 
 The pilot uses https://grocery-invite.grocery-pilot-7c61985.workers.dev/grocery/join/UUID. Deploy from invites/ with Wrangler. Add the Play app signing fingerprint before distribution. Set the Worker variable APPLE_TEAM_ID only after confirming the signed application identifier prefix, bundle ID and associated domains entitlement. Only accept trusted links. Any recipient with a working code can join the list with it.
 
+The next address is https://getwingding.com/join/UUID, with `/privacy` and `/delete-account` beside it, and the next app id is `com.getwingding.app`. The Worker, `relay/` and `stores/` accept both ids, and the older addresses keep working. To switch, in this order, each with Avi's yes:
+
+1. Deploy `relay/`, `stores/` and `invites/`, so that both ids are accepted.
+2. Add `"routes": [{ "pattern": "getwingding.com", "custom_domain": true }]` to invites/wrangler.jsonc, keep `workers_dev` on for older links, and deploy.
+3. Add the app `com.getwingding.app` in Firebase and use its google-services.json.
+4. Once people have the app with the new id, set the Worker variable `APP_ID` to `com.getwingding.app`. The button on the invite page then opens that app.
+
 The invite page can show the live list. Until it is set up it only shows the code.
 
 1. Run supabase/guest/schema.sql in the SQL editor. It is kept out of migrations so that a merge cannot apply it. It adds one function, grocery_guest, that visitors can call with a valid invite code. It returns the list's name and items, and can check or uncheck an item. It never returns members, stock or purchases. A list accepts 500 browser changes a day. Undo it with supabase/guest/rollback.sql.

@@ -330,7 +330,7 @@ ${preview.url ? `<meta property="og:url" content="${preview.url}">
 const byCode = code => `<p class="how">in the wingding app, tap lists, then join with code, and paste this:</p><code id="code">${code}</code>`
 
 /** Only a link whose owner chose what it says about them (invite.from) names the list to the chat app it is sent through. */
-export const listPage = ({code, nonce, open, store, origin, invite, missing}) => shell('shared list · wingding', `<body><main data-code="${code}" data-people="${Number(invite?.people) || 0}">
+export const listPage = ({code, nonce, open, store, origin, link, invite, missing}) => shell('shared list · wingding', `<body><main data-code="${code}" data-people="${Number(invite?.people) || 0}">
 ${invite?.group ? `<p id="from" class="quiet">${invite.from ? safe(invite.from)+' invited you to' : "you're invited to"}</p>
 ` : ''}<h1 id="name">${invite ? safe(invite.name) : 'shared list'}</h1>
 <p id="status" class="quiet" role="status">loading the list…</p>
@@ -346,7 +346,7 @@ ${invite?.group ? `<p id="from" class="quiet">${invite.from ? safe(invite.from)+
 ${missing ? `<p id="missing" class="quiet">the wingding app isn't on this phone. you can keep using the list here.</p>`
   : open ? `${store ? '<p id="pitch" hidden>know when the list changes, and keep your own lists.</p>' : ''}<a class="go" href="${open}">${store ? 'get the app' : 'open in the wingding app'}</a>` : ''}</div>
 </main><script nonce="${nonce}">${script}</script></body>`, {
-  url:`${origin}/grocery/join/${code}`, image:`${origin}/grocery/card.png`,
+  url:link, image:`${origin}/grocery/card.png`,
   title:invite?.from == null ? 'a shared grocery list' : safe(`${invite.from ? invite.from+' invited you' : "you're invited"} to “${invite.name}”`),
   description:invite?.group ? 'see the list and add to it. no app needed.' : 'open it to see the list. no app needed.'})
 
