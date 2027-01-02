@@ -154,13 +154,18 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         /** The shared list on screen. It updates live, so it needs no notifications. */
         @Volatile var visible:String? = null
             private set
+        /** Lists whose own copy changed behind the screen, while a reminder was due. An open one reads it again when it comes back. */
+        internal val behind:MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** What was new on the list before the phone was turned. It is still new after that. */
         private var turned:Turned? = null
     }
     internal val push = Push(app.applicationContext)
 
     // The app may have died while a delete could still be undone. It said the message was deleted, so it is.
-    init { if (turned==null) Memory.queue.execute { Outbox.release(app.applicationContext) } }
+    init {
+        if (turned==null) Memory.queue.execute { Outbox.release(app.applicationContext) }
+        PlanAlarms.start(app)
+    }
 
     fun resume() {
         liveFrom=null
@@ -177,6 +182,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         deaf = false
         visible = house
         house?.let(push::clear)
+        if (house?.let(behind::remove)==true) app.remote(emptyList(),-1)
         if (house!=null) sync()
         if (uid==null) refreshInactive() else if (!busy) run("status")
         // Can run twice before a pause. That is harmless: one unregister ends both, and the same connection twice is no news.
@@ -406,7 +412,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
         user!=null && it.startsWith("shared-$user-") && it.endsWith(".db")
     }
     private fun discard(files:List<String>) {
-        Memory.queue.execute { files.forEach { app.deleteDatabase(it) } }
+        Memory.queue.execute { files.forEach { app.deleteDatabase(it) }; PlanAlarms.changed(app) }
     }
     /** Shared lists leave this phone with the account. The others stay, also the one that is open. */
     fun signedOut() { MealDrafts.clear(app.applicationContext); switch(privateIn(file),true) }
@@ -428,6 +434,7 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
             invite=""
         }
         editor.putString("house",shared).putString("file",next?.let { listFile(it,uid) }).commit()
+        if (clear) PlanAlarms.changed(app)
         if (before==next && !clear) return
         house=shared
         members=emptyList()
@@ -559,6 +566,8 @@ internal class Household(private val app:GroceryActivity) : ListDirectory {
                     }
                     linkOn=response.optBoolean("link")
                     remember(members)
+                    // For when the app is closed: what someone who left was getting still needs someone.
+                    if (next!=null) prefs.edit().putStringSet("members:$next",members.mapTo(HashSet()) { it.first }).apply()
                     prefs.edit().putString("symbols:$house",JSONObject(symbols).toString()).apply()
                     if (command=="join") {
                         if (next!=null) {
