@@ -3,6 +3,7 @@
 package app.grocerylist.local
 
 import android.content.Context
+import android.os.Build
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -36,7 +37,16 @@ internal object Flags {
     /** Reads the saved copy once when the app starts; a new file counts from the next start. */
     fun start(context: Context) {
         start(context, System.currentTimeMillis(), knownFlags, flagsUrl(BuildConfig.PRIVACY_URL),
-            ::fetchFlags, { Thread(it, "flags").start() }, BuildConfig.VERSION_CODE, BuildConfig.DEBUG, BuildConfig.FLAGS_FORCE)
+            ::fetchFlags, ::startOnPhone, BuildConfig.VERSION_CODE, BuildConfig.DEBUG, BuildConfig.FLAGS_FORCE)
+    }
+
+    /**
+     * The fetch thread runs on a phone only. Robolectric names its build "robolectric", so every
+     * GroceryActivity a test makes stays off the live server; a phone never has that name.
+     */
+    internal fun startOnPhone(task: () -> Unit) {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return
+        Thread(task, "flags").start()
     }
 
     internal fun start(

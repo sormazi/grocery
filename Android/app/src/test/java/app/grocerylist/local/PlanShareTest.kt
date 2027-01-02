@@ -29,6 +29,9 @@ class PlanShareTest {
 
     @Before fun cleanPrefs() = MealDrafts.clear(context)
     @After fun clean() {
+        // PlanJobs.finish posts to the main thread; a test that ends before it runs leaves Compose's
+        // update stuck for every later class in this process. Run what is pending first.
+        shadowOf(Looper.getMainLooper()).idle()
         MealDrafts.clear(context)
         PlanJobs.call = HttpDraftCall
         PlanJobs.address = draftUrl()
