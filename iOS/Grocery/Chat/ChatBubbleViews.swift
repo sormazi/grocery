@@ -434,7 +434,7 @@ struct ChatBubbleView: View {
                 ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
             }
         }
-        .frame(maxWidth: 300, alignment: .leading)
+        .frame(maxWidth: 276, alignment: .leading)
     }
 
     private var accessibilityWords: String {
