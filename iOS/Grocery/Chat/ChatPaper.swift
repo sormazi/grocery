@@ -475,6 +475,7 @@ struct ChatPrintedRow: View {
     var getterSymbol: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var visible = 0
 
     private var shown: String {
@@ -486,22 +487,48 @@ struct ChatPrintedRow: View {
         return "\(text), to get"
     }
 
+    private var checkBox: some View {
+        Text("[ ] ")
+            .font(.system(.callout, design: .monospaced))
+            .foregroundStyle(Color.chatPaperInk)
+            .fixedSize(horizontal: true, vertical: true)
+            .accessibilityHidden(true)
+    }
+
+    private func getterTile(_ symbol: String) -> some View {
+        ChatElementTile(symbol: symbol, side: 28, edge: .chatPaperMuted,
+                        fill: .clear, textColor: .chatPaperInk)
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            Text("[ ] ")
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(Color.chatPaperInk)
-                .fixedSize(horizontal: true, vertical: true)
-                .accessibilityHidden(true)
-            Text(shown.isEmpty ? " " : shown)
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(Color.chatPaperInk)
-            if let getterSymbol {
-                ChatElementTile(symbol: getterSymbol, side: 28, edge: .chatPaperMuted,
-                                fill: .clear, textColor: .chatPaperInk)
-                    .padding(.leading, 8)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        checkBox
+                        Spacer(minLength: 8)
+                        if let getterSymbol {
+                            getterTile(getterSymbol)
+                        }
+                    }
+                    Text(shown.isEmpty ? " " : shown)
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(Color.chatPaperInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    checkBox
+                    Text(shown.isEmpty ? " " : shown)
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(Color.chatPaperInk)
+                    if let getterSymbol {
+                        getterTile(getterSymbol)
+                            .padding(.leading, 8)
+                    }
+                    Spacer(minLength: 0)
+                }
             }
-            Spacer(minLength: 0)
         }
         .frame(minHeight: 48, alignment: .leading)
         .accessibilityElement(children: .ignore)
@@ -794,6 +821,55 @@ struct ChatOpenPaperView: View {
         .accessibilityLabel("fold up")
     }
 
+    private func paperCheckBox(_ item: ChatPaperItem) -> some View {
+        Text(item.checked ? "[x] " : "[ ] ")
+            .font(.system(.callout, design: .monospaced))
+            .foregroundStyle(Color.chatPaperInk)
+            .fixedSize(horizontal: true, vertical: true)
+            .accessibilityHidden(true)
+    }
+
+    private func paperGetterTile(_ item: ChatPaperItem, _ getter: String) -> some View {
+        ChatElementTile(symbol: getter, side: 28, edge: .chatPaperMuted,
+                        fill: .clear, textColor: .chatPaperInk,
+                        label: "\(getter) is getting \(item.name)")
+    }
+
+    /// At accessibility sizes the box and the tile share the first line, and the name gets the full paper width.
+    @ViewBuilder
+    private func paperItemLabel(_ item: ChatPaperItem) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    paperCheckBox(item)
+                    Spacer(minLength: 8)
+                    if let getter = item.getterSymbol {
+                        paperGetterTile(item, getter)
+                    }
+                }
+                ChatScribbledWord(text: item.name, checked: item.checked, style: .callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .frame(minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        } else {
+            HStack(spacing: 0) {
+                paperCheckBox(item)
+                ChatScribbledWord(text: item.name, checked: item.checked, style: .callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let getter = item.getterSymbol {
+                    paperGetterTile(item, getter)
+                        .padding(.leading, 8)
+                }
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+    }
+
     var body: some View {
         ChatPaperSurface(torn: false, corner: 20, curl: 30) {
             VStack(alignment: .leading, spacing: 0) {
@@ -822,24 +898,7 @@ struct ChatOpenPaperView: View {
                             Button {
                                 onToggle(item.id)
                             } label: {
-                                HStack(spacing: 0) {
-                                    Text(item.checked ? "[x] " : "[ ] ")
-                                        .font(.system(.callout, design: .monospaced))
-                                        .foregroundStyle(Color.chatPaperInk)
-                                        .fixedSize(horizontal: true, vertical: true)
-                                        .accessibilityHidden(true)
-                                    ChatScribbledWord(text: item.name, checked: item.checked, style: .callout)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    if let getter = item.getterSymbol {
-                                        ChatElementTile(symbol: getter, side: 28, edge: .chatPaperMuted,
-                                                        fill: .clear, textColor: .chatPaperInk,
-                                                        label: "\(getter) is getting \(item.name)")
-                                            .padding(.leading, 8)
-                                    }
-                                }
-                                .padding(.vertical, 6)
-                                .frame(minHeight: 48, alignment: .leading)
-                                .contentShape(Rectangle())
+                                paperItemLabel(item)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(item.name), \(item.checked ? "checked" : "to get")")

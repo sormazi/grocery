@@ -64,17 +64,28 @@ struct ChatHeaderView: View {
     @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = 21
     @ScaledMetric(relativeTo: .footnote) private var subtitleLine: CGFloat = 16
 
+    private var stacked: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
     /// Subtitle lines reserved at each text size, so the height stays the same with or without typing.
     private var subtitleLines: Int {
-        if dynamicTypeSize >= .accessibility5 { return 4 }
-        if dynamicTypeSize >= .accessibility3 { return 3 }
-        if dynamicTypeSize >= .accessibility1 { return 2 }
+        if stacked { return 2 }
+        if dynamicTypeSize >= .xxxLarge { return 2 }
         return 1
     }
 
-    /// 60 is the least height. The header grows with the text and keeps one height with or without typing.
-    private var headerMinHeight: CGFloat {
+    /// 60 is the least height for the side-by-side header. It grows with the text and keeps one height with or without typing.
+    private var titleBlockHeight: CGFloat {
         max(60, 2 * titleLine + 2 + CGFloat(subtitleLines) * subtitleLine)
+    }
+
+    private var headerMinHeight: CGFloat {
+        stacked ? 0 : titleBlockHeight
+    }
+
+    private var reservedSubtitleHeight: CGFloat {
+        stacked ? CGFloat(subtitleLines) * subtitleLine : 0
     }
 
     private var typingMembers: [ChatHeaderMember] {
@@ -128,71 +139,17 @@ struct ChatHeaderView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Button(action: onTapTitle) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(listName)
-                        .font(.title(18))
-                        .foregroundStyle(Color.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    if typingMembers.isEmpty {
-                        Text(subtitle)
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundStyle(Color.chatMuted)
-                            .lineLimit(subtitleLines)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else if subtitleLines == 1 {
-                        ViewThatFits(in: .horizontal) {
-                            Text(fullTypingLine)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text(compactTypingLine)
-                                .lineLimit(1)
-                        }
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(Color.chatBright)
-                        .contentTransition(.opacity)
-                    } else {
-                        Text(fullTypingLine)
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundStyle(Color.chatBright)
-                            .lineLimit(subtitleLines)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .contentTransition(.opacity)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: headerMinHeight, alignment: .topLeading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(headerAccessibility)
-            .accessibilityAddTraits(.isButton)
-
-            HStack(alignment: .top, spacing: 4) {
-                ForEach(Array(visible.enumerated()), id: \.element.id) { index, member in
-                    let grows = member.typing && index < 2
-                    let side: CGFloat = grows ? 60 : 44
-                    ChatElementTile(
-                        symbol: member.symbol, side: side, count: member.count,
-                        here: member.here && !grows, typing: grows,
-                        label: member.label(typing: grows)
-                    )
-                    .scaleEffect(grows ? bump : 1, anchor: .topTrailing)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: side)
-                }
-                if overflow > 0 {
-                    Text("+\(overflow)")
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(Color.chatMuted)
-                        .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 0) {
+            if stacked {
+                titleButton
+                tilesRow
+                    .padding(.top, 4)
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    titleButton
+                    tilesRow
                 }
             }
-            .frame(height: 60, alignment: .topTrailing)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: headerMinHeight)
@@ -203,6 +160,92 @@ struct ChatHeaderView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 withAnimation(.easeOut(duration: 0.15)) { bump = 1 }
             }
+        }
+    }
+
+    private var titleButton: some View {
+        Button(action: onTapTitle) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(listName)
+                    .font(.title(18))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if typingMembers.isEmpty {
+                    Text(subtitle)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(Color.chatMuted)
+                        .lineLimit(subtitleLines)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: reservedSubtitleHeight, alignment: .topLeading)
+                } else if subtitleLines == 1 {
+                    ViewThatFits(in: .horizontal) {
+                        Text(fullTypingLine)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(compactTypingLine)
+                            .lineLimit(1)
+                    }
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(Color.chatBright)
+                    .contentTransition(.opacity)
+                } else {
+                    Text(fullTypingLine)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(Color.chatBright)
+                        .lineLimit(subtitleLines)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: reservedSubtitleHeight, alignment: .topLeading)
+                        .contentTransition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: stacked ? 0 : titleBlockHeight, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(headerAccessibility)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder
+    private var tileViews: some View {
+        ForEach(Array(visible.enumerated()), id: \.element.id) { index, member in
+            let grows = member.typing && index < 2
+            let side: CGFloat = grows ? 60 : 44
+            ChatElementTile(
+                symbol: member.symbol, side: side, count: member.count,
+                here: member.here && !grows, typing: grows,
+                label: member.label(typing: grows)
+            )
+            .scaleEffect(grows ? bump : 1, anchor: .topTrailing)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: side)
+        }
+        if overflow > 0 {
+            Text("+\(overflow)")
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(Color.chatMuted)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var tilesRow: some View {
+        if stacked {
+            HStack(alignment: .top, spacing: 4) {
+                tileViews
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 60, alignment: .top)
+        } else {
+            HStack(alignment: .top, spacing: 4) {
+                tileViews
+            }
+            .frame(height: 60, alignment: .topTrailing)
         }
     }
 
@@ -235,10 +278,15 @@ struct ChatMessageBox: View {
     var onCancelEdit: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var focused: Bool
 
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var bannerLines: Int {
+        dynamicTypeSize.isAccessibilitySize ? 2 : 1
     }
 
     private var bannerTitle: String? {
@@ -258,15 +306,19 @@ struct ChatMessageBox: View {
                         Text(bannerTitle)
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(Color.chatBright)
-                            .lineLimit(1)
+                            .lineLimit(bannerLines)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let replyingTo, !editing {
                             Text(replyingTo.replacingOccurrences(of: "\n", with: " "))
                                 .font(.system(.footnote, design: .monospaced))
                                 .foregroundStyle(Color.chatMuted)
-                                .lineLimit(1)
+                                .lineLimit(bannerLines)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if editing, let onCancelEdit {
                         cancelButton(label: "cancel edit", action: onCancelEdit)
                     } else if replyingTo != nil, let onCancelReply {

@@ -8,12 +8,18 @@ struct ChatReaction: Identifiable, Equatable {
     var id: String { emoji }
 }
 
-/// A 3-point bar, the author's name in bright ink, and one line of quoted words.
+/// A 3-point bar, the author's name in bright ink, and quoted words.
 struct ChatQuoteView: View {
     let author: String?
     let text: String
     var missing = false
     var onTap: (() -> Void)? = nil
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var quoteLines: Int {
+        dynamicTypeSize.isAccessibilitySize ? 2 : 1
+    }
 
     private var content: some View {
         HStack(spacing: 8) {
@@ -32,12 +38,16 @@ struct ChatQuoteView: View {
                         .font(.system(.footnote, design: .monospaced))
                         .italic()
                         .foregroundStyle(Color.chatMuted)
-                        .lineLimit(1)
+                        .lineLimit(quoteLines)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(text.replacingOccurrences(of: "\n", with: " "))
                         .font(.system(.footnote, design: .monospaced))
                         .foregroundStyle(Color.chatMuted)
-                        .lineLimit(1)
+                        .lineLimit(quoteLines)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
@@ -93,12 +103,10 @@ struct ChatBubbleMeta: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Retry sending")
+                    .accessibilityLabel("retry")
                     .accessibilityHint("sends the message again")
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("not sent")
         } else {
             HStack(alignment: .center, spacing: 4) {
                 if !words.isEmpty {
@@ -381,6 +389,20 @@ struct ChatBubbleView: View {
         return max(base, lift)
     }
 
+    /// The failed row shows its own text and retry button to VoiceOver, outside the bubble label.
+    private var failedRetry: Bool {
+        showMeta && mine && state == .failed && onRetry != nil
+    }
+
+    private var bubbleActions: ChatBubbleActions {
+        ChatBubbleActions(
+            canEdit: canEdit, canDelete: canDelete, putOnListLabel: putOnListLabel,
+            onRetry: onRetry, onQuoteTap: onQuoteTap,
+            onReply: onReply, onCopy: onCopy, onEdit: onEdit, onDelete: onDelete,
+            onPutOnList: onPutOnList, onOpen: onTap
+        )
+    }
+
     private var reactionHeightReader: some View {
         GeometryReader { geo in
             Color.clear.preference(key: ChatReactionHeightKey.self, value: geo.size.height)
@@ -388,10 +410,19 @@ struct ChatBubbleView: View {
     }
 
     private var emojiBody: some View {
+        bubbleAccessibility(emojiSurface)
+    }
+
+    private var emojiSurface: some View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             Text(text)
                 .font(.system(size: emojiSize))
-                .accessibilityHidden(true)
+                .accessibilityHidden(!failedRetry)
+                .accessibilityLabel(accessibilityWords)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("open message")
+                .accessibilityAction { onTap() }
+                .modifier(bubbleActions)
             if showMeta {
                 ChatBubbleMeta(edited: edited, time: time, state: mine ? state : nil, mine: mine, onRetry: onRetry)
             }
@@ -410,19 +441,13 @@ struct ChatBubbleView: View {
             }
         }
         .padding(.bottom, reactions.isEmpty ? 0 : 26)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityWords)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("open message")
-        .modifier(ChatBubbleActions(
-            canEdit: canEdit, canDelete: canDelete, putOnListLabel: putOnListLabel,
-            onRetry: onRetry, onQuoteTap: onQuoteTap,
-            onReply: onReply, onCopy: onCopy, onEdit: onEdit, onDelete: onDelete,
-            onPutOnList: onPutOnList, onOpen: onTap
-        ))
     }
 
     private var bubbleBody: some View {
+        bubbleAccessibility(bubbleSurface)
+    }
+
+    private var bubbleSurface: some View {
         bubbleContent
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -440,26 +465,36 @@ struct ChatBubbleView: View {
                 }
             }
             .padding(.bottom, reactions.isEmpty ? 0 : 26)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityWords)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("open message")
-            .modifier(ChatBubbleActions(
-                canEdit: canEdit, canDelete: canDelete, putOnListLabel: putOnListLabel,
-                onRetry: onRetry, onQuoteTap: onQuoteTap,
-                onReply: onReply, onCopy: onCopy, onEdit: onEdit, onDelete: onDelete,
-                onPutOnList: onPutOnList, onOpen: onTap
-            ))
+    }
+
+    @ViewBuilder
+    private func bubbleAccessibility<Content: View>(_ content: Content) -> some View {
+        if failedRetry {
+            content.accessibilityElement(children: .contain)
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityWords)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("open message")
+                .modifier(bubbleActions)
+        }
     }
 
     @ViewBuilder
     private var bubbleContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let quotedText {
-                ChatQuoteView(author: quotedAuthor, text: quotedText, missing: quotedMissing, onTap: onQuoteTap)
-                    .padding(.bottom, 6)
+            if failedRetry {
+                bubbleWords
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityWords)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("open message")
+                    .accessibilityAction { onTap() }
+                    .modifier(bubbleActions)
+            } else {
+                bubbleWords
             }
-            ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
             if showMeta {
                 Spacer().frame(height: 2)
                 HStack(alignment: .top) {
@@ -469,6 +504,15 @@ struct ChatBubbleView: View {
             }
         }
         .frame(maxWidth: 276, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var bubbleWords: some View {
+        if let quotedText {
+            ChatQuoteView(author: quotedAuthor, text: quotedText, missing: quotedMissing, onTap: onQuoteTap)
+                .padding(.bottom, 6)
+        }
+        ChatMarkedText(text: text, listedWords: listedWords, deleted: deleted)
     }
 
     private var accessibilityWords: String {
@@ -485,7 +529,11 @@ struct ChatBubbleView: View {
         if edited { parts.append("edited") }
         if let time, !time.isEmpty { parts.append(time) }
         if mine, let state {
-            if state == .failed { parts.append("not sent") } else { parts.append(state.spoken) }
+            if state == .failed {
+                if !failedRetry { parts.append("not sent") }
+            } else {
+                parts.append(state.spoken)
+            }
         }
         if !reactions.isEmpty {
             let list = reactions.map { reaction in
