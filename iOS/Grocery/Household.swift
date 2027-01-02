@@ -15,6 +15,7 @@ extension Grocery {
     }
 
     func pause() {
+        releaseHeldChanges()
         active = false
         stopPolling()
         syncAgain = false
@@ -176,7 +177,7 @@ extension Grocery {
 
     func hasPending(_ url: URL) -> Bool {
         guard let cache = LocalStore.load(CacheFile.self, from: url) else { return false }
-        return cache.journal.contains { $0.seq == nil }
+        return !cache.pendingEntries.isEmpty
     }
 
     func applyChanges(_ changes: [[String: Any]], to cache: CacheFile) -> (CacheFile, Bool) {
@@ -200,7 +201,7 @@ extension Grocery {
             let url = LocalStore.listURL(uid: user, listId: listId)
             let snapshot = LocalStore.load(CacheFile.self, from: url) ?? CacheFile()
             let after = snapshot.journal.compactMap { $0.seq }.max() ?? 0
-            let pending = Array(snapshot.journal.filter { $0.seq == nil }.prefix(50).map { $0.jsonObject })
+            let pending = Array(snapshot.pendingEntries.prefix(50).map { $0.jsonObject })
             do {
                 let response = try await account.rpc("sync", house: listId, after: after, ops: pending)
                 guard active, uid == user, activeListId == listId else { break }
@@ -227,7 +228,7 @@ extension Grocery {
                 offline = false
                 retryDelay = 2_000_000_000
                 let cursor = updated.journal.compactMap { $0.seq }.max() ?? 0
-                let hasPending = updated.journal.contains { $0.seq == nil }
+                let hasPending = !updated.pendingEntries.isEmpty
                 if cursor >= revision && !hasPending { break }
             } catch let error as AccountError {
                 offline = true
@@ -281,6 +282,9 @@ extension Grocery {
             saveDirectory()
             return
         }
+        if activeListId != next {
+            releaseHeldInActive()
+        }
         closeLive()
         activeListId = next
         outgoingInvite = ""
@@ -304,6 +308,7 @@ extension Grocery {
     func selectList(id: String?) {
         guard !busy else { return }
         guard lists.contains(where: { $0.id == id }), id != activeListId else { return }
+        releaseHeldInActive()
         closeLive()
         activeListId = id
         outgoingInvite = ""
@@ -434,6 +439,7 @@ extension Grocery {
             return
         }
         if command == "leave" || command == "drop_list" {
+            releaseHeldInActive()
             if hasPending(activeCacheURL()) {
                 message = "wait for changes to finish sending"
                 return
@@ -441,7 +447,14 @@ extension Grocery {
         } else if command == "logout" || command == "delete" {
             if let current = uid {
                 for id in LocalStore.cachedListIds(current) {
-                    if hasPending(LocalStore.listURL(uid: current, listId: id)) {
+                    let url = LocalStore.listURL(uid: current, listId: id)
+                    if MessageFiles.releaseHeld(at: url), id == activeListId,
+                       let released = LocalStore.load(CacheFile.self, from: url) {
+                        activeCache = released
+                        heldDeleteOpId = nil
+                        deletedMessage = nil
+                    }
+                    if hasPending(url) {
                         message = "wait for changes to finish sending"
                         return
                     }
@@ -615,7 +628,7 @@ extension Grocery {
                 let url = LocalStore.listURL(uid: user, listId: id)
                 let cache = LocalStore.load(CacheFile.self, from: url) ?? CacheFile()
                 let after = cache.journal.compactMap { $0.seq }.max() ?? 0
-                let pending = Array(cache.journal.filter { $0.seq == nil }.prefix(50).map { $0.jsonObject })
+                let pending = Array(cache.pendingEntries.prefix(50).map { $0.jsonObject })
                 do {
                     let response = try await account.rpc("sync", house: id, after: after, ops: pending)
                     guard uid == user, active else { return }

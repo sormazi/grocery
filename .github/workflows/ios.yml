@@ -8,6 +8,7 @@ on:
       - '.github/ios-fake/**'
       - '.github/ios-ui/**'
       - '.github/ios-live/**'
+      - '.github/ios-messages/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
@@ -79,11 +80,11 @@ jobs:
               sys.exit(1)
           print("Release Info.plist has no NSAllowsLocalNetworking")
           PY
-      - name: Replay journals (fails on the first different list)
+      - name: Replay journals (fails on the first different list or conversation)
         run: |
           set -o pipefail
           mkdir -p out
-          swiftc -O -o out/replay iOS/Grocery/Models.swift iOS/Grocery/Replay.swift .github/ios-replay/main.swift
+          swiftc -O -o out/replay iOS/Grocery/Models.swift iOS/Grocery/Replay.swift iOS/Grocery/Messages.swift .github/ios-replay/main.swift
           set +e
           out/replay supabase/tests/journals.json > out/replay.txt 2>&1
           status=$?
@@ -95,6 +96,12 @@ jobs:
             echo "::error title=iOS replay failed::$msg"
             exit "$status"
           fi
+      - name: Message reader, writer and held delete tests
+        run: |
+          set -o pipefail
+          mkdir -p out
+          swiftc -O -o out/messages iOS/Grocery/Models.swift iOS/Grocery/Replay.swift iOS/Grocery/Messages.swift .github/ios-messages/main.swift
+          out/messages
       - name: Live update tests with a fake connection
         run: |
           set -o pipefail

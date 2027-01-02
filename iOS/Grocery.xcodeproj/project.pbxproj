@@ -15,6 +15,7 @@
 		5770203B72433880F043FD49 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88CD4B03DD0C0330DE86020E /* Models.swift */; };
 		7F4135251D63E9D6E28DE519 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CAF37925DE980CEDCAA37DD /* Storage.swift */; };
 		92D110815E9EF7A049086FA9 /* Replay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */; };
+		A4C1D2E3F405162738495A61 /* Messages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C1D2E3F405162738495A62 /* Messages.swift */; };
 		07F1B56A1A5A8F1D5349D170 /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D00320B9E4EF84AD354459 /* Account.swift */; };
 		E9A8E79F56453B8B950D3310 /* Grocery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E9F848AB05789346268B31 /* Grocery.swift */; };
 		D85F6333B637514DDB0CEF80 /* Household.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0EB2D832A287A2B96CC0FF5 /* Household.swift */; };
@@ -54,6 +55,7 @@
 		88CD4B03DD0C0330DE86020E /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		1CAF37925DE980CEDCAA37DD /* Storage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Replay.swift; sourceTree = "<group>"; };
+		A4C1D2E3F405162738495A62 /* Messages.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		99D00320B9E4EF84AD354459 /* Account.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
 		28E9F848AB05789346268B31 /* Grocery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Grocery.swift; sourceTree = "<group>"; };
 		F0EB2D832A287A2B96CC0FF5 /* Household.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Household.swift; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				88CD4B03DD0C0330DE86020E /* Models.swift */,
 				1CAF37925DE980CEDCAA37DD /* Storage.swift */,
 				FD9C9B1B2AA8B0F8EF004317 /* Replay.swift */,
+				A4C1D2E3F405162738495A62 /* Messages.swift */,
 				99D00320B9E4EF84AD354459 /* Account.swift */,
 				28E9F848AB05789346268B31 /* Grocery.swift */,
 				F0EB2D832A287A2B96CC0FF5 /* Household.swift */,
@@ -286,6 +289,7 @@
 				5770203B72433880F043FD49 /* Models.swift in Sources */,
 				7F4135251D63E9D6E28DE519 /* Storage.swift in Sources */,
 				92D110815E9EF7A049086FA9 /* Replay.swift in Sources */,
+				A4C1D2E3F405162738495A61 /* Messages.swift in Sources */,
 				07F1B56A1A5A8F1D5349D170 /* Account.swift in Sources */,
 				E9A8E79F56453B8B950D3310 /* Grocery.swift in Sources */,
 				D85F6333B637514DDB0CEF80 /* Household.swift in Sources */,

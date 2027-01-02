@@ -1,5 +1,20 @@
 import Foundation
 
+struct ExpectedMessage: Codable {
+    var id: String
+    var text: String
+    var re: String?
+    var edited: Bool?
+    var reactions: [String: String]?
+
+    /// The same fields the Android journal test compares: id, text, reply, edited, reactions.
+    var key: String {
+        let reactions = (self.reactions ?? [:]).sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+        return [id, text, re ?? "", String(edited ?? false), reactions].joined(separator: "\u{1F}")
+    }
+}
+
 func fmt(_ item: Item?) -> String {
     guard let item else { return "none" }
     return "\(item.name)\(item.done ? " [x]" : " [ ]")"
@@ -49,7 +64,7 @@ guard let parsed = try? JSONSerialization.jsonObject(with: rawData),
 
 var passed = 0
 var messageCases = 0
-var messagesSkipped = 0
+var messagesCompared = 0
 var claimCases = 0
 var claimsCompared = 0
 var unknownActions: [String: Int] = [:]
@@ -59,10 +74,6 @@ for (index, journal) in journals.enumerated() {
     let about = journal["about"] as? String ?? "—"
     let number = index + 1
 
-    if let messages = journal["messages"] as? [Any] {
-        messageCases += 1
-        messagesSkipped += messages.count
-    }
     if let claims = journal["claims"] as? [String: Any] {
         claimCases += 1
         claimsCompared += claims.count
@@ -77,7 +88,8 @@ for (index, journal) in journals.enumerated() {
 
     do {
         var engine = ReplayEngine()
-        for entry in rawOps {
+        let reader = Conversation(me: nil)
+        for (offset, entry) in rawOps.enumerated() {
             let payload = entry["payload"] ?? [String: Any]()
             guard JSONSerialization.isValidJSONObject(payload) else {
                 print("case \(number) (\(about)): change is not a JSON object")
@@ -85,7 +97,9 @@ for (index, journal) in journals.enumerated() {
             }
             let data = try JSONSerialization.data(withJSONObject: payload)
             let op = try JSONDecoder().decode(GroceryOp.self, from: data)
-            engine.apply(op, actor: entry["actor"] as? String)
+            let actor = entry["actor"] as? String
+            engine.apply(op, actor: actor)
+            reader.apply(op, actor: actor, seq: Int64(offset + 1), at: nil)
         }
         let result = engine.result()
         for (action, count) in result.skippedActions { unknownActions[action, default: 0] += count }
@@ -109,6 +123,28 @@ for (index, journal) in journals.enumerated() {
                 exit(1)
             }
         }
+        if let messagesObject = journal["messages"] {
+            guard let expectedObjects = messagesObject as? [[String: Any]] else {
+                print("case \(number) (\(about)): messages is not an array of objects")
+                print("cases passed: \(passed) of \(journals.count), stopped at case \(number)")
+                exit(1)
+            }
+            let messagesData = try JSONSerialization.data(withJSONObject: expectedObjects)
+            let expectedMessages = try JSONDecoder().decode([ExpectedMessage].self, from: messagesData)
+            let actualMessages = reader.all.map {
+                ExpectedMessage(id: $0.id, text: $0.text, re: ($0.re ?? "").isEmpty ? nil : $0.re,
+                                edited: $0.edited, reactions: $0.reactions)
+            }
+            messageCases += 1
+            messagesCompared += expectedMessages.count
+            if expectedMessages.map(\.key) != actualMessages.map(\.key) {
+                print("case \(number) (\(about)): messages DIFFERENT")
+                print("expected: \(expectedMessages.map(\.key))")
+                print("got: \(actualMessages.map(\.key))")
+                print("cases passed: \(passed) of \(journals.count), stopped at case \(number)")
+                exit(1)
+            }
+        }
         passed += 1
         print("case \(number): same")
     } catch {
@@ -120,7 +156,7 @@ for (index, journal) in journals.enumerated() {
 
 print("")
 print("cases passed: \(passed) of \(journals.count)")
-print("skipped messages: \(messagesSkipped) in \(messageCases) cases (later ticket; not compared)")
+print("messages compared: \(messagesCompared) in \(messageCases) cases")
 print("claims compared: \(claimsCompared) in \(claimCases) cases")
 let actionText = unknownActions.keys.sorted().map { "\($0) \(unknownActions[$0] ?? 0)" }.joined(separator: ", ")
 print("unknown actions skipped: \(actionText.isEmpty ? "none" : actionText)")
