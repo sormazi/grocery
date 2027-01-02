@@ -265,6 +265,15 @@ class ScreenshotTest {
                     app.runOnUiThread { app.plans.reload() }
                     until { app.plans.draft?.showing == true && app.plans.shown() }
                     screen.onNodeWithText("rosetta apples").assertIsDisplayed()
+                    // The name keeps its own line beside the actions when they fit, and takes the
+                    // whole width with the actions in a row under it when they do not.
+                    val meal = if (ground == "draft-long") "grandma's slow cooked lasagne" else "dinner"
+                    val title = screen.onNodeWithText(meal, useUnmergedTree = true).getBoundsInRoot()
+                    val change = screen.onNodeWithText("change", useUnmergedTree = true).getBoundsInRoot()
+                    val under = change.top >= title.bottom
+                    check(under == (scale == 1.5f || ground == "draft-long")) {
+                        "the actions belong under the name at 1.5x and for a long meal, beside it otherwise"
+                    }
                 }
                 "item-window" -> {
                     seedSharedList()
