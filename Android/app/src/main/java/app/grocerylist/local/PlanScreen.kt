@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -66,8 +68,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -1092,33 +1096,61 @@ private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (I
             }
             .padding(vertical = 2.dp)
     ) {
-        FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                PaperBox(item.done)
-                Text(item.name, Modifier.weight(1f), color = if (item.done) paperMuted else paperInk, fontFamily = bodyFont, fontSize = 16.sp,
-                    textDecoration = if (item.done) TextDecoration.LineThrough else null)
-                if (row.taken && row.getter != null) {
-                    Box(Modifier.padding(start = 8.dp).clearAndSetSemantics {}) {
-                        ElementTile(row.getter.symbol, side = 28.dp, color = paperInk, edge = paperMuted, back = Color.Transparent)
+        if (row.taken) {
+            PlanChatBits(row, onCheck, onMore, Modifier.fillMaxWidth())
+        } else {
+            // A name that would get less than half the row beside the button drops the button under it instead.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val nameWide = with(density) {
+                    measurer.measure(AnnotatedString(item.name), TextStyle(fontFamily = bodyFont, fontSize = 16.sp)).size.width > maxWidth.toPx() / 2
+                }
+                if (nameWide) {
+                    Column(Modifier.fillMaxWidth()) {
+                        PlanChatBits(row, onCheck, onMore, Modifier.fillMaxWidth())
+                        PlanChatClaim(item, onClaim, Modifier.padding(start = 32.dp, top = 2.dp))
+                    }
+                } else {
+                    FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                        PlanChatBits(row, onCheck, onMore, Modifier.weight(1f))
+                        PlanChatClaim(item, onClaim)
                     }
                 }
             }
-            if (!row.taken) {
-                Box(
-                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button) { onClaim(item) }
-                        .semantics { contentDescription = "i'll get this, " + item.name }
-                        .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).border(1.dp, paperMuted, RoundedCornerShape(17.dp))
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("i'll get this", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1) }
-                }
+        }
+    }
+}
+
+@Composable
+private fun PlanChatBits(row: PlanChatRow, onCheck: (Item) -> Unit, onMore: (Item) -> Unit, modifier: Modifier = Modifier) {
+    val item = row.item
+    Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        PaperBox(item.done)
+        Text(item.name, Modifier.weight(1f), color = if (item.done) paperMuted else paperInk, fontFamily = bodyFont, fontSize = 16.sp,
+            textDecoration = if (item.done) TextDecoration.LineThrough else null)
+        if (row.taken && row.getter != null) {
+            Box(Modifier.padding(start = 8.dp).clearAndSetSemantics {}) {
+                ElementTile(row.getter.symbol, side = 28.dp, color = paperInk, edge = paperMuted, back = Color.Transparent)
             }
         }
+    }
+}
+
+@Composable
+private fun PlanChatClaim(item: Item, onClaim: (Item) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button) { onClaim(item) }
+            .semantics { contentDescription = "i'll get this, " + item.name }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).border(1.dp, paperMuted, RoundedCornerShape(17.dp))
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) { Text("i'll get this", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1) }
     }
 }
 

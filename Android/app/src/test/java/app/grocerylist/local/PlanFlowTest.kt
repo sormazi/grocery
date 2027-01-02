@@ -347,6 +347,22 @@ class PlanFlowTest {
         assertEquals(before.rows.map { it.item.id }, after.view(plan)?.rows?.map { it.item.id })
     }
 
+    @Test fun thePaperWaitsUntilThePlanCanBeShownAgain() {
+        val plan = sharedPlan()
+        act { app.plans.openPaper(plan) }
+        // The phone turns while plans cannot be shown: the paper waits instead of being lost.
+        Flags.resetForTests()
+        Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=off")
+        controller!!.recreate()
+        idle()
+        assertNull("nothing is restored while plans are off", app.plans.paperId)
+        Flags.resetForTests()
+        Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
+        // The restore runs again when what it waits on changes, not only when the conversation does.
+        act { app.toggle(app.items.first { it.name == "limes" }) }
+        assertEquals("the paper comes back once plans are shown", plan.id, app.plans.paperId)
+    }
+
     @Test fun closingTheQuestionsKeepsOnlyANewTime() {
         talking()
         val at = System.currentTimeMillis() + 172_800_000

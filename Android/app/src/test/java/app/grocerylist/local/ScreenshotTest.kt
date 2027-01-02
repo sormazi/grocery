@@ -308,6 +308,16 @@ class ScreenshotTest {
                     until { !app.inventoryBusy && app.items.any { it.name == "6 limes" } && app.talk.messages.any { it.plan != null } }
                     app.runOnUiThread { app.plans.openPaper(app.talk.messages.first { it.plan != null }) }
                     screen.onNodeWithText("fold up").assertIsDisplayed()
+                    // A name that would get less than half the row drops "i'll get this" under it; a short one keeps it beside.
+                    val long = "a really long thing name that has to wrap onto two lines"
+                    val longName = screen.onNodeWithText(long, useUnmergedTree = true).getBoundsInRoot()
+                    val longClaim = screen.onNodeWithContentDescription("i'll get this, $long", useUnmergedTree = true).getBoundsInRoot()
+                    check(longClaim.top >= longName.bottom) { "a name this long puts i'll get this under it" }
+                    if (scale == 1f) {
+                        val shortName = screen.onNodeWithText("salsa", useUnmergedTree = true).getBoundsInRoot()
+                        val shortClaim = screen.onNodeWithContentDescription("i'll get this, salsa", useUnmergedTree = true).getBoundsInRoot()
+                        check(shortClaim.top < shortName.bottom && shortClaim.bottom > shortName.top) { "a short name keeps i'll get this beside it" }
+                    }
                     screen.waitForIdle()
                 }
                 else -> error("unknown screen $ground")
