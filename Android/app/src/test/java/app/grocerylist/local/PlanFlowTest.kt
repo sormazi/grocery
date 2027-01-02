@@ -339,6 +339,8 @@ class PlanFlowTest {
             idle()
             if (app.items.any { it.name == "limes" } && app.chat.isConversation(app.items)) return
         }
+        error("no conversation after the turn: items=${app.items.size} limes=${app.items.any { it.name == "limes" }} " +
+            "conversation=${app.chat.isConversation(app.items)} exists=${app.chat.exists} house=${app.household.house} shown=${app.plans.shown()}")
     }
 
     @Test fun thePaperStaysOpenWhenThePhoneTurns() {
