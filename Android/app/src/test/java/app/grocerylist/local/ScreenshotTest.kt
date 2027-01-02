@@ -49,7 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
-    private val dated = listOf("items", "paper", "plan-questions", "draft")
+    private val dated = listOf("items", "paper", "plan-questions", "draft", "draft-long", "plan-paper")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -105,6 +105,33 @@ class ScreenshotTest {
             .put(row(3, "u2", add(eggs)))
             .put(row(4, "u1", add(tea)))
             .put(row(5, "u1", listOperation(listOf(Change(tea.copy(done = true), "check", "manual")))))
+        Memory(context, shared).use { it.writableDatabase.receive(changes) }
+        house.edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
+            .putString("names", """{"u1":"maya","u2":"sam"}""")
+            .putString("lists", """[{"id":"l1","name":"friday shop","temporary":false,"owner":"u1"}]""").commit()
+    }
+
+    /** A shared plan in a conversation, with some things taken and one long name that must wrap. */
+    private fun seedPlanChat() {
+        val at = System.currentTimeMillis() + 172_800_000
+        fun item(id: String, name: String) = JSONObject().put("id", id).put("name", name).put("done", false)
+            .put("action", "add").put("source", "chat").put("from", JSONArray().put("p1"))
+        val rows = JSONArray()
+            .put(JSONObject().put("id", "p1").put("name", "tacos for 5, friday 7 pm. who's getting what?").put("done", false)
+                .put("action", "add").put("source", "typed").put("say", true)
+                .put("text", "tacos for 5, friday 7 pm. who's getting what?")
+                .put("plan", JSONObject().put("what", "tacos").put("for", 5).put("at", at)))
+            .put(item("i1", "6 limes")).put(item("i2", "2 bags ice"))
+            .put(item("i3", "a really long thing name that has to wrap onto two lines"))
+            .put(item("i4", "salsa"))
+        val changes = JSONArray()
+            .put(row(1, "u1", JSONObject().put("kind", "list").put("id", "c1").put("time", 1).put("rows", rows)))
+            .put(row(2, "u2", JSONObject().put("kind", "list").put("id", "c2").put("time", 2).put("rows",
+                JSONArray().put(JSONObject().put("id", "i1").put("name", "6 limes").put("done", false)
+                    .put("action", "claim").put("source", "manual")))))
+            .put(row(3, "u1", JSONObject().put("kind", "list").put("id", "c3").put("time", 3).put("rows",
+                JSONArray().put(JSONObject().put("id", "i2").put("name", "2 bags ice").put("done", false)
+                    .put("action", "claim").put("source", "manual")))))
         Memory(context, shared).use { it.writableDatabase.receive(changes) }
         house.edit().putString("uid", "u1").putString("house", "l1").putString("file", shared)
             .putString("names", """{"u1":"maya","u2":"sam"}""")
@@ -227,17 +254,26 @@ class ScreenshotTest {
                     screen.onNodeWithText("2").assertIsDisplayed()
                     screen.onNodeWithText("draft the list").assertIsDisplayed()
                 }
-                "draft" -> {
+                "draft", "draft-long" -> {
                     launchConversation()
                     val at = LocalDate.now().plusDays(7).atTime(19, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     MealDrafts.save(context, "l1", MealDraft(
-                        "dinner", 2, at,
+                        if (ground == "draft-long") "grandma's slow cooked lasagne" else "dinner", 2, at,
                         listOf(MealThing("rosetta apples", false, false), MealThing("24 oz pasta", true, false)),
                         writing = false, showing = true
                     ))
                     app.runOnUiThread { app.plans.reload() }
                     until { app.plans.draft?.showing == true && app.plans.shown() }
                     screen.onNodeWithText("rosetta apples").assertIsDisplayed()
+                    // The name keeps its own line beside the actions when they fit, and takes the
+                    // whole width with the actions in a row under it when they do not.
+                    val meal = if (ground == "draft-long") "grandma's slow cooked lasagne" else "dinner"
+                    val title = screen.onNodeWithText(meal, useUnmergedTree = true).getBoundsInRoot()
+                    val change = screen.onNodeWithText("change", useUnmergedTree = true).getBoundsInRoot()
+                    val under = change.top >= title.bottom
+                    check(under == (scale == 1.5f || ground == "draft-long")) {
+                        "the actions belong under the name at 1.5x and for a long meal, beside it otherwise"
+                    }
                 }
                 "item-window" -> {
                     seedSharedList()
@@ -272,6 +308,27 @@ class ScreenshotTest {
                     screen.onNodeWithText("settings").performClick()
                     screen.onNodeWithText("> account").assertIsDisplayed()
                 }
+                "plan-paper" -> {
+                    seedPlanChat()
+                    Flags.resetForTests()
+                    Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
+                    conversations = true
+                    launch()
+                    until { !app.inventoryBusy && app.items.any { it.name == "6 limes" } && app.talk.messages.any { it.plan != null } }
+                    app.runOnUiThread { app.plans.openPaper(app.talk.messages.first { it.plan != null }) }
+                    screen.onNodeWithText("fold up").assertIsDisplayed()
+                    // A name that would get less than half the row drops "i'll get this" under it; a short one keeps it beside.
+                    val long = "a really long thing name that has to wrap onto two lines"
+                    val longName = screen.onNodeWithText(long, useUnmergedTree = true).getBoundsInRoot()
+                    val longClaim = screen.onNodeWithContentDescription("i'll get this, $long", useUnmergedTree = true).getBoundsInRoot()
+                    check(longClaim.top >= longName.bottom) { "a name this long puts i'll get this under it" }
+                    if (scale == 1f) {
+                        val shortName = screen.onNodeWithText("salsa", useUnmergedTree = true).getBoundsInRoot()
+                        val shortClaim = screen.onNodeWithContentDescription("i'll get this, salsa", useUnmergedTree = true).getBoundsInRoot()
+                        check(shortClaim.top < shortName.bottom && shortClaim.bottom > shortName.top) { "a short name keeps i'll get this beside it" }
+                    }
+                    screen.waitForIdle()
+                }
                 else -> error("unknown screen $ground")
             }
             settle()
@@ -288,6 +345,8 @@ class ScreenshotTest {
             ui.edit().onboarded().commit()
             context.getSharedPreferences("GroceryActivity", 0).edit()
                 .putBoolean("walkthroughSeen", true).putBoolean("historyNoticeSeen", true).commit()
+            Flags.resetForTests()
+            conversations = BuildConfig.CONVERSATION
         }
     }
 
@@ -305,6 +364,8 @@ class ScreenshotTest {
     @Test fun planQuestionsLarge() = shot("plan-questions", "1.5x", 1.5f)
     @Test fun draftNormal() = shot("draft", "normal", 1f)
     @Test fun draftLarge() = shot("draft", "1.5x", 1.5f)
+    @Test fun draftLongNormal() = shot("draft-long", "normal", 1f)
+    @Test fun draftLongLarge() = shot("draft-long", "1.5x", 1.5f)
     @Test fun itemWindowNormal() = shot("item-window", "normal", 1f)
     @Test fun itemWindowLarge() = shot("item-window", "1.5x", 1.5f)
     @Test fun shareNormal() = shot("share", "normal", 1f)
@@ -313,4 +374,6 @@ class ScreenshotTest {
     @Test fun inviteLarge() = shot("invite", "1.5x", 1.5f)
     @Test fun settingsNormal() = shot("settings", "normal", 1f)
     @Test fun settingsLarge() = shot("settings", "1.5x", 1.5f)
+    @Test fun planPaperNormal() = shot("plan-paper", "normal", 1f)
+    @Test fun planPaperLarge() = shot("plan-paper", "1.5x", 1.5f)
 }

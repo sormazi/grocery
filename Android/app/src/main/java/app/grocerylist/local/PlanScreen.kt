@@ -3,15 +3,21 @@ package app.grocerylist.local
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -54,14 +60,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -236,6 +247,16 @@ internal class Plans(private val app: GroceryActivity) {
     /** Bumped when an offer is dismissed, so the line above the box goes away without waiting for a message. */
     var offerTick by mutableIntStateOf(0)
         private set
+    /** The shared plan whose paper is open, if any. */
+    var paperId by mutableStateOf<String?>(null)
+        private set
+    /** Things that were open when that paper unfolded, so one just taken stays in its place. */
+    var keptOpen by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** The shared plan being changed from the hold menu, if any. */
+    var changingId by mutableStateOf<String?>(null)
+        private set
+    private var undoPlan: Triple<String, String, Plan>? = null
 
     init { reload() }
 
@@ -364,6 +385,12 @@ internal class Plans(private val app: GroceryActivity) {
     }
 
     fun finishQuestions(draftTheList: Boolean, what: String, people: Int, at: Long) {
+        if (changingId != null) {
+            if (draftTheList) saveChange(what, people, at)
+            changingId = null
+            closeQuestions()
+            return
+        }
         if (draftTheList) draftList(what, people, at, if (changing) draft?.offerId else pendingOfferId)
         else saveQuestions(what, people, at)
         closeQuestions()
@@ -445,6 +472,128 @@ internal class Plans(private val app: GroceryActivity) {
         pendingOffer = null
         pendingOfferId = null
     }
+
+    /** A shared plan is drawn only while the flag is on and the list is a conversation. */
+    fun inChat() = active()
+
+    fun view(message: ChatMessage): PlanChatView? {
+        if (!active() || message.plan == null) return null
+        val ids = planThingIds(message.id, app.chat.made)
+        val byId = app.items.associateBy { it.id }
+        val rows = ids.mapNotNull { id ->
+            val item = byId[id] ?: return@mapNotNull null
+            val getter = app.household.getter(app.claimHolders[id]) ?: app.household.getter(app.getters[id])
+            PlanChatRow(item, getter, getter?.isYou == true)
+        }
+        if (rows.isEmpty()) return null
+        return PlanChatView(message, rows)
+    }
+
+    /** The paper kept by the last onSaveInstanceState, waiting for this list's data to come back. */
+    private class KeptPaper(val list: String?, val id: String, val kept: List<String>)
+    private var keptPaper: KeptPaper? = null
+
+    fun openPaper(message: ChatMessage) {
+        val shown = view(message) ?: return
+        paperId = message.id
+        keptOpen = shown.rows.filterNot { it.taken }.map { it.item.id }
+        keptPaper = null
+    }
+
+    fun closePaper() {
+        paperId = null
+        keptOpen = emptyList()
+        keptPaper = null
+    }
+
+    /** The open paper, kept the way talk.save keeps a pending delete: in the instance state, so a turn or
+     *  the system closing the app in the background brings it back, and a fresh start never does. A paper
+     *  still waiting for its list's data is kept the same way, so a second turn before it arrives keeps it. */
+    fun save(out: Bundle) {
+        val open = paperId
+        if (open != null) {
+            out.putString("plan.paper.id", open)
+            out.putString("plan.paper.kept", keptOpen.joinToString(","))
+            list?.let { out.putString("plan.paper.list", it) }
+            return
+        }
+        val kept = keptPaper ?: return
+        out.putString("plan.paper.id", kept.id)
+        out.putString("plan.paper.kept", kept.kept.joinToString(","))
+        kept.list?.let { out.putString("plan.paper.list", it) }
+    }
+
+    fun restore(saved: Bundle) {
+        val id = saved.getString("plan.paper.id") ?: return
+        keptPaper = KeptPaper(saved.getString("plan.paper.list"), id,
+            saved.getString("plan.paper.kept")?.split(",")?.filter { it.isNotEmpty() }.orEmpty())
+    }
+
+    /** Brings the kept paper back once this list's data can show it; called as its data loads. */
+    fun restoreSavedPaper() {
+        if (paperId != null || !active()) return
+        val kept = keptPaper ?: return
+        val here = list
+        if (here != null && kept.list != null && here != kept.list) { keptPaper = null; return }
+        if (app.talk.messages.none { it.id == kept.id && it.plan != null }) return
+        paperId = kept.id
+        keptOpen = kept.kept
+        keptPaper = null
+    }
+
+    fun canChange(message: ChatMessage) = active() && message.plan != null && app.talk.canEdit(message)
+
+    fun startChange(message: ChatMessage) {
+        if (!canChange(message)) return
+        changingId = message.id
+        questions = true
+        changing = true
+    }
+
+    fun changingMessage(): ChatMessage? = changingId?.let { id -> app.talk.messages.firstOrNull { it.id == id && it.plan != null } }
+
+    /** One RFC 005 edit with the new sentence and the whole plan. Nothing changed writes nothing. Nothing goes to Google. */
+    fun saveChange(what: String, people: Int, at: Long) {
+        val message = changingMessage() ?: return
+        val clean = planWhat(what) ?: return
+        if (people !in 1..50) return
+        val next = Plan(clean, people, at)
+        if (!next.changeable(System.currentTimeMillis(), zone)) return
+        if (next == message.plan) return
+        val now = System.currentTimeMillis()
+        val sentence = next.sentence(now, zone)
+        val op = editing(message, sentence, next) ?: return
+        val before = app.items.firstOrNull { it.id == message.id }
+        app.update(app.items.map { if (it.id == message.id) it.copy(name = normalized(sentence)) else it }, emptyList(),
+            before = listOfNotNull(before), op = op)
+        app.talk.read(app.talk.messages.map { if (it.id == message.id) it.copy(text = sentence, plan = next, edited = true) else it })
+        undoPlan = Triple(message.id, message.text, message.plan!!)
+    }
+
+    /** The usual undo of a change is another edit, with the sentence and the plan as they were. */
+    fun undoChange(): Boolean {
+        val saved = undoPlan ?: return false
+        val (id, text, plan) = saved
+        // Undo is only ever about the last change: if anything else changed words since, it is about that.
+        if (app.undoLabel != "undo change" || app.lastReplaced.singleOrNull()?.id != id) { undoPlan = null; return false }
+        val message = app.talk.messages.firstOrNull { it.id == id } ?: return false
+        if (message.plan == plan && message.text == text) { undoPlan = null; return false }
+        val op = editing(message, text, plan) ?: return false
+        app.update(app.items.map { if (it.id == id) it.copy(name = normalized(text)) else it }, emptyList(), op = op)
+        app.talk.read(app.talk.messages.map { if (it.id == id) it.copy(text = text, plan = plan, edited = true) else it })
+        undoPlan = null
+        return true
+    }
+
+    fun addFromPaper(name: String) {
+        val id = paperId ?: return
+        if (!active()) return
+        val clean = thingName(name) ?: return
+        val item = Item(clean, false)
+        val change = Change(item, "add", "chat", from = listOf(id))
+        app.update(listOf(item) + app.items, listOf(change), setOf(item.id))
+        keptOpen = keptOpen + item.id
+    }
 }
 
 /** The line above the message box: the meal offer, or the closed draft. Same shape as the undo bar. */
@@ -505,7 +654,8 @@ internal fun PlanQuestions(
     app: GroceryActivity,
     initial: MealDraft?,
     offer: PlanOffer?,
-    onFinish: (draftTheList: Boolean, what: String, people: Int, at: Long) -> Unit
+    onFinish: (draftTheList: Boolean, what: String, people: Int, at: Long) -> Unit,
+    saving: Boolean = false
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val now = System.currentTimeMillis()
@@ -565,16 +715,16 @@ internal fun PlanQuestions(
                     .clip(CircleShape)
                     .background(if (ready) notice else notice.copy(alpha = 0.4f))
                     .clickable(enabled = ready, role = Role.Button) { finish(true) }
-                    .semantics { contentDescription = "draft the list" },
+                    .semantics { contentDescription = if (saving) "save" else "draft the list" },
                 contentAlignment = Alignment.Center
-            ) { Text("draft the list", color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1) }
+            ) { Text(if (saving) "save" else "draft the list", color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1) }
             if (!ready) {
                 Text(
                     if (cleanWhat == null) "say what you're making" else "pick a later time",
                     Modifier.padding(top = 6.dp), color = muted, fontFamily = bodyFont, fontSize = 13.sp
                 )
             }
-            Text(
+            if (!saving) Text(
                 "google's gemini gets what you're making and for how many, never the chat. people at google may read it.",
                 Modifier.padding(top = 10.dp), color = muted, fontFamily = bodyFont, fontSize = 13.sp, lineHeight = 18.sp
             )
@@ -635,7 +785,7 @@ private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button, onClick = ::chooseDay)
                 .semantics { contentDescription = "when: ${whenText(at, zone)}" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = bodyFont, fontSize = 16.sp)
@@ -692,17 +842,9 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
         ) {
             Box(Modifier.weight(1f, fill = false)) {
                 Paper(Modifier.fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 22.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(end = 8.dp).perforated(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(draft.what, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
-                                color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
-                            }
-                        }
+                    // The same margin on both sides, and the bottom one clears the folded corner (30 dp).
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp)) {
+                        PlanDraftHeading(draft.what, draft.writing, onChange, onClose)
                         if (draft.failed) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("couldn't draft this. add things yourself.", Modifier.weight(1f),
@@ -740,13 +882,6 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                         Text("only you see this until you share it", Modifier.fillMaxWidth().padding(top = 10.dp),
                             color = paperMuted, fontFamily = bodyFont, fontSize = 13.sp)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .clickable(enabled = !draft.writing, role = Role.Button, onClick = onChange)
-                                .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text("change", color = if (draft.writing) paperMuted else paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
-                                    textDecoration = TextDecoration.Underline)
-                            }
                             Box(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                     .background(if (canShare) notice else notice.copy(alpha = 0.4f))
@@ -772,6 +907,62 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                 }
             }
         }
+    }
+}
+
+/** The draft's heading: its name with "change" and "fold up" beside it. When the name and both
+ *  actions do not fit on one line (a long meal, or big text), the name takes the whole width —
+ *  two lines at most — and the actions sit in a row under it, still above the dashed line. */
+@Composable
+private fun PlanDraftHeading(what: String, writing: Boolean, onChange: () -> Unit, onClose: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().perforated()) {
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val sideBySide = with(density) {
+            val titleWide = measurer.measure(AnnotatedString(what),
+                TextStyle(fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp)).size.width
+            val action = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold,
+                fontSize = MaterialTheme.typography.bodyMedium.fontSize)
+            // The actions' text, their 12 dp of padding on both sides, and the 8 dp before "fold up".
+            val actionsWide = 56.dp.toPx() + measurer.measure(AnnotatedString("change"), action).size.width +
+                measurer.measure(AnnotatedString("fold up"), action).size.width
+            titleWide + actionsWide <= maxWidth.toPx()
+        }
+        if (sideBySide) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PlanPaperTitle(what, Modifier.weight(1f))
+                PlanPaperAction("change", if (writing) paperMuted else paperInk, onChange, enabled = !writing)
+                PlanPaperAction("fold up", paperInk, onClose, gap = true)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                PlanPaperTitle(what, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PlanPaperAction("change", if (writing) paperMuted else paperInk, onChange, enabled = !writing)
+                    PlanPaperAction("fold up", paperInk, onClose, gap = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanPaperTitle(what: String, modifier: Modifier) {
+    Text(what, modifier.padding(vertical = 8.dp).semantics { heading() },
+        color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun PlanPaperAction(text: String, color: Color, onClick: () -> Unit, enabled: Boolean = true, gap: Boolean = false) {
+    Box(
+        Modifier.then(if (gap) Modifier.padding(start = 8.dp) else Modifier)
+            .heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = color, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
     }
 }
 
@@ -828,5 +1019,241 @@ private fun PlanThingRow(thing: MealThing, onTap: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             textDecoration = if (thing.done) TextDecoration.LineThrough else null
         )
+    }
+}
+/** One thing of a shared plan, as the chat shows it. */
+internal class PlanChatRow(val item: Item, val getter: Adder?, val heldByMe: Boolean) {
+    val taken get() = getter != null || item.done
+}
+
+/** A shared plan in the chat: its things and how many are taken. */
+internal class PlanChatView(val message: ChatMessage, val rows: List<PlanChatRow>) {
+    val count: PlanCount = planCount(rows.map {
+        PlanThing(it.item.id, it.item.name, it.getter?.let { g -> if (g.isYou) "me" else g.name }, it.item.done)
+    })
+    val allTaken get() = count.total > 0 && count.taken == count.total
+    val bringing: String? = bringingLine(rows.filter { it.heldByMe && !it.item.done }.map { it.item.name })
+}
+
+private val barTaken = Color(0xFFE8E4EA)
+private val barOpen = Color(0xFF8A8A8A)
+
+/** The piece under a plan's sentence: bars, the count, and pick something. TalkBack skips the bars. */
+@Composable
+internal fun PlanMessagePiece(
+    view: PlanChatView,
+    onPick: () -> Unit,
+    onSeeList: () -> Unit
+) {
+    val count = view.count
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        PlanBars(count.total, view.rows.map { it.taken })
+        if (view.allTaken) {
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TickSentIcon(Modifier.clearAndSetSemantics {}, size = 18.sp, color = ink)
+                Text(takenLine(count), color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.16f))
+            view.bringing?.let {
+                Text(it, color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
+            }
+            PlanTextButton("see the list", onSeeList)
+        } else {
+            Text(takenLine(count), Modifier.padding(top = 6.dp), color = ink, fontFamily = bodyFont, style = MaterialTheme.typography.bodyMedium)
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                    .clickable(role = Role.Button, onClick = onPick)
+                    .semantics { contentDescription = "pick something" }
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(notice)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text("pick something", color = Color.Black, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanBars(total: Int, taken: List<Boolean>) {
+    if (total <= 0) return
+    val hidden = Modifier.fillMaxWidth().padding(top = 2.dp).clearAndSetSemantics {}
+    if (total > 10) {
+        val share = taken.count { it }.toFloat() / total
+        Box(hidden.height(6.dp).clip(RoundedCornerShape(3.dp)).border(1.dp, barOpen, RoundedCornerShape(3.dp))) {
+            Box(Modifier.fillMaxWidth(share).height(6.dp).background(barTaken, RoundedCornerShape(3.dp)))
+        }
+    } else {
+        Row(hidden, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            taken.forEach { on ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
+                        .then(if (on) Modifier.background(barTaken) else Modifier.border(1.dp, barOpen, RoundedCornerShape(3.dp)))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanTextButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart
+    ) { Text(text, color = notice, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline) }
+}
+
+/** The paper behind pick something. Open things first; what was open when it unfolded stays in place until it folds. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun PlanChatPaper(
+    view: PlanChatView,
+    kept: List<String>,
+    onClaim: (Item) -> Unit,
+    onCheck: (Item) -> Unit,
+    onMore: (Item) -> Unit,
+    onAdd: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    BackHandler(onBack = onClose)
+    val open = view.rows.filter { !it.taken || it.item.id in kept }
+    val taken = view.rows.filter { it.taken && it.item.id !in kept }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f)).pointerInput(onClose) { detectTapGestures { onClose() } },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            Modifier.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 420.dp).unfolding()
+                .pointerInput(Unit) { detectTapGestures {} },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.weight(1f, fill = false)) {
+                Paper(Modifier.fillMaxWidth(), corner = 20.dp, curl = 30.dp) {
+                    // The same margin on both sides, and the bottom one clears the folded corner (30 dp).
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp)) {
+                        Row(Modifier.fillMaxWidth().perforated(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(view.message.plan?.what ?: view.message.text, Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
+                                color = paperInk, fontFamily = titleFont, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                                .clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("fold up", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+                            }
+                        }
+                        Text(takenLine(view.count), Modifier.padding(vertical = 6.dp), color = paperMuted, fontFamily = bodyFont, fontSize = 14.sp)
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            (open + taken).forEach { row -> PlanChatThing(row, onClaim, onCheck, onMore) }
+                            PlanChatAdd { onAdd(it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PlanChatThing(row: PlanChatRow, onClaim: (Item) -> Unit, onCheck: (Item) -> Unit, onMore: (Item) -> Unit) {
+    val item = row.item
+    Column(
+        Modifier.fillMaxWidth()
+            .combinedClickable(
+                role = Role.Checkbox,
+                onClickLabel = if (item.done) "bring back" else "cross off",
+                onLongClickLabel = "other actions",
+                onLongClick = { onMore(item) },
+                onClick = { onCheck(item) }
+            )
+            .semantics {
+                contentDescription = item.name + if (item.done) ", bought" else if (row.getter != null) ", " + row.getter.name + " is getting this" else ""
+                this[SemanticsProperties.ToggleableState] = if (item.done) ToggleableState.On else ToggleableState.Off
+            }
+            .padding(vertical = 2.dp)
+    ) {
+        if (row.taken) {
+            PlanChatBits(row, onCheck, onMore, Modifier.fillMaxWidth())
+        } else {
+            // A name that would get less than half the row beside the button drops the button under it instead.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val nameWide = with(density) {
+                    measurer.measure(AnnotatedString(item.name), TextStyle(fontFamily = bodyFont, fontSize = 16.sp)).size.width > maxWidth.toPx() / 2
+                }
+                if (nameWide) {
+                    Column(Modifier.fillMaxWidth()) {
+                        PlanChatBits(row, onCheck, onMore, Modifier.fillMaxWidth())
+                        PlanChatClaim(item, onClaim, Modifier.padding(start = 32.dp, top = 2.dp))
+                    }
+                } else {
+                    FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                        PlanChatBits(row, onCheck, onMore, Modifier.weight(1f))
+                        PlanChatClaim(item, onClaim)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanChatBits(row: PlanChatRow, onCheck: (Item) -> Unit, onMore: (Item) -> Unit, modifier: Modifier = Modifier) {
+    val item = row.item
+    Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        PaperBox(item.done)
+        Text(item.name, Modifier.weight(1f), color = if (item.done) paperMuted else paperInk, fontFamily = bodyFont, fontSize = 16.sp,
+            textDecoration = if (item.done) TextDecoration.LineThrough else null)
+        if (row.taken && row.getter != null) {
+            Box(Modifier.padding(start = 8.dp).clearAndSetSemantics {}) {
+                ElementTile(row.getter.symbol, side = 28.dp, color = paperInk, edge = paperMuted, back = Color.Transparent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanChatClaim(item: Item, onClaim: (Item) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button) { onClaim(item) }
+            .semantics { contentDescription = "i'll get this, " + item.name }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).border(1.dp, paperMuted, RoundedCornerShape(17.dp))
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) { Text("i'll get this", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1) }
+    }
+}
+
+@Composable
+private fun PlanChatAdd(onAdd: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text("add something", color = paperMuted, fontFamily = bodyFont, fontSize = 16.sp, maxLines = 1)
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.take(80) },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "add something" },
+                textStyle = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, color = paperInk, lineHeight = 22.sp),
+                cursorBrush = SolidColor(paperInk),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { thingName(text)?.let { onAdd(it); text = "" } })
+            )
+        }
+        if (text.isNotEmpty()) {
+            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { thingName(text)?.let { onAdd(it); text = "" } }.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center) {
+                Text("add", color = paperInk, fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+            }
+        }
     }
 }

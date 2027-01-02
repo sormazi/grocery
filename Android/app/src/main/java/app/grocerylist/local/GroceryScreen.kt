@@ -531,6 +531,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                             app.chat.messages(app.items, { household.adder(app.authors[it]?.by) }, seenByAll).associateBy(Message::id)
                         }
                         Conversation(
+                            planPiece = { message ->
+                                app.plans.view(message)?.let { view ->
+                                    PlanMessagePiece(view, onPick = { app.plans.openPaper(message) }, onSeeList = { paperOpen = true })
+                                }
+                            },
+                            planWords = { message -> app.plans.view(message)?.let { takenLine(it.count) } },
                             messages = app.talk.messages,
                             linked = linked,
                             me = household.uid,
@@ -815,7 +821,7 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         ?.setPrimaryClip(ClipData.newPlainText("message", message.text))
                     app.say("copied.")
                 },
-                onEdit = { startEdit(message) },
+                onEdit = { if (app.plans.canChange(message)) app.plans.startChange(message) else startEdit(message) },
                 onDelete = { app.talk.delete(message) },
                 onDismiss = { menuMessageId = null },
                 putOnListLabel = putNames.takeIf { it.isNotEmpty() }?.let { "put on the list: ${it.joinToString()}" },
@@ -824,7 +830,8 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 },
                 mine = message.by != null && message.by == household.uid,
                 anchorBounds = menuAnchorBounds,
-                quoted = quoted
+                quoted = quoted,
+                editLabel = if (app.plans.canChange(message)) "change" else "edit"
             )
         }
         app.items.firstOrNull { it.id == editId }?.let { item ->
@@ -870,9 +877,19 @@ internal fun GroceryScreen(app: GroceryActivity) {
         }
         if (app.plans.questions && app.plans.shown()) PlanQuestions(
             app,
-            initial = app.plans.draft.takeIf { app.plans.changing },
+            initial = app.plans.changingMessage()?.plan?.let { MealDraft(it.what, it.people, it.at, emptyList()) } ?: app.plans.draft.takeIf { app.plans.changing },
             offer = app.plans.pendingOffer.takeIf { !app.plans.changing },
-            onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) }
+            onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) },
+            saving = app.plans.changingId != null
+        )
+        val planPaper = app.plans.paperId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }?.let { app.plans.view(it) }
+        if (planPaper != null && conversing) PlanChatPaper(
+            planPaper, app.plans.keptOpen,
+            onClaim = { app.claim(it, true) },
+            onCheck = { app.toggle(it) },
+            onMore = { editId = it.id; editName = it.name },
+            onAdd = app.plans::addFromPaper,
+            onClose = app.plans::closePaper
         )
         app.plans.draft?.takeIf { it.showing && conversing && app.plans.shown() }?.let { planDraft ->
             PlanPaper(app, planDraft, onChange = app.plans::change, onClose = app.plans::closeDraft)

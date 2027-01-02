@@ -326,6 +326,8 @@ internal fun Conversation(
     clock: () -> Long = System::currentTimeMillis,
     zone: ZoneId = ZoneId.systemDefault(),
     showInlineUndo: Boolean = true,
+    planPiece: (@Composable (ChatMessage) -> Unit)? = null,
+    planWords: (ChatMessage) -> String? = { null },
     place: @Composable (String) -> Int? = { null }
 ) {
     // Re-read the clock whenever messages change OR the screen resumes (so "today" updates after a night in the background).
@@ -477,7 +479,9 @@ internal fun Conversation(
                             onCopy = { onCopy(message) },
                             onEdit = { onEdit(message) },
                             onDelete = { onDelete(message) },
-                            onWord = { word, bounds -> onWord(message.id, word, bounds) }
+                            onWord = { word, bounds -> onWord(message.id, word, bounds) },
+                            planPiece = if (planPiece != null && planWords(message) != null) { { planPiece(message) } } else null,
+                            planWords = planWords(message)
                         )
                     }
                 }
@@ -584,7 +588,9 @@ private fun ChatBubble(
     onCopy: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onWord: (Word, Rect?) -> Unit
+    onWord: (Word, Rect?) -> Unit,
+    planPiece: (@Composable () -> Unit)? = null,
+    planWords: String? = null
 ) {
     val round = 18.dp
     val point = if (isLastInRun) 4.dp else 18.dp
@@ -713,6 +719,7 @@ private fun ChatBubble(
                     val who = if (mine) "you" else sender?.name ?: "member"
                     add("$who: ${message.text}")
                     quoted?.let { (qWho, qText) -> add(if (qWho == null) "replying to $qText" else "replying to $qWho: $qText") }
+                    planWords?.let(::add)
                     if (message.edited) add("edited")
                     timeText?.let(::add)
                     stateText?.let(::add)
@@ -857,6 +864,7 @@ private fun ChatBubble(
                         } else {
                             textNode()
                         }
+                        planPiece?.invoke()
                     }
                     }
                 }

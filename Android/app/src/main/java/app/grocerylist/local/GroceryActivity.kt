@@ -257,7 +257,10 @@ class GroceryActivity : ComponentActivity() {
         pendingName = savedInstanceState?.getString("pendingName")
         pendingNearby = savedInstanceState?.getBoolean("pendingNearby") == true
         requestLocationAfterNotifications = savedInstanceState?.getBoolean("locationAfterNotifications") == true
-        if (savedInstanceState != null) talk.restore(savedInstanceState)
+        if (savedInstanceState != null) {
+            talk.restore(savedInstanceState)
+            plans.restore(savedInstanceState)
+        }
         walkthroughSeen = getPreferences(MODE_PRIVATE).getBoolean("walkthroughSeen", false)
         priorityRequestPending = savedInstanceState?.getBoolean("priorityRequestPending") == true
         val alerted = if (savedInstanceState==null) sharedListId(intent) else null
@@ -301,6 +304,7 @@ class GroceryActivity : ComponentActivity() {
                 setContent { androidx.compose.runtime.key(listFile) { GroceryScreen(this) } }
                 drawable = true
                 refreshMemory()
+                plans.restoreSavedPaper()
             }
         }
     }
@@ -349,6 +353,7 @@ class GroceryActivity : ComponentActivity() {
         outState.putBoolean("pendingNearby", pendingNearby)
         outState.putBoolean("priorityRequestPending", priorityRequestPending)
         outState.putBoolean("locationAfterNotifications", requestLocationAfterNotifications)
+        plans.save(outState)
         if (isChangingConfigurations) talk.save(outState)
         super.onSaveInstanceState(outState)
     }
@@ -505,6 +510,8 @@ class GroceryActivity : ComponentActivity() {
     internal fun claim(item: Item, on: Boolean) {
         val me = household.uid
         if (household.house == null || me == null || item !in items) return
+        // Nobody can claim a plan message itself.
+        if (on && planMealOn() && item.id in chat.plans) return
         update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
         chat = chat.tapped(item, on, me)
         getters = if (on) getters + (item.id to me) else getters - item.id
@@ -681,6 +688,7 @@ class GroceryActivity : ComponentActivity() {
                         heard?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimHolders = holderMap; claimLines = taken.second }
                     }
                 }
+                plans.restoreSavedPaper()
             }
         }
     }
@@ -902,6 +910,7 @@ class GroceryActivity : ComponentActivity() {
 
     internal fun undo() {
         if (inventoryBusy) return
+        if (plans.undoChange()) return
         if (refused.isNotEmpty()) {
             notItems.remove(refused)
             chatPicks = refused + chatPicks
@@ -943,6 +952,8 @@ class GroceryActivity : ComponentActivity() {
     private val checkedNow get() = checkedId?.let { id -> items.find { it.id == id && it.done } }
     /** Items as they were before the last change of words. */
     private var replaced by mutableStateOf(emptyList<Item>())
+    /** What the last change of words replaced, so a plan undo can tell its own change from any other. */
+    internal val lastReplaced get() = replaced
 
     /** The item deleted last and where it was, until something else changes. */
     private var deleted by mutableStateOf<Pair<Int, Item>?>(null)
