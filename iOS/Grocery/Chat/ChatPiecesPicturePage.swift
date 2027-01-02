@@ -110,11 +110,11 @@ struct ChatPiecesPicturePage: View {
                 ChatMessageRow(
                     text: "on it", mine: true, startsRun: true, isLastInRun: false, showMeta: false
                 )
+                .id("states")
                 ChatMessageRow(
                     text: "see you", mine: true, startsRun: false, isLastInRun: true,
                     edited: true, time: "9:42", state: .seen
                 )
-                .id("states")
                 ChatMessageRow(
                     text: "bags", mine: true, startsRun: false, isLastInRun: true,
                     time: "9:43", state: .waiting
@@ -127,11 +127,11 @@ struct ChatPiecesPicturePage: View {
                     text: "🎉🎉", mine: false, senderName: "maya", senderSymbol: "Ma",
                     startsRun: true, isLastInRun: true, time: "9:45", onlyEmoji: true
                 )
-                .id("more")
                 ChatMessageRow(
                     text: "message deleted", mine: false, senderName: "maya", senderSymbol: "Ma",
                     startsRun: true, isLastInRun: true, time: "9:46", deleted: true
                 )
+                .id("more")
             }
             ChatJumpButton(unread: 2, onTap: {})
                 .padding(.trailing, 12)
