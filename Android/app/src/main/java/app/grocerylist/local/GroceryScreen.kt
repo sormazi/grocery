@@ -855,13 +855,13 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
             else ChatPreview(app.chatPicks, household::getter, app.chat.exists || conversing, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
-        if (app.plans.questions) PlanQuestions(
+        if (app.plans.questions && app.plans.shown()) PlanQuestions(
             app,
             initial = app.plans.draft.takeIf { app.plans.changing },
             offer = app.plans.pendingOffer.takeIf { !app.plans.changing },
             onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) }
         )
-        app.plans.draft?.takeIf { it.showing && conversing }?.let { planDraft ->
+        app.plans.draft?.takeIf { it.showing && conversing && app.plans.shown() }?.let { planDraft ->
             PlanPaper(app, planDraft, onChange = app.plans::change, onClose = app.plans::closeDraft)
         }
         if (showLists) {

@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -236,6 +237,9 @@ internal class Plans(private val app: GroceryActivity) {
     /** For the list's menu. The offer and the paper also need the list to be a conversation. */
     fun menu() = active()
 
+    /** Nothing of a plan is shown or sent while the flag is off. */
+    fun shown() = active()
+
     fun reload() {
         val id = list
         var loaded = id?.let { MealDrafts.load(context, it) }
@@ -306,6 +310,7 @@ internal class Plans(private val app: GroceryActivity) {
 
     /** The sheet's main button: keep the answers and ask for the list. */
     fun draftList(what: String, people: Int, at: Long, offerId: String? = pendingOfferId) {
+        if (!active()) return
         val clean = planWhat(what) ?: return
         if (people !in 1..50 || !Plan(clean, people, at).changeable(System.currentTimeMillis(), zone)) return
         val id = list ?: return
@@ -406,7 +411,7 @@ internal class Plans(private val app: GroceryActivity) {
     fun share() {
         val current = draft ?: return
         val id = list ?: return
-        if (current.writing) return
+        if (!active() || current.writing) return
         val now = System.currentTimeMillis()
         val open = current.openThings
         if (!current.plan.shareable(open.size, now, zone)) return
@@ -554,7 +559,7 @@ private fun PlanQuestionRow(label: String, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         // The column stays 68 dp, and grows only where a bigger text size needs it, so no label
         // is ever cut: "making" is the widest and fits at 1x (checked at 320 dp with 1.5x text).
-        Text(label, Modifier.widthIn(min = 68.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
+        Text(label, Modifier.widthIn(min = 68.dp).padding(end = 8.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { content() }
     }
 }
@@ -605,8 +610,7 @@ private fun PlanWhen(at: Long, zone: ZoneId, missed: Boolean, onPicked: (Long) -
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = mono, fontSize = 16.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(whenText(at, zone), Modifier.weight(1f), color = ink, fontFamily = mono, fontSize = 16.sp)
             Text("pick", color = muted, fontFamily = mono, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
         }
         if (missed) {
@@ -715,13 +719,14 @@ internal fun PlanPaper(app: GroceryActivity, draft: MealDraft, onChange: () -> U
                                 color = if (draft.writing) paperMuted else paperInk, fontFamily = mono,
                                 textDecoration = TextDecoration.Underline)
                             Box(
-                                Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                                Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
                                     .background(if (canShare) notice else notice.copy(alpha = 0.4f))
                                     .clickable(enabled = canShare, role = Role.Button) { app.plans.share() }
                                     .semantics { contentDescription = "share with everyone" },
                                 contentAlignment = Alignment.Center
-                            ) { Text("share with everyone", color = Color.Black, fontFamily = mono, fontSize = 16.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            ) { Text("share with everyone", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                color = Color.Black, fontFamily = mono, fontSize = 16.sp,
+                                textAlign = TextAlign.Center) }
                         }
                     }
                 }
