@@ -119,7 +119,7 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once.").assertIsDisplayed()
+            screen.onNodeWithText("Wingding collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once.").assertIsDisplayed()
         } finally { Nearby.available = was }
     }
 
@@ -130,7 +130,7 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.").assertIsDisplayed()
+            screen.onNodeWithText("Wingding collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.").assertIsDisplayed()
         } finally { Nearby.available = was }
     }
 
@@ -142,7 +142,7 @@ class TourTest {
             open()
             tap("continue")
             answer(RECORD_AUDIO, POST_NOTIFICATIONS, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
-            screen.onNodeWithText("Grocery collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.")
+            screen.onNodeWithText("Wingding collects your location in the background, even when the app is closed or not in use, to alert you when you arrive at a store you saved or asked to be reminded about once and, if you turn on nearby stores, when a store near you may sell something on your lists.")
                 .performScrollTo().assertIsDisplayed()
             screen.onNodeWithText("choose ", substring = true).assertIsDisplayed()
             screen.onNodeWithText("continue").assertIsDisplayed().assertHasClickAction()
@@ -246,10 +246,10 @@ class TourTest {
         allowAll()
         ui.edit().onboarded().commit()
         open()
-        screen.onNodeWithText("used grocery before?").assertExists()
+        screen.onNodeWithText("used wingding before?").assertExists()
         screen.onNode(hasSetTextAction()).performClick()
         screen.waitForIdle()
-        screen.onNodeWithText("used grocery before?").assertDoesNotExist()
+        screen.onNodeWithText("used wingding before?").assertDoesNotExist()
         val box = screen.onNode(hasSetTextAction()).fetchSemanticsNode()
         assertTrue("${box.boundsInRoot}", box.positionInRoot.y + box.size.height <= screen.onRoot().fetchSemanticsNode().size.height)
     }
@@ -416,7 +416,7 @@ class TourTest {
             // One-line offers above the list.
             "set up", "Dismiss")
         tap("settings")
-        check("settings", "back", "> sign in", "> account", "> backup", "> help grocery improve", "sounds", "> how to use", "> privacy policy", "> erase history")
+        check("settings", "back", "> sign in", "> account", "> backup", "> help wingding improve", "sounds", "> how to use", "> privacy policy", "> erase history")
         tap("back")
         tap("stores")
         tap("> alert settings")

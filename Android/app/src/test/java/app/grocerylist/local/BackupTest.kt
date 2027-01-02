@@ -284,8 +284,8 @@ class BackupTest {
         fails("damaged") { Archive.check(file.copyOf().also { it[9] = 0x7f }) }
         fails("damaged") { Archive.check(file.copyOf().also { it[10] = 0; it[11] = 0 }) }
         fails("newer") { Archive.check(file.copyOf().also { it[8] = 2 }) }
-        fails("not a grocery") { Archive.check("hello".toByteArray()) }
-        fails("not a grocery") { Archive.check(ByteArray(0)) }
+        fails("not a wingding") { Archive.check("hello".toByteArray()) }
+        fails("not a wingding") { Archive.check(ByteArray(0)) }
         fails("too large") { Archive.check(ByteArray(Archive.FILE_LIMIT + 1)) }
         assertThrows(IllegalArgumentException::class.java) { Archive.seal(archive(), "short") }
     }
@@ -308,7 +308,7 @@ class BackupTest {
         fails("newer") { decodeSnapshot(broken { put("format", 2) }) }
         // A shared-list import payload is not a backup.
         val shared = edit { exportPersonal() }.toString().toByteArray()
-        fails("personal grocery backup") { decodeSnapshot(shared) }
+        fails("personal wingding backup") { decodeSnapshot(shared) }
     }
 
     @Test fun sharedListsAndDeviceStateStayOut() {

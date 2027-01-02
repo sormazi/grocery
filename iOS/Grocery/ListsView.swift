@@ -247,7 +247,7 @@ struct ListsView: View {
                 Text("use 1–48 characters").font(.footnote).foregroundStyle(.secondary)
             }
             if model.account.configured {
-                Text("members and grocery's operators can see its items, home and history." + (model.uid == nil ? " you'll sign in first." : ""))
+                Text("members and wingding's operators can see its items, home and history." + (model.uid == nil ? " you'll sign in first." : ""))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
