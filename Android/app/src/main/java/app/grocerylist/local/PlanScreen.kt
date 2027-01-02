@@ -552,7 +552,9 @@ internal fun PlanQuestions(
 @Composable
 private fun PlanQuestionRow(label: String, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(68.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
+        // The column stays 68 dp, and grows only where a bigger text size needs it, so no label
+        // is ever cut: "making" is the widest and fits at 1x (checked at 320 dp with 1.5x text).
+        Text(label, Modifier.widthIn(min = 68.dp), color = muted, fontFamily = mono, fontSize = 14.sp, maxLines = 1)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { content() }
     }
 }
