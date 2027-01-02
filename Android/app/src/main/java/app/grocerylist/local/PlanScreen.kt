@@ -309,7 +309,9 @@ internal class Plans(private val app: GroceryActivity) {
         val clean = planWhat(what) ?: return
         if (people !in 1..50 || !Plan(clean, people, at).changeable(System.currentTimeMillis(), zone)) return
         val id = list ?: return
-        val base = (draft?.takeIf { changing } ?: MealDraft(clean, people, at, emptyList())).let {
+        // An open draft is the base, so a retry keeps what was typed on it. A change (changing) is
+        // never writing; a fresh sheet has no draft yet.
+        val base = (draft?.takeIf { !it.writing } ?: MealDraft(clean, people, at, emptyList())).let {
             it.copy(what = clean, people = people, at = at, failed = false, showing = true, writing = true, offerId = offerId ?: it.offerId)
         }
         MealDrafts.save(context, id, base)

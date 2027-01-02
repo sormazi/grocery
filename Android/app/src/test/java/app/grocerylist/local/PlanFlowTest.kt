@@ -195,6 +195,34 @@ class PlanFlowTest {
         act { app.plans.dismissDraft() }
     }
 
+    @Test fun tryAgainKeepsTheThingsThatWereTyped() {
+        talking()
+        PlanJobs.call = DraftCall { _, _, _ -> 500 to ByteArray(0) }
+        PlanJobs.address = "https://voice.example/draft"
+        PlanJobs.device = { pair.private to null }
+        val at = System.currentTimeMillis() + 172_800_000
+        act { app.plans.draftList("tacos", 4, at) }
+        pass(0)
+        act { app.plans.reload() }
+        val failed = draft()!!
+        assertTrue(failed.failed)
+        act { app.plans.addThing("limes") }
+        assertEquals(listOf(MealThing("limes", false, true)), draft()!!.things)
+        act { app.plans.retryDraft() }
+        pass(0)
+        act { app.plans.reload() }
+        val kept = draft()!!
+        assertTrue("the retry asked and failed again", kept.failed)
+        assertFalse(kept.writing)
+        assertEquals("what was typed survives the retry", listOf(MealThing("limes", false, true)), kept.things)
+        fakeDraft()
+        act { app.plans.retryDraft() }
+        pass(0)
+        act { app.plans.reload() }
+        assertEquals("a good answer keeps them and adds its own",
+            listOf(MealThing("limes", false, true), MealThing("limes", false, false), MealThing("ice", false, false)), draft()!!.things)
+    }
+
     @Test fun sharingThenUndoingTakesBackTheMessageAndItsThings() {
         talking()
         fakeDraft()
