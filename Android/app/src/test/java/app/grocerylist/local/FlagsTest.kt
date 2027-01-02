@@ -1,6 +1,7 @@
 package app.grocerylist.local
 
 import android.content.Context
+import android.os.Build
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -154,7 +155,7 @@ class FlagsTest {
         start(known = emptySet(), fetch = { fetches++; file })
         assertEquals(0, fetches)
         assertFalse(Flags.on("live_shopping"))
-        assertTrue("the shipped app knows no flags yet", Flags.knownFlags.isEmpty())
+        assertEquals(setOf("plan_meal"), Flags.knownFlags)
     }
 
     @Test fun releaseIgnoresGradleOverrideAndDebugUsesIt() {
@@ -205,6 +206,21 @@ class FlagsTest {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (prefs.getLong("saved", 0) == 0L && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals(now, prefs.getLong("saved", 0))
+    }
+
+    @Test fun theFetchThatTheActivityStartsNeverReachesALiveServerFromATest() {
+        // Robolectric calls its build "robolectric", so the fetch thread never starts here.
+        // The same start on a phone still fetches; startOnPhone is what GroceryActivity runs.
+        assertTrue("this test only says something under robolectric",
+            Build.FINGERPRINT.equals("robolectric", ignoreCase = true))
+        var ran = false
+        Flags.startOnPhone { ran = true }
+        assertFalse("the fetch does not run in a test", ran)
+        Flags.resetForTests()
+        Flags.start(context)
+        assertNull("nothing was saved from the live server", prefs.getString("file", null))
+        assertTrue("no fetch thread was started",
+            Thread.getAllStackTraces().keys.none { it.name == "flags" })
     }
 
     @Test fun installNumberIsRandomStableAndStaysOutOfBackups() {

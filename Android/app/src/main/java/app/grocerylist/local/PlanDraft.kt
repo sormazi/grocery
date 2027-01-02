@@ -124,7 +124,7 @@ internal object PlanDraft {
     }
 
     /** The app's own key, created the way Voice.kt creates it when it is missing. Never grocery-voice. */
-    private fun deviceKey(): Pair<PrivateKey, String?> {
+    internal fun deviceKey(): Pair<PrivateKey, String?> {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "grocery-attested"
         if (!keys.containsAlias(alias)) KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {

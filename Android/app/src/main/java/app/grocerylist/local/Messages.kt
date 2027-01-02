@@ -38,19 +38,22 @@ private fun row(id: String, name: String, action: String) =
  * A message, and in the same change what goes on the shopping list because of it, which comes after it.
  * Null when nothing was typed. [re] is the message this answers.
  */
-internal fun saying(id: String, text: String, re: String? = null, also: List<Change> = emptyList()): JSONObject? {
+internal fun saying(id: String, text: String, re: String? = null, also: List<Change> = emptyList(), plan: Plan? = null): JSONObject? {
     val clean = typed(text)
     if (normalized(clean).isEmpty()) return null
-    val message = row(id, normalized(clean), "add").put("done", false).put("text", clean).apply { if (re != null) put("re", re) }
+    val message = row(id, normalized(clean), "add").put("done", false).put("text", clean)
+        .apply { if (re != null) put("re", re); if (plan != null) put("plan", plan.json()) }
     val rest = listOperation(also).getJSONArray("rows").objects()
     return operation("list").put("rows", JSONArray(listOf(message) + rest))
 }
 
 /** Null when nothing changed. A change of capitals only counts. */
-internal fun editing(message: ChatMessage, text: String): JSONObject? {
+internal fun editing(message: ChatMessage, text: String, plan: Plan? = null): JSONObject? {
     val clean = typed(text)
-    if (normalized(clean).isEmpty() || clean == message.text) return null
-    return operation("list").put("rows", JSONArray().put(row(message.id, normalized(clean), "edit").put("text", clean)))
+    val changedPlan = plan?.takeIf { message.plan != null && it != message.plan }
+    if (normalized(clean).isEmpty() || clean == message.text && changedPlan == null) return null
+    return operation("list").put("rows", JSONArray().put(row(message.id, normalized(clean), "edit").put("text", clean)
+        .apply { changedPlan?.let { put("plan", it.json()) } }))
 }
 
 internal fun deleting(message: ChatMessage) =
@@ -66,7 +69,7 @@ internal fun reacting(message: ChatMessage, emoji: String) =
  * [seq] is null until it is sent. [time] is from the sender's phone, and never later than when the server got it, if that is known.
  */
 internal data class ChatMessage(val id: String, val text: String, val said: Boolean, val by: String?, val seq: Long?, val time: Long,
-    val re: String? = null, val edited: Boolean = false, val reactions: Map<String, String> = emptyMap()) {
+    val re: String? = null, val edited: Boolean = false, val reactions: Map<String, String> = emptyMap(), val plan: Plan? = null) {
     /** Null while the sender's clock is ahead of this phone's. */
     fun shownTime(now: Long) = time.takeIf { it <= now + AHEAD }
 }
@@ -92,9 +95,13 @@ internal class Conversation(private val me: String?) {
                     val said = row.optBoolean("say")
                     val restored = row.optString("source") == RESTORED
                     added += ChatMessage(id, row.words(), said, if (restored) null else actor ?: me, seq,
-                        if (restored) row.optLong("at", time) else time, row.optString("re").ifEmpty { null })
+                        if (restored) row.optLong("at", time) else time, row.optString("re").ifEmpty { null }, plan = planOf(row))
                 }
-                "edit" -> if (old != null) row.words().let { if (it != old.text) messages[id] = old.copy(text = it, edited = true) }
+                "edit" -> if (old != null) {
+                    val words = row.words()
+                    val plan = planAfter(old.plan, row)
+                    if (words != old.text || plan != old.plan) messages[id] = old.copy(text = words, plan = plan, edited = true)
+                }
                 "delete", "undo" -> messages.remove(id)
                 "react" -> {
                     val emoji = row.optString("emoji")

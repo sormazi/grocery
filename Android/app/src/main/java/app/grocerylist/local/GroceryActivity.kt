@@ -51,6 +51,8 @@ class GroceryActivity : ComponentActivity() {
     internal val household by lazy { Household(this) }
     /** The messages of a shared list. */
     internal val talk by lazy { Talk(this) }
+    /** A meal being planned on this phone only, behind plan_meal. */
+    internal val plans by lazy { Plans(this) }
     internal val sharing by lazy { Sharing.of(this) }
     private val data by lazy { GroceryData(this) }
     private val reminders by lazy { Reminders(this) }

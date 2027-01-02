@@ -686,6 +686,14 @@ internal fun GroceryScreen(app: GroceryActivity) {
                         }
                     }
                     if (conversing) {
+                        // The plan offer waits while an undo can still take back what was just sent.
+                        val undoShowing = app.talk.deleted != null || (app.undoLabel != null && next == null && draft.isEmpty())
+                        val planLine = remember(app.plans.draft, app.plans.offerTick, app.talk.messages, app.items, app.chat, household.uid) { app.plans.line() }
+                        Appearing(planLine.takeIf { it != null && !undoShowing && next == null && !cramped }) { line ->
+                            PlanLineBar(line, app)
+                        }
+                    }
+                    if (conversing) {
                         val replyTo = replyToId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                         val editingMessage = editingMessageId?.let { id -> app.talk.messages.firstOrNull { it.id == id } }
                         val replyAuthor = replyTo?.let {
@@ -847,6 +855,15 @@ internal fun GroceryScreen(app: GroceryActivity) {
             if (app.chatPicks.isEmpty()) LaunchedEffect(Unit) { previewing = false }
             else ChatPreview(app.chatPicks, household::getter, app.chat.exists || conversing, app::notItems, onMake = { previewing = false; app.makeList(it) }, onDismiss = { previewing = false })
         }
+        if (app.plans.questions && app.plans.shown()) PlanQuestions(
+            app,
+            initial = app.plans.draft.takeIf { app.plans.changing },
+            offer = app.plans.pendingOffer.takeIf { !app.plans.changing },
+            onFinish = { draftIt, what, people, at -> app.plans.finishQuestions(draftIt, what, people, at) }
+        )
+        app.plans.draft?.takeIf { it.showing && conversing && app.plans.shown() }?.let { planDraft ->
+            PlanPaper(app, planDraft, onChange = app.plans::change, onClose = app.plans::closeDraft)
+        }
         if (showLists) {
             ListSheet(
                 app = app,
@@ -854,7 +871,12 @@ internal fun GroceryScreen(app: GroceryActivity) {
                 onDismiss = { showLists = false },
                 onPick = ::pick,
                 onReviewInvite = { reviewing = true },
-                pages = if (!conversing) emptyList() else listOf("stores" to { showStores = true }, "home" to { kitchen = true }, "settings" to { openHome() }),
+                pages = if (!conversing) emptyList() else buildList {
+                    if (app.plans.menu()) add("plan a meal" to { app.plans.open() })
+                    add("stores" to { showStores = true })
+                    add("home" to { kitchen = true })
+                    add("settings" to { openHome() })
+                },
                 onCreate = { name, temporary, share ->
                     if (!share) directory.createPrivate(name, temporary)
                     else if (household.uid != null) directory.createList(name, temporary)
