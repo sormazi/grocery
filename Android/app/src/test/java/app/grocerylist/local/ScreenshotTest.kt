@@ -49,7 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
-    private val dated = listOf("items", "paper", "plan-questions", "draft")
+    private val dated = listOf("items", "paper", "plan-questions", "draft", "plan-paper")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null

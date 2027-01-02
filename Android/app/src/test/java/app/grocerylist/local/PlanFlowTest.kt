@@ -333,6 +333,14 @@ class PlanFlowTest {
         assertEquals(Plan("tacos", 4, at), talk.messages.first { it.id == plan.id }.plan)
     }
 
+    /** After a turn the list and the chat load again; wait for the conversation, not a fixed number of idles. */
+    private fun waitConversation() {
+        repeat(40) {
+            idle()
+            if (app.items.any { it.name == "limes" } && app.chat.isConversation(app.items)) return
+        }
+    }
+
     @Test fun thePaperStaysOpenWhenThePhoneTurns() {
         val plan = sharedPlan()
         val before = app.plans.view(plan)!!
@@ -341,6 +349,7 @@ class PlanFlowTest {
         assertEquals(before.rows.map { it.item.id }, app.plans.keptOpen)
         // A turn makes a new activity; what was saved brings the paper back.
         controller!!.recreate()
+        waitConversation()
         idle()
         val after = app.plans
         assertEquals("the paper is still open", plan.id, after.paperId)
@@ -356,6 +365,8 @@ class PlanFlowTest {
         controller!!.recreate()
         idle()
         assertNull("nothing is restored while plans are off", app.plans.paperId)
+        // Only the flag keeps plans hidden now: the conversation itself is back.
+        waitConversation()
         Flags.resetForTests()
         Flags.start(context, System.currentTimeMillis(), Flags.knownFlags, null, { null }, {}, 99, true, "plan_meal=on")
         // The restore runs again when what it waits on changes, not only when the conversation does.
