@@ -59,13 +59,22 @@ struct ChatHeaderView: View {
     var onTapTitle: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var bump: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = 21
     @ScaledMetric(relativeTo: .footnote) private var subtitleLine: CGFloat = 16
 
+    /// Subtitle lines reserved at each text size, so the height stays the same with or without typing.
+    private var subtitleLines: Int {
+        if dynamicTypeSize >= .accessibility5 { return 4 }
+        if dynamicTypeSize >= .accessibility3 { return 3 }
+        if dynamicTypeSize >= .accessibility1 { return 2 }
+        return 1
+    }
+
     /// 60 is the least height. The header grows with the text and keeps one height with or without typing.
     private var headerMinHeight: CGFloat {
-        max(60, 2 * titleLine + 2 + subtitleLine)
+        max(60, 2 * titleLine + 2 + CGFloat(subtitleLines) * subtitleLine)
     }
 
     private var typingMembers: [ChatHeaderMember] {
@@ -133,8 +142,10 @@ struct ChatHeaderView: View {
                         Text(subtitle)
                             .font(.system(.footnote, design: .monospaced))
                             .foregroundStyle(Color.chatMuted)
-                            .lineLimit(1)
-                    } else {
+                            .lineLimit(subtitleLines)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if subtitleLines == 1 {
                         ViewThatFits(in: .horizontal) {
                             Text(fullTypingLine)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -144,6 +155,14 @@ struct ChatHeaderView: View {
                         .font(.system(.footnote, design: .monospaced))
                         .foregroundStyle(Color.chatBright)
                         .contentTransition(.opacity)
+                    } else {
+                        Text(fullTypingLine)
+                            .font(.system(.footnote, design: .monospaced))
+                            .foregroundStyle(Color.chatBright)
+                            .lineLimit(subtitleLines)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: headerMinHeight, alignment: .topLeading)
