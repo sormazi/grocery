@@ -491,6 +491,9 @@ class GroceryActivity : ComponentActivity() {
     /** Who is getting which item, by item id. */
     internal var getters by mutableStateOf(emptyMap<String,String>())
         private set
+    /** Full claim holders (including browser guest id & name) by item id. */
+    internal var claimHolders by mutableStateOf(emptyMap<String,ClaimHolder>())
+        private set
     /** How many things someone is getting, also those in the cart. */
     internal fun getting(id: String) = items.count { getters[it.id] == id }
     /** Lines that only say who is getting something else on the list. */
@@ -501,8 +504,9 @@ class GroceryActivity : ComponentActivity() {
         val me = household.uid
         if (household.house == null || me == null || item !in items) return
         update(items, listOf(Change(item, if (on) "claim" else "unclaim", "manual")))
-        chat = chat.tapped(item, on)
+        chat = chat.tapped(item, on, me)
         getters = if (on) getters + (item.id to me) else getters - item.id
+        claimHolders = if (on) claimHolders + (item.id to ClaimHolder(member = me)) else claimHolders - item.id
         if (on) Feel.claim(this, window.decorView)
         say(if (on) "you're getting ${item.name}." else "${item.name} is up for grabs.")
     }
@@ -620,6 +624,8 @@ class GroceryActivity : ComponentActivity() {
             var heard: Pair<ChatList, List<ChatPick>>? = null
             var said = emptyList<ChatMessage>()
             var taken = emptyMap<String,String>() to emptySet<String>()
+            var holderMap = emptyMap<String,ClaimHolder>()
+            val activeMembers = household.members.mapTo(HashSet()) { it.first }.takeIf { it.isNotEmpty() }
             val result = runCatching {
                 Memory(applicationContext,file).use { memory ->
                     val db = memory.writableDatabase
@@ -635,7 +641,8 @@ class GroceryActivity : ComponentActivity() {
                     heard?.first?.let { chat ->
                         val list = db.listItems()
                         val claims = chat.read(list, me)
-                        taken = chat.getters(list, me, claims) to chat.claimLines(list, claims)
+                        holderMap = chat.holders(list, me, claims, activeMembers).filterKeys { !chat.exists || it in chat.made }
+                        taken = holderMap.mapValues { it.value.key } to chat.claimLines(list, claims)
                     }
                     (db.authors() to db.cursor()) to Triple(db.inventory(), if (temporary) emptyList() else memory.suggestions(open, System.currentTimeMillis(), started, copied.sales), copied.stock)
                 }
@@ -669,7 +676,7 @@ class GroceryActivity : ComponentActivity() {
                         val (home, due, elsewhere) = memory
                         authors = added.first; latest = added.second; stock = home; suggestions = due; copied = elsewhere
                         talk.read(said)
-                        heard?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimLines = taken.second }
+                        heard?.let { chat = it.first; chatPicks = notItems.leftOut(it.second); getters = taken.first; claimHolders = holderMap; claimLines = taken.second }
                     }
                 }
             }
@@ -815,6 +822,11 @@ class GroceryActivity : ComponentActivity() {
         val landing = landing(added, list)
         val asked = landing.changes
         changes += asked
+        if (household.house != null) {
+            added.forEach { line ->
+                changes += chat.claimRowsFor(line, line.name, household.uid, list, asked)
+            }
+        }
         // In the order they are saved, or the list on screen and the saved one differ and a purchase is refused.
         val all = added + asked.map(Change::item)
         if (changes.isNotEmpty()) update(all + list, changes, all.map(Item::id).toSet(), before)
@@ -957,7 +969,7 @@ class GroceryActivity : ComponentActivity() {
         val back = Item(item.name, item.done)
         // Shared lists add on top, on every phone.
         val place = if (household.house != null) 0 else index.coerceAtMost(items.size)
-        update(items.take(place) + back + items.drop(place), listOf(Change(back, "add", "manual", from = chat.made[item.id])))
+        update(items.take(place) + back + items.drop(place), listOf(Change(back, "add", "manual", from = chat.made[item.id], was = item.id)))
     }
 
     internal fun undoRemoveStock() {
