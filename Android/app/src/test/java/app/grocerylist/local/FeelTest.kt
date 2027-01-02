@@ -157,6 +157,8 @@ class FeelTest {
         loader.complete(FeelMoment.Receive, success = false)
         Feel.receive(context, null)
         assertEquals(3, loader.calls[FeelMoment.Receive])
+        Feel.receive(context, null) // A request during the third attempt still gets the 300 ms window.
+        assertEquals(3, loader.calls[FeelMoment.Receive])
         loader.complete(FeelMoment.Receive)
         assertEquals(listOf(FeelMoment.Receive), loader.played)
     }

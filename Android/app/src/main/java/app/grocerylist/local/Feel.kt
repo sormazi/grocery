@@ -250,7 +250,7 @@ internal object Feel {
             return
         }
         val attempt = attempts[moment] ?: 0
-        if (attempt >= 3) return // This file stays quiet until a fresh pool after an app restart.
+        if (states[moment] != LoadState.Loading && attempt >= 3) return // A third in-flight load still accepts the newest request.
         pending = PendingSound(moment, context.applicationContext, now())
         if (states[moment] != LoadState.Loading) startLoad(source, moment)
     }
