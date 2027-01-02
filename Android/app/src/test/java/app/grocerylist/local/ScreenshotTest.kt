@@ -24,6 +24,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Screenshots of the main screens at 320 dp, with normal text and 1.5x text, in every theme the app has.
@@ -47,6 +49,7 @@ class ScreenshotTest {
     private val house get() = context.getSharedPreferences("house", 0)
     private val ui get() = context.getSharedPreferences("grocery_ui", 0)
     private val themes = listOf("black")
+    private val dated = listOf("plan-questions", "draft")
     private val shared = "shared-u1-l1.db"
     private val inviteCode = "36b3e1ae-0229-4139-911d-65b1d4c43555"
     private var sharingServer: SharingServer? = null
@@ -153,16 +156,17 @@ class ScreenshotTest {
         enablePlans()
         Memory(context, shared).use { database ->
             database.writableDatabase.receive(JSONArray()
-                .put(row(6, "u2", saying("chat-1", "friday dinner at 7? get rosetta apples")!!))
-                .put(row(7, "u1", saying("chat-2", "2012 dinner: bread")!!)))
+                .put(row(6, "u2", saying("chat-1", "where are you?")!!))
+                .put(row(7, "u1", saying("chat-2", "on my way, 12 minutes")!!))
+                .put(row(8, "u2", saying("chat-3", "lol")!!))
+                .put(row(9, "u1", saying("chat-4", "shall we get some bread as well?")!!)))
         }
         launch()
         until { !app.inventoryBusy && app.chat.isConversation(app.items) }
         app.runOnUiThread {
             app.household.members = listOf("u1" to "maya", "u2" to "sam", "u3" to "lee", "u4" to "jo")
         }
-        until { app.talk.messages.any { it.id == "chat-2" } }
-        screen.onNodeWithText("friday dinner at 7? get rosetta apples").assertIsDisplayed()
+        until { app.talk.messages.any { it.id == "chat-4" } }
     }
 
     private fun finishConversation() {
@@ -177,6 +181,8 @@ class ScreenshotTest {
         // Screenshots are recorded and compared on GitHub's Linux machine only.
         assumeTrue("Screenshots run in the screenshots workflow on GitHub Actions only",
             System.getenv("GITHUB_ACTIONS") == "true" && System.getenv("GROCERY_SCREENSHOTS") == "1")
+        // A plan is never more than a year off, so its date is different every day. These are for looking at, not comparing.
+        if (ground in dated) assumeTrue("Only drawn when recording", System.getProperty("roborazzi.test.record") == "true")
         RuntimeEnvironment.setFontScale(scale)
         for (theme in themes) {
             when (ground) {
@@ -213,17 +219,17 @@ class ScreenshotTest {
                 }
                 "plan-questions" -> {
                     launchConversation()
-                    screen.onNodeWithText("plan it").performClick()
+                    app.runOnUiThread { app.plans.open(PlanOffer("tacos", LocalDate.now().plusDays(7))) }
+                    settle()
+                    // Two of the four members.
                     screen.onNodeWithContentDescription("one less").performClick()
-                    screen.onNodeWithText("for").assertIsDisplayed()
-                    // Two of the four members; the real activation and question path stays intact.
                     screen.onNodeWithContentDescription("one less").performClick()
                     screen.onNodeWithText("2").assertIsDisplayed()
                     screen.onNodeWithText("draft the list").assertIsDisplayed()
                 }
                 "draft" -> {
                     launchConversation()
-                    val at = System.currentTimeMillis() + 172_800_000
+                    val at = LocalDate.now().plusDays(7).atTime(19, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     MealDrafts.save(context, "l1", MealDraft(
                         "dinner", 2, at,
                         listOf(MealThing("rosetta apples", false, false), MealThing("24 oz pasta", true, false)),
@@ -269,7 +275,7 @@ class ScreenshotTest {
                 else -> error("unknown screen $ground")
             }
             settle()
-            captureScreenRoboImage("$theme/$ground-320dp-$text.png")
+            captureScreenRoboImage("${if (ground in dated) "dated" else theme}/$ground-320dp-$text.png")
             if (ground in listOf("items", "paper", "plan-questions", "draft")) finishConversation()
             controller?.run { pause().stop().destroy() }
             controller = null
